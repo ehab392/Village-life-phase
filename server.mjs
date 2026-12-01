@@ -976,7 +976,12 @@ var PgRepo = class {
   }
   async init() {
     const name = "pg";
-    const mod = await import(name);
+    let mod;
+    try {
+      mod = await import(name);
+    } catch {
+      throw new Error("\u062D\u0632\u0645\u0629 pg \u063A\u064A\u0631 \u0645\u062B\u0628\u062A\u0629\u061B \u0627\u062C\u0639\u0644 Build Command \u0641\u064A Render \u0647\u0648: npm install");
+    }
     const Pool = (mod.default ?? mod).Pool;
     const local = /localhost|127\.0\.0\.1/.test(this.url);
     this.pool = new Pool({ connectionString: this.url, max: 8, ssl: local ? false : { rejectUnauthorized: false } });
@@ -1168,13 +1173,4 @@ var Conn = class {
         if (fin) {
           const text = Buffer.concat(this.frags).toString("utf8");
           this.frags = [];
-          this.alive = true;
-          this.onMessage?.(text);
-        }
-      } else if (opcode !== 2) return this.fail(1003);
-    }
-  }
-};
-function attachWebSocket(server, path, onConnection) {
-  const conns = /* @__PURE__ */ new Set();
- 
+      
