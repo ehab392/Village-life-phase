@@ -1,0 +1,1180 @@
+import { createRequire } from 'node:module'; const require = createRequire(import.meta.url);
+
+// server/src/main.ts
+import { dirname, join as join2 } from "node:path";
+import { fileURLToPath } from "node:url";
+import { existsSync } from "node:fs";
+
+// server/src/auth.ts
+import { randomBytes, randomUUID, scrypt, createHash, timingSafeEqual } from "node:crypto";
+var SESSION_MS = 30 * 24 * 3600 * 1e3;
+var EMAIL_RE = /^[^\s@]{1,64}@[^\s@]{1,190}\.[^\s@]{2,}$/;
+var NAME_RE = /^[\p{L}\p{N}_ ]{3,16}$/u;
+var COLOR_RE = /^#[0-9a-fA-F]{6}$/;
+var DEFAULT_APPEARANCE = { shirt: "#3b6ea5", pants: "#4a4033", skin: "#d9a77c" };
+var AuthError = class extends Error {
+  code;
+  status;
+  constructor(code, message, status = 400) {
+    super(message);
+    this.code = code;
+    this.status = status;
+  }
+};
+var scryptAsync = (pw, salt) => new Promise((res, rej) => scrypt(pw, salt, 64, { N: 16384, r: 8, p: 1 }, (e, k) => e ? rej(e) : res(k)));
+async function hashPassword(pw) {
+  const salt = randomBytes(16);
+  return `scrypt$${salt.toString("base64")}$${(await scryptAsync(pw, salt)).toString("base64")}`;
+}
+async function verifyPassword(pw, stored) {
+  const [alg, s, h] = stored.split("$");
+  if (alg !== "scrypt" || !s || !h) return false;
+  const expected = Buffer.from(h, "base64");
+  const got = await scryptAsync(pw, Buffer.from(s, "base64"));
+  return got.length === expected.length && timingSafeEqual(got, expected);
+}
+var hashToken = (t) => createHash("sha256").update(t).digest("hex");
+function validateAppearance(a) {
+  const o = a;
+  if (!o || ![o.shirt, o.pants, o.skin].every((c) => typeof c === "string" && COLOR_RE.test(c))) throw new AuthError("bad_appearance", "\u0623\u0644\u0648\u0627\u0646 \u0627\u0644\u0645\u0638\u0647\u0631 \u063A\u064A\u0631 \u0635\u062D\u064A\u062D\u0629");
+  return { shirt: o.shirt, pants: o.pants, skin: o.skin };
+}
+var publicUser = (u) => ({ id: u.id, email: u.email, name: u.name, appearance: u.appearance });
+var AuthService = class {
+  repo;
+  constructor(repo2) {
+    this.repo = repo2;
+  }
+  async issue(user) {
+    const token = randomBytes(32).toString("base64url");
+    await this.repo.createSession(hashToken(token), user.id, Date.now() + SESSION_MS);
+    return { token, user: publicUser(user) };
+  }
+  async register(email, password, name, appearance) {
+    if (typeof email !== "string" || !EMAIL_RE.test(email.trim())) throw new AuthError("bad_email", "\u0627\u0644\u0628\u0631\u064A\u062F \u0627\u0644\u0625\u0644\u0643\u062A\u0631\u0648\u0646\u064A \u063A\u064A\u0631 \u0635\u062D\u064A\u062D");
+    if (typeof password !== "string" || password.length < 8 || password.length > 100) throw new AuthError("weak_password", "\u0643\u0644\u0645\u0629 \u0627\u0644\u0645\u0631\u0648\u0631 \u064A\u062C\u0628 \u0623\u0646 \u062A\u0643\u0648\u0646 8 \u0623\u062D\u0631\u0641 \u0639\u0644\u0649 \u0627\u0644\u0623\u0642\u0644");
+    if (typeof name !== "string" || !NAME_RE.test(name.trim())) throw new AuthError("bad_name", "\u0627\u0633\u0645 \u0627\u0644\u0634\u062E\u0635\u064A\u0629 \u0645\u0646 3 \u0625\u0644\u0649 16 \u062D\u0631\u0641\u0627\u064B (\u062D\u0631\u0648\u0641 \u0648\u0623\u0631\u0642\u0627\u0645 \u0648\u0645\u0633\u0627\u0641\u0629 \u0648\u0634\u0631\u0637\u0629 \u0633\u0641\u0644\u064A\u0629)");
+    const user = {
+      id: randomUUID(),
+      email: email.trim().toLowerCase(),
+      name: name.trim().replace(/\s+/g, " "),
+      passHash: await hashPassword(password),
+      appearance: appearance ? validateAppearance(appearance) : DEFAULT_APPEARANCE,
+      createdAt: Date.now()
+    };
+    if (!await this.repo.createUser(user)) throw new AuthError("taken", "\u0627\u0644\u0628\u0631\u064A\u062F \u0623\u0648 \u0627\u0644\u0627\u0633\u0645 \u0645\u0633\u062A\u062E\u062F\u0645 \u0645\u0646 \u0642\u0628\u0644", 409);
+    return this.issue(user);
+  }
+  async login(email, password) {
+    if (typeof email !== "string" || typeof password !== "string") throw new AuthError("bad_login", "\u0628\u064A\u0627\u0646\u0627\u062A \u0627\u0644\u062F\u062E\u0648\u0644 \u063A\u064A\u0631 \u0635\u062D\u064A\u062D\u0629", 401);
+    const user = await this.repo.userByEmail(email.trim().toLowerCase());
+    const ok = await verifyPassword(password, user?.passHash ?? "scrypt$AAAAAAAAAAAAAAAAAAAAAA==$AAAA");
+    if (!user || !ok) throw new AuthError("bad_login", "\u0627\u0644\u0628\u0631\u064A\u062F \u0623\u0648 \u0643\u0644\u0645\u0629 \u0627\u0644\u0645\u0631\u0648\u0631 \u063A\u064A\u0631 \u0635\u062D\u064A\u062D\u0629", 401);
+    return this.issue(user);
+  }
+  async userFromToken(token) {
+    if (!token) return null;
+    return this.repo.sessionUser(hashToken(token), Date.now());
+  }
+  logout(token) {
+    return this.repo.deleteSession(hashToken(token));
+  }
+};
+
+// shared/world.ts
+var WORLD_HALF = 512;
+var CHUNK_SIZE = 64;
+var SEED = 1337;
+var clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+var lerp = (a, b, t) => a + (b - a) * t;
+function smoothstep(e0, e1, x) {
+  const t = clamp((x - e0) / (e1 - e0), 0, 1);
+  return t * t * (3 - 2 * t);
+}
+function hash2(ix, iy, seed = SEED) {
+  let h = Math.imul(ix, 374761393) + Math.imul(iy, 668265263) + Math.imul(seed, 2147483647) | 0;
+  h = Math.imul(h ^ h >>> 13, 1274126177);
+  h ^= h >>> 16;
+  return (h >>> 0) / 4294967296;
+}
+function valueNoise(x, y, seed = SEED) {
+  const ix = Math.floor(x), iy = Math.floor(y);
+  const fx = x - ix, fy = y - iy;
+  const u = fx * fx * (3 - 2 * fx), v = fy * fy * (3 - 2 * fy);
+  const a = hash2(ix, iy, seed), b = hash2(ix + 1, iy, seed);
+  const c = hash2(ix, iy + 1, seed), d = hash2(ix + 1, iy + 1, seed);
+  return lerp(lerp(a, b, u), lerp(c, d, u), v);
+}
+function fbm(x, y, octaves = 4, seed = SEED) {
+  let amp = 0.5, freq = 1, sum = 0, norm = 0;
+  for (let i = 0; i < octaves; i++) {
+    sum += amp * valueNoise(x * freq, y * freq, seed + i * 101);
+    norm += amp;
+    amp *= 0.5;
+    freq *= 2;
+  }
+  return sum / norm;
+}
+function rng(seed) {
+  let a = seed | 0;
+  return () => {
+    a = a + 1831565813 | 0;
+    let t = Math.imul(a ^ a >>> 15, 1 | a);
+    t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t;
+    return ((t ^ t >>> 14) >>> 0) / 4294967296;
+  };
+}
+var VILLAGE = { x: 0, z: 0, flatRadius: 75, outerRadius: 120, height: 4 };
+var FARMLAND = { x: 230, z: 10, flatRadius: 90, outerRadius: 140, height: 3.5 };
+var LAKE = { x: -270, z: 270, radius: 55, outerRadius: 85 };
+var MOUNTAIN_START_Z = -190;
+var SPAWN = { x: 6, z: 8 };
+function riverCenterZ(x) {
+  return 170 + Math.sin(x * 0.012) * 45;
+}
+var RIVER_HALF_WIDTH = 7;
+var ROAD_POLYLINES = [
+  [[-130, 0], [0, 0], [130, 0], [230, 10]],
+  // غرب - القرية - المزارع
+  [[0, -70], [0, 0], [0, 100]],
+  // شارع القرية الشمالي-الجنوبي
+  [[0, -70], [-30, -170], [-60, -260], [-80, -330]],
+  // نحو الجبال
+  [[-130, 0], [-210, 60], [-300, 90]]
+  // نحو الغابة الغربية
+];
+var ROAD_HALF_WIDTH = 3.2;
+function distToSegment(px, pz, ax, az, bx, bz) {
+  const dx = bx - ax, dz = bz - az;
+  const len2 = dx * dx + dz * dz;
+  const t = len2 === 0 ? 0 : clamp(((px - ax) * dx + (pz - az) * dz) / len2, 0, 1);
+  return Math.hypot(px - (ax + t * dx), pz - (az + t * dz));
+}
+function distToRoad(x, z) {
+  let best = Infinity;
+  for (const line of ROAD_POLYLINES) {
+    for (let i = 0; i < line.length - 1; i++) {
+      const d = distToSegment(x, z, line[i][0], line[i][1], line[i + 1][0], line[i + 1][1]);
+      if (d < best) best = d;
+    }
+  }
+  return best;
+}
+function heightAt(x, z) {
+  let h = 5 + (fbm(x * 6e-3, z * 6e-3, 4) - 0.5) * 14;
+  h = Math.max(h, 1.6);
+  const m = smoothstep(MOUNTAIN_START_Z, MOUNTAIN_START_Z - 220, z);
+  if (m > 0) {
+    const ridge = 1 - Math.abs(fbm(x * 7e-3 + 50, z * 7e-3 - 20, 5, SEED + 7) * 2 - 1);
+    h += m * (ridge * ridge * 130 + fbm(x * 0.02, z * 0.02, 3, SEED + 3) * 25);
+  }
+  const dv = Math.hypot(x - VILLAGE.x, z - VILLAGE.z);
+  h = lerp(h, VILLAGE.height, smoothstep(VILLAGE.outerRadius, VILLAGE.flatRadius, dv));
+  const df = Math.hypot(x - FARMLAND.x, z - FARMLAND.z);
+  h = lerp(h, FARMLAND.height, smoothstep(FARMLAND.outerRadius, FARMLAND.flatRadius, df));
+  const dr = distToRoad(x, z);
+  if (dr < 14) h = lerp(h, Math.max(h * 0.5 + 2, 2), smoothstep(14, ROAD_HALF_WIDTH, dr) * 0.55);
+  const dRiver = Math.abs(z - riverCenterZ(x));
+  h = lerp(h, -2.8, smoothstep(RIVER_HALF_WIDTH + 9, RIVER_HALF_WIDTH, dRiver));
+  const dl = Math.hypot(x - LAKE.x, z - LAKE.z);
+  h = lerp(h, -4.5, smoothstep(LAKE.outerRadius, LAKE.radius, dl));
+  const edge = smoothstep(WORLD_HALF - 80, WORLD_HALF - 10, Math.max(Math.abs(x), Math.abs(z)));
+  h = lerp(h, -14, edge);
+  return h;
+}
+function slopeAt(x, z) {
+  const e = 1.5;
+  const dx = (heightAt(x + e, z) - heightAt(x - e, z)) / (2 * e);
+  const dz = (heightAt(x, z + e) - heightAt(x, z - e)) / (2 * e);
+  return Math.hypot(dx, dz);
+}
+function zoneAt(x, z) {
+  if (Math.max(Math.abs(x), Math.abs(z)) > WORLD_HALF - 40) return "sea";
+  if (Math.hypot(x - LAKE.x, z - LAKE.z) < LAKE.radius + 12) return "lake";
+  if (Math.abs(z - riverCenterZ(x)) < RIVER_HALF_WIDTH + 4) return "river";
+  if (Math.hypot(x - VILLAGE.x, z - VILLAGE.z) < VILLAGE.flatRadius) return "village";
+  if (Math.hypot(x - FARMLAND.x, z - FARMLAND.z) < FARMLAND.flatRadius) return "farmland";
+  if (z < MOUNTAIN_START_Z - 40) return "mountain";
+  if (forestDensity(x, z) > 0.25) return "forest";
+  return "wild";
+}
+function forestDensity(x, z) {
+  const west = smoothstep(-90, -230, x) * smoothstep(-300, -160, z) * smoothstep(250, 120, z);
+  const patches = smoothstep(0.55, 0.7, fbm(x * 0.012 + 9, z * 0.012 - 4, 3, SEED + 11)) * 0.7;
+  const inMountain = smoothstep(MOUNTAIN_START_Z + 20, MOUNTAIN_START_Z - 80, z);
+  return clamp(Math.max(west * 0.95, patches) * (1 - inMountain * 0.7), 0, 1);
+}
+function villageHouses() {
+  const out = [];
+  const r = rng(SEED + 99);
+  let id = 0;
+  const add = (x, z, rot) => {
+    const w = 7 + Math.floor(r() * 4), d = 6 + Math.floor(r() * 3);
+    out.push({ x, z, w, d, h: 3.4 + r() * 1.2, rot, id: id++ });
+  };
+  for (let x = -60; x <= 60; x += 20) {
+    if (Math.abs(x) < 14) continue;
+    add(x, -12, 0);
+    add(x, 12, 0);
+  }
+  for (let z = -60; z <= 90; z += 22) {
+    if (Math.abs(z) < 20) continue;
+    add(-13, z, 1);
+    add(13, z, 1);
+  }
+  return out;
+}
+var WELL = { x: 0, z: -9, radius: 1.4 };
+var contentCache = /* @__PURE__ */ new Map();
+var HOUSES = villageHouses();
+function overlapsHouse(x, z, pad) {
+  return HOUSES.some((hs) => {
+    const hw = (hs.rot === 0 ? hs.w : hs.d) / 2 + pad, hd = (hs.rot === 0 ? hs.d : hs.w) / 2 + pad;
+    return Math.abs(x - hs.x) < hw && Math.abs(z - hs.z) < hd;
+  });
+}
+function chunkContent(cx, cz) {
+  const key = cx + "," + cz;
+  const cached = contentCache.get(key);
+  if (cached) return cached;
+  const r = rng(Math.floor(hash2(cx, cz, SEED + 5) * 4294967296));
+  const trees = [];
+  const rocks = [];
+  const x0 = cx * CHUNK_SIZE, z0 = cz * CHUNK_SIZE;
+  for (let i = 0; i < 90; i++) {
+    const x = x0 + r() * CHUNK_SIZE, z = z0 + r() * CHUNK_SIZE;
+    const rollTree = r(), rollKind = r(), rollScale = r();
+    if (Math.abs(x) > WORLD_HALF - 60 || Math.abs(z) > WORLD_HALF - 60) continue;
+    const zone = zoneAt(x, z);
+    if (zone === "sea" || zone === "lake" || zone === "river" || zone === "farmland" || zone === "village") continue;
+    const h = heightAt(x, z);
+    if (h < 0.8) continue;
+    if (distToRoad(x, z) < ROAD_HALF_WIDTH + 2.5) continue;
+    if (overlapsHouse(x, z, 3)) continue;
+    const slope = slopeAt(x, z);
+    let density = zone === "forest" ? forestDensity(x, z) : zone === "mountain" ? 0.1 : 0.05;
+    if (zone === "mountain") {
+      if (h > 60) density = 0;
+      if (slope > 0.9) density *= 0.2;
+    }
+    if (rollTree < density * 0.9 && slope < 0.9) {
+      trees.push({ x, z, scale: 0.8 + rollScale * 0.9, kind: zone === "mountain" || h > 25 ? 0 : rollKind < 0.45 ? 0 : 1 });
+    } else if (rollTree > 0.93 || zone === "mountain" && rollTree > 0.8) {
+      rocks.push({ x, z, scale: 0.6 + rollScale * 1.6 });
+    }
+  }
+  const kept = [];
+  for (const t of trees) {
+    if (!kept.some((k) => (k.x - t.x) ** 2 + (k.z - t.z) ** 2 < 2.2 * 2.2)) kept.push(t);
+  }
+  const res = { trees: kept, rocks };
+  if (contentCache.size > 600) contentCache.clear();
+  contentCache.set(key, res);
+  return res;
+}
+var treeRadius = (t) => 0.35 * t.scale;
+var rockRadius = (r) => 0.8 * r.scale;
+var chunkCoord = (v) => Math.floor(v / CHUNK_SIZE);
+
+// shared/collision.ts
+var houses = villageHouses();
+var PLAYER_RADIUS = 0.45;
+function pushOutOfBox(p, cx, cz, hw, hd, r) {
+  const dx = p.x - cx, dz = p.z - cz;
+  const ox = hw + r - Math.abs(dx), oz = hd + r - Math.abs(dz);
+  if (ox <= 0 || oz <= 0) return;
+  if (ox < oz) p.x += (dx < 0 ? -1 : 1) * ox;
+  else p.z += (dz < 0 ? -1 : 1) * oz;
+}
+function pushOutOfCircle(p, cx, cz, rad) {
+  const dx = p.x - cx, dz = p.z - cz;
+  const d2 = dx * dx + dz * dz, min = rad + PLAYER_RADIUS;
+  if (d2 >= min * min) return;
+  if (d2 < 1e-8) {
+    p.x = cx + min;
+    return;
+  }
+  const d = Math.sqrt(d2);
+  p.x = cx + dx / d * min;
+  p.z = cz + dz / d * min;
+}
+function resolveCollisions(p) {
+  for (let iter = 0; iter < 2; iter++) {
+    for (const h of houses) {
+      const hw = (h.rot === 0 ? h.w : h.d) / 2, hd = (h.rot === 0 ? h.d : h.w) / 2;
+      pushOutOfBox(p, h.x, h.z, hw, hd, PLAYER_RADIUS);
+    }
+    pushOutOfCircle(p, WELL.x, WELL.z, WELL.radius);
+    const cx = chunkCoord(p.x), cz = chunkCoord(p.z);
+    for (let i = -1; i <= 1; i++) {
+      for (let j = -1; j <= 1; j++) {
+        const c = chunkContent(cx + i, cz + j);
+        for (const t of c.trees) pushOutOfCircle(p, t.x, t.z, treeRadius(t));
+        for (const r of c.rocks) pushOutOfCircle(p, r.x, r.z, rockRadius(r));
+      }
+    }
+  }
+}
+
+// server/src/game/validate.ts
+var MAX_SPEED = 8.5;
+function validateMove(prev, next, dtSec) {
+  if (![next.x, next.y, next.z].every(Number.isFinite)) return { ok: false, reason: "invalid" };
+  const lim = WORLD_HALF - 20;
+  if (Math.abs(next.x) > lim || Math.abs(next.z) > lim) return { ok: false, reason: "bounds" };
+  const dt = clamp(dtSec, 0.02, 1);
+  if (Math.hypot(next.x - prev.x, next.z - prev.z) > MAX_SPEED * dt + 0.6) return { ok: false, reason: "speed" };
+  const g = heightAt(next.x, next.z);
+  if (next.y > Math.max(g, 0) + 2.6 || next.y < Math.min(g, 0) - 1.5) return { ok: false, reason: "height" };
+  const p = { x: next.x, z: next.z };
+  resolveCollisions(p);
+  if (Math.hypot(p.x - next.x, p.z - next.z) > 0.35) return { ok: false, reason: "collision" };
+  return { ok: true };
+}
+
+// server/src/game/gameServer.ts
+var HARD_MAX_PLAYERS = 100;
+var SNAP_MS = 100;
+var SAVE_MS = 2e4;
+var STATES = /* @__PURE__ */ new Set(["idle", "walk", "run", "air", "sit", "swim"]);
+var GameServer = class {
+  repo;
+  auth;
+  rooms = /* @__PURE__ */ new Map();
+  timers = [];
+  constructor(repo2, auth) {
+    this.repo = repo2;
+    this.auth = auth;
+    this.timers.push(setInterval(() => this.broadcastSnaps(), SNAP_MS), setInterval(() => void this.saveAll(), SAVE_MS));
+    for (const t of this.timers) t.unref();
+  }
+  online(worldId) {
+    return this.rooms.get(worldId)?.players.size ?? 0;
+  }
+  /** يُستدعى لكل اتصال جديد: أول رسالة يجب أن تكون hello. */
+  handleConnection(conn) {
+    let player = null, room = null, joining = false;
+    const helloTimer = setTimeout(() => {
+      if (!player) conn.close(4e3, "hello timeout");
+    }, 8e3);
+    helloTimer.unref();
+    conn.onMessage = (text) => {
+      let msg;
+      try {
+        msg = JSON.parse(text);
+      } catch {
+        return;
+      }
+      if (!msg || typeof msg !== "object") return;
+      if (!player) {
+        if (msg.t === "hello" && !joining) {
+          joining = true;
+          void this.join(conn, msg).then((r) => {
+            if (r) {
+              player = r.player;
+              room = r.room;
+            } else joining = false;
+          });
+        }
+        return;
+      }
+      this.onClientMessage(room, player, msg);
+    };
+    conn.onClose = () => {
+      clearTimeout(helloTimer);
+      if (player && room) void this.leave(room, player);
+    };
+  }
+  err(conn, code, message) {
+    conn.send(JSON.stringify({ t: "error", code, message }));
+    conn.close(4001, code);
+  }
+  async join(conn, msg) {
+    const user = await this.auth.userFromToken(typeof msg.token === "string" ? msg.token : null);
+    if (!user) {
+      this.err(conn, "auth", "\u0627\u0646\u062A\u0647\u062A \u0627\u0644\u062C\u0644\u0633\u0629\u060C \u0633\u062C\u0651\u0644 \u0627\u0644\u062F\u062E\u0648\u0644 \u0645\u0646 \u062C\u062F\u064A\u062F");
+      return null;
+    }
+    const worldId = typeof msg.worldId === "string" ? msg.worldId : "";
+    const world = await this.repo.worldById(worldId);
+    if (!world) {
+      this.err(conn, "no_world", "\u0627\u0644\u0639\u0627\u0644\u0645 \u063A\u064A\u0631 \u0645\u0648\u062C\u0648\u062F");
+      return null;
+    }
+    if (await this.repo.isBanned(world.id, user.id)) {
+      this.err(conn, "banned", "\u062A\u0645 \u062D\u0638\u0631\u0643 \u0645\u0646 \u0647\u0630\u0627 \u0627\u0644\u0639\u0627\u0644\u0645");
+      return null;
+    }
+    const member = await this.repo.member(world.id, user.id);
+    if (!member) {
+      this.err(conn, "not_member", "\u0644\u0633\u062A \u0639\u0636\u0648\u0627\u064B \u0641\u064A \u0647\u0630\u0627 \u0627\u0644\u0639\u0627\u0644\u0645");
+      return null;
+    }
+    if (!world.settings.allowEnter && member.role === "member") {
+      this.err(conn, "closed", "\u0627\u0644\u062F\u062E\u0648\u0644 \u0645\u063A\u0644\u0642 \u062D\u0627\u0644\u064A\u0627\u064B \u0645\u0646 \u0642\u0628\u0644 \u0645\u0634\u0631\u0641\u064A \u0627\u0644\u0639\u0627\u0644\u0645");
+      return null;
+    }
+    let room = this.rooms.get(world.id);
+    if (!room) {
+      room = { world, players: /* @__PURE__ */ new Map() };
+      this.rooms.set(world.id, room);
+    }
+    room.world = world;
+    const old = room.players.get(user.id);
+    if (old) {
+      old.conn.send(JSON.stringify({ t: "kicked", reason: "replaced" }));
+      old.conn.close(4002, "replaced");
+      room.players.delete(user.id);
+    }
+    const max = Math.min(world.settings.maxPlayers, HARD_MAX_PLAYERS);
+    if (room.players.size >= max) {
+      this.err(conn, "full", `\u0627\u0644\u0639\u0627\u0644\u0645 \u0645\u0645\u062A\u0644\u0626 (${max} \u0644\u0627\u0639\u0628\u0627\u064B)`);
+      this.dropIfEmpty(room);
+      return null;
+    }
+    const save = await this.repo.loadPlayer(world.id, user.id);
+    const sx = save?.x ?? SPAWN.x + (Math.random() - 0.5) * 4, sz = save?.z ?? SPAWN.z + (Math.random() - 0.5) * 4;
+    const now = Date.now();
+    const p = {
+      userId: user.id,
+      name: user.name,
+      appearance: user.appearance,
+      conn,
+      x: sx,
+      y: save?.y ?? heightAt(sx, sz),
+      z: sz,
+      yaw: save?.yaw ?? Math.PI,
+      state: "idle",
+      lastMove: now,
+      dirty: !save,
+      tokens: 60,
+      lastRefill: now,
+      strikes: []
+    };
+    if (conn.closed) return null;
+    room.players.set(user.id, p);
+    const others = [...room.players.values()].filter((o) => o !== p).map((o) => this.describe(o));
+    conn.send(JSON.stringify({
+      t: "welcome",
+      you: { id: user.id, name: user.name, x: p.x, y: p.y, z: p.z, yaw: p.yaw, role: member.role },
+      world: { id: world.id, name: world.name, maxPlayers: max, pvp: world.settings.pvp },
+      players: others,
+      serverTime: now
+    }));
+    this.sendAll(room, { t: "join", p: this.describe(p) }, p);
+    return { player: p, room };
+  }
+  describe(p) {
+    return { id: p.userId, name: p.name, app: p.appearance, x: p.x, y: p.y, z: p.z, yaw: p.yaw, s: p.state };
+  }
+  onClientMessage(room, p, msg) {
+    const now = Date.now();
+    p.tokens = Math.min(60, p.tokens + (now - p.lastRefill) / 1e3 * 40);
+    p.lastRefill = now;
+    if (p.tokens < 1) return;
+    p.tokens -= 1;
+    if (msg.t !== "move") return;
+    const x = Number(msg.x), y = Number(msg.y), z = Number(msg.z), yaw = Number(msg.yaw);
+    const res = validateMove({ x: p.x, z: p.z }, { x, y, z }, (now - p.lastMove) / 1e3);
+    if (!res.ok || !Number.isFinite(yaw)) {
+      p.strikes = p.strikes.filter((t) => now - t < 1e4);
+      p.strikes.push(now);
+      p.conn.send(JSON.stringify({ t: "correct", x: p.x, y: p.y, z: p.z, reason: res.ok ? "invalid" : res.reason }));
+      if (p.strikes.length > 40) {
+        p.conn.send(JSON.stringify({ t: "kicked", reason: "cheat" }));
+        p.conn.close(4003, "cheat");
+      }
+      return;
+    }
+    p.x = x;
+    p.y = y;
+    p.z = z;
+    p.yaw = yaw;
+    p.lastMove = now;
+    p.dirty = true;
+    if (typeof msg.s === "string" && STATES.has(msg.s)) p.state = msg.s;
+  }
+  sendAll(room, obj, except) {
+    const text = JSON.stringify(obj);
+    for (const o of room.players.values()) if (o !== except) o.conn.send(text);
+  }
+  broadcastSnaps() {
+    for (const room of this.rooms.values()) {
+      if (room.players.size < 2) continue;
+      const all = [...room.players.values()];
+      for (const p of all) {
+        const list = all.filter((o) => o !== p).map((o) => [o.userId, +o.x.toFixed(2), +o.y.toFixed(2), +o.z.toFixed(2), +o.yaw.toFixed(2), o.state]);
+        p.conn.send(JSON.stringify({ t: "snap", p: list }));
+      }
+    }
+  }
+  async savePlayer(room, p) {
+    p.dirty = false;
+    await this.repo.savePlayer(room.world.id, p.userId, { x: p.x, y: p.y, z: p.z, yaw: p.yaw, data: {}, updatedAt: Date.now() });
+  }
+  async saveAll() {
+    for (const room of this.rooms.values()) for (const p of room.players.values()) if (p.dirty) await this.savePlayer(room, p).catch((e) => console.error("save failed", e));
+  }
+  async leave(room, p) {
+    if (room.players.get(p.userId) === p) {
+      room.players.delete(p.userId);
+      this.sendAll(room, { t: "leave", id: p.userId });
+    }
+    await this.savePlayer(room, p).catch((e) => console.error("save failed", e));
+    this.dropIfEmpty(room);
+  }
+  dropIfEmpty(room) {
+    if (room.players.size === 0 && this.rooms.get(room.world.id) === room) this.rooms.delete(room.world.id);
+  }
+  /** طرد لاعب متصل (من واجهة الإدارة). */
+  kick(worldId, userId, reason) {
+    const p = this.rooms.get(worldId)?.players.get(userId);
+    if (!p) return;
+    p.conn.send(JSON.stringify({ t: "kicked", reason }));
+    p.conn.close(4004, reason);
+  }
+  /** يحدّث إعدادات عالم قيد التشغيل (مثل الحد الأقصى للاعبين). */
+  refreshWorld(w) {
+    const r = this.rooms.get(w.id);
+    if (r) r.world = w;
+  }
+  async shutdown() {
+    for (const t of this.timers) clearInterval(t);
+    for (const room of this.rooms.values()) for (const p of room.players.values()) {
+      await this.savePlayer(room, p).catch(() => {
+      });
+      p.conn.close(1001, "shutdown");
+    }
+  }
+};
+
+// server/src/http.ts
+import { createServer } from "node:http";
+import { readFile } from "node:fs/promises";
+import { extname, join, normalize, resolve } from "node:path";
+
+// server/src/worlds.ts
+import { randomBytes as randomBytes2, randomUUID as randomUUID2 } from "node:crypto";
+var DEFAULT_MAX_PLAYERS = 20;
+var MAX_OWNED_WORLDS = 5;
+var NAME_RE2 = /^[\p{L}\p{N}_ \-]{3,30}$/u;
+var CODE_CHARS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+var makeCode = () => Array.from(randomBytes2(8), (b) => CODE_CHARS[b % CODE_CHARS.length]).join("");
+var forbid = (m = "\u0644\u0627 \u062A\u0645\u0644\u0643 \u0635\u0644\u0627\u062D\u064A\u0629 \u0644\u0647\u0630\u0627 \u0627\u0644\u0625\u062C\u0631\u0627\u0621") => new AuthError("forbidden", m, 403);
+function sanitizeSettings(input, base) {
+  const o = input ?? {};
+  const s = { ...base };
+  if (typeof o.pvp === "boolean") s.pvp = o.pvp;
+  if (typeof o.allowBuild === "boolean") s.allowBuild = o.allowBuild;
+  if (typeof o.allowEnter === "boolean") s.allowEnter = o.allowEnter;
+  if (o.maxPlayers !== void 0) {
+    const n = Number(o.maxPlayers);
+    if (!Number.isInteger(n) || n < 1 || n > 100) throw new AuthError("bad_settings", "\u0627\u0644\u062D\u062F \u0627\u0644\u0623\u0642\u0635\u0649 \u0644\u0644\u0627\u0639\u0628\u064A\u0646 \u0628\u064A\u0646 1 \u0648100");
+    s.maxPlayers = n;
+  }
+  return s;
+}
+var WorldService = class {
+  repo;
+  constructor(repo2) {
+    this.repo = repo2;
+  }
+  async create(user, name, privacy, settings) {
+    if (typeof name !== "string" || !NAME_RE2.test(name.trim())) throw new AuthError("bad_name", "\u0627\u0633\u0645 \u0627\u0644\u0639\u0627\u0644\u0645 \u0645\u0646 3 \u0625\u0644\u0649 30 \u062D\u0631\u0641\u0627\u064B");
+    if (privacy !== "invite" && privacy !== "open") throw new AuthError("bad_privacy", "\u0646\u0648\u0639 \u0627\u0644\u062E\u0635\u0648\u0635\u064A\u0629 \u063A\u064A\u0631 \u0635\u062D\u064A\u062D");
+    if (await this.repo.countOwnedWorlds(user.id) >= MAX_OWNED_WORLDS) throw new AuthError("limit", `\u0627\u0644\u062D\u062F \u0627\u0644\u0623\u0642\u0635\u0649 ${MAX_OWNED_WORLDS} \u0639\u0648\u0627\u0644\u0645 \u0644\u0643\u0644 \u062D\u0633\u0627\u0628`, 409);
+    const w = {
+      id: randomUUID2(),
+      name: name.trim(),
+      ownerId: user.id,
+      privacy,
+      inviteCode: makeCode(),
+      createdAt: Date.now(),
+      settings: sanitizeSettings(settings, { maxPlayers: DEFAULT_MAX_PLAYERS, pvp: false, allowBuild: true, allowEnter: true })
+    };
+    await this.repo.createWorld(w);
+    await this.repo.addMember(w.id, user.id, "owner");
+    return w;
+  }
+  /** الانضمام برمز الدعوة أو بمعرّف عالم مفتوح. */
+  async join(user, ref) {
+    let w = null;
+    if (typeof ref.code === "string") w = await this.repo.worldByCode(ref.code.trim().toUpperCase());
+    else if (typeof ref.worldId === "string") {
+      w = await this.repo.worldById(ref.worldId);
+      if (w && w.privacy !== "open") w = null;
+    }
+    if (!w) throw new AuthError("not_found", "\u0627\u0644\u0639\u0627\u0644\u0645 \u0623\u0648 \u0631\u0645\u0632 \u0627\u0644\u062F\u0639\u0648\u0629 \u063A\u064A\u0631 \u0635\u062D\u064A\u062D", 404);
+    if (await this.repo.isBanned(w.id, user.id)) throw forbid("\u062A\u0645 \u062D\u0638\u0631\u0643 \u0645\u0646 \u0647\u0630\u0627 \u0627\u0644\u0639\u0627\u0644\u0645");
+    if (!await this.repo.member(w.id, user.id)) await this.repo.addMember(w.id, user.id, "member");
+    return w;
+  }
+  async need(worldId, user, roles) {
+    const world = await this.repo.worldById(worldId);
+    const m = world ? await this.repo.member(worldId, user.id) : null;
+    if (!world || !m) throw new AuthError("not_found", "\u0627\u0644\u0639\u0627\u0644\u0645 \u063A\u064A\u0631 \u0645\u0648\u062C\u0648\u062F", 404);
+    if (!roles.includes(m.role)) throw forbid();
+    return { world, role: m.role };
+  }
+  async members(worldId, user) {
+    await this.need(worldId, user, ["owner", "mod", "member"]);
+    return this.repo.members(worldId);
+  }
+  async update(worldId, user, patch) {
+    const { world } = await this.need(worldId, user, ["owner"]);
+    const upd = {};
+    if (patch.name !== void 0) {
+      if (typeof patch.name !== "string" || !NAME_RE2.test(patch.name.trim())) throw new AuthError("bad_name", "\u0627\u0633\u0645 \u0627\u0644\u0639\u0627\u0644\u0645 \u063A\u064A\u0631 \u0635\u062D\u064A\u062D");
+      upd.name = patch.name.trim();
+    }
+    if (patch.privacy !== void 0) {
+      if (patch.privacy !== "invite" && patch.privacy !== "open") throw new AuthError("bad_privacy", "\u0646\u0648\u0639 \u0627\u0644\u062E\u0635\u0648\u0635\u064A\u0629 \u063A\u064A\u0631 \u0635\u062D\u064A\u062D");
+      upd.privacy = patch.privacy;
+    }
+    if (patch.settings !== void 0) upd.settings = sanitizeSettings(patch.settings, world.settings);
+    await this.repo.updateWorld(worldId, upd);
+    return { ...world, ...upd };
+  }
+  async regenerateCode(worldId, user) {
+    await this.need(worldId, user, ["owner"]);
+    const code = makeCode();
+    await this.repo.updateWorld(worldId, { inviteCode: code });
+    return code;
+  }
+  async setRole(worldId, user, targetId, role) {
+    await this.need(worldId, user, ["owner"]);
+    if (role !== "mod" && role !== "member") throw new AuthError("bad_role", "\u0627\u0644\u062F\u0648\u0631 \u063A\u064A\u0631 \u0635\u062D\u064A\u062D");
+    const t = await this.repo.member(worldId, targetId);
+    if (!t) throw new AuthError("not_found", "\u0627\u0644\u0639\u0636\u0648 \u063A\u064A\u0631 \u0645\u0648\u062C\u0648\u062F", 404);
+    if (t.role === "owner") throw forbid("\u0644\u0627 \u064A\u0645\u0643\u0646 \u062A\u063A\u064A\u064A\u0631 \u062F\u0648\u0631 \u0645\u0627\u0644\u0643 \u0627\u0644\u0639\u0627\u0644\u0645");
+    await this.repo.setRole(worldId, targetId, role);
+  }
+  /** طرد/حظر: المالك على الجميع، والمشرف على الأعضاء العاديين فقط. */
+  async removeMember(worldId, user, targetId, ban) {
+    const { role } = await this.need(worldId, user, ["owner", "mod"]);
+    if (targetId === user.id) throw forbid("\u0644\u0627 \u064A\u0645\u0643\u0646\u0643 \u0637\u0631\u062F \u0646\u0641\u0633\u0643");
+    const t = await this.repo.member(worldId, targetId);
+    if (!t) throw new AuthError("not_found", "\u0627\u0644\u0639\u0636\u0648 \u063A\u064A\u0631 \u0645\u0648\u062C\u0648\u062F", 404);
+    if (t.role === "owner" || t.role === "mod" && role !== "owner") throw forbid("\u0644\u0627 \u062A\u0633\u062A\u0637\u064A\u0639 \u0637\u0631\u062F \u0647\u0630\u0627 \u0627\u0644\u0639\u0636\u0648");
+    if (ban) await this.repo.ban(worldId, targetId);
+    else await this.repo.removeMember(worldId, targetId);
+  }
+};
+
+// server/src/http.ts
+var MIME = { ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".json": "application/json", ".svg": "image/svg+xml", ".png": "image/png", ".ico": "image/x-icon" };
+var RateLimiter = class {
+  hits = /* @__PURE__ */ new Map();
+  max;
+  windowMs;
+  constructor(max, windowMs) {
+    this.max = max;
+    this.windowMs = windowMs;
+  }
+  allow(key) {
+    const now = Date.now(), arr = (this.hits.get(key) ?? []).filter((t) => now - t < this.windowMs);
+    if (arr.length >= this.max) {
+      this.hits.set(key, arr);
+      return false;
+    }
+    arr.push(now);
+    this.hits.set(key, arr);
+    if (this.hits.size > 5e3) this.hits.clear();
+    return true;
+  }
+};
+function createApp(repo2, game2, staticDir2, opts = {}) {
+  const auth = new AuthService(repo2), worlds = new WorldService(repo2);
+  const authLimit = new RateLimiter(opts.authAttempts ?? 12, 5 * 60 * 1e3);
+  const json = (res, status, body) => {
+    res.writeHead(status, { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" });
+    res.end(JSON.stringify(body));
+  };
+  const readBody = (req) => new Promise((ok, bad) => {
+    let size = 0;
+    const chunks = [];
+    req.on("data", (c) => {
+      size += c.length;
+      if (size > 16384) {
+        bad(new AuthError("too_large", "\u0627\u0644\u0637\u0644\u0628 \u0643\u0628\u064A\u0631 \u062C\u062F\u0627\u064B", 413));
+        req.destroy();
+      } else chunks.push(c);
+    });
+    req.on("end", () => {
+      try {
+        const t = Buffer.concat(chunks).toString("utf8");
+        ok(t ? JSON.parse(t) : {});
+      } catch {
+        bad(new AuthError("bad_json", "\u0635\u064A\u063A\u0629 \u0627\u0644\u0637\u0644\u0628 \u063A\u064A\u0631 \u0635\u062D\u064A\u062D\u0629"));
+      }
+    });
+    req.on("error", bad);
+  });
+  const ipOf = (req) => {
+    const f = req.headers["x-forwarded-for"];
+    return (typeof f === "string" ? f.split(",")[0].trim() : req.socket.remoteAddress) ?? "unknown";
+  };
+  const bearer = (req) => {
+    const h = req.headers.authorization;
+    return h?.startsWith("Bearer ") ? h.slice(7) : null;
+  };
+  const requireUser = async (req) => {
+    const u = await auth.userFromToken(bearer(req));
+    if (!u) throw new AuthError("auth", "\u0633\u062C\u0651\u0644 \u0627\u0644\u062F\u062E\u0648\u0644 \u0623\u0648\u0644\u0627\u064B", 401);
+    return u;
+  };
+  const worldView = (w, extra = {}, includeCode = false) => ({
+    id: w.id,
+    name: w.name,
+    privacy: w.privacy,
+    settings: w.settings,
+    online: game2.online(w.id),
+    ...includeCode ? { inviteCode: w.inviteCode } : {},
+    ...extra
+  });
+  async function api(req, res, path) {
+    const method = req.method ?? "GET";
+    let m;
+    if (path === "/api/register" && method === "POST") {
+      if (!authLimit.allow("reg:" + ipOf(req))) throw new AuthError("rate", "\u0645\u062D\u0627\u0648\u0644\u0627\u062A \u0643\u062B\u064A\u0631\u0629\u060C \u062D\u0627\u0648\u0644 \u0628\u0639\u062F \u0642\u0644\u064A\u0644", 429);
+      const b = await readBody(req);
+      return json(res, 201, await auth.register(b.email, b.password, b.name, b.appearance));
+    }
+    if (path === "/api/login" && method === "POST") {
+      if (!authLimit.allow("login:" + ipOf(req))) throw new AuthError("rate", "\u0645\u062D\u0627\u0648\u0644\u0627\u062A \u0643\u062B\u064A\u0631\u0629\u060C \u062D\u0627\u0648\u0644 \u0628\u0639\u062F \u0642\u0644\u064A\u0644", 429);
+      const b = await readBody(req);
+      return json(res, 200, await auth.login(b.email, b.password));
+    }
+    if (path === "/api/logout" && method === "POST") {
+      const t = bearer(req);
+      if (t) await auth.logout(t);
+      return json(res, 200, { ok: true });
+    }
+    const user = await requireUser(req);
+    if (path === "/api/me" && method === "GET") return json(res, 200, { user: publicUser(user) });
+    if (path === "/api/me" && method === "PATCH") {
+      const b = await readBody(req);
+      const a = validateAppearance(b.appearance);
+      await repo2.updateAppearance(user.id, a);
+      return json(res, 200, { user: publicUser({ ...user, appearance: a }) });
+    }
+    if (path === "/api/worlds" && method === "GET") {
+      const list = await repo2.worldsOfUser(user.id);
+      return json(res, 200, { worlds: list.map((w) => worldView(w, { role: w.role }, w.role !== "member")) });
+    }
+    if (path === "/api/worlds" && method === "POST") {
+      const b = await readBody(req);
+      const w = await worlds.create(user, b.name, b.privacy, b.settings);
+      return json(res, 201, { world: worldView(w, { role: "owner" }, true) });
+    }
+    if (path === "/api/worlds/public" && method === "GET") {
+      return json(res, 200, { worlds: (await repo2.publicWorlds(50)).map((w) => worldView(w)) });
+    }
+    if (path === "/api/worlds/join" && method === "POST") {
+      const b = await readBody(req);
+      const w = await worlds.join(user, { code: b.code, worldId: b.worldId });
+      const mem = await repo2.member(w.id, user.id);
+      return json(res, 200, { world: worldView(w, { role: mem?.role }, mem?.role !== "member") });
+    }
+    if (m = path.match(/^\/api\/worlds\/([0-9a-f-]{36})(?:\/(.*))?$/)) {
+      const id = m[1], rest = m[2] ?? "";
+      if (rest === "" && method === "PATCH") {
+        const b = await readBody(req);
+        const w = await worlds.update(id, user, b);
+        game2.refreshWorld(w);
+        return json(res, 200, { world: worldView(w, {}, true) });
+      }
+      if (rest === "members" && method === "GET") return json(res, 200, { members: (await worlds.members(id, user)).map((x) => ({ userId: x.userId, name: x.name, role: x.role })) });
+      if (rest === "code" && method === "POST") return json(res, 200, { inviteCode: await worlds.regenerateCode(id, user) });
+      let r;
+      if ((r = rest.match(/^role\/([0-9a-f-]{36})$/)) && method === "POST") {
+        const b = await readBody(req);
+        await worlds.setRole(id, user, r[1], b.role);
+        return json(res, 200, { ok: true });
+      }
+      if ((r = rest.match(/^(kick|ban)\/([0-9a-f-]{36})$/)) && method === "POST") {
+        await worlds.removeMember(id, user, r[2], r[1] === "ban");
+        game2.kick(id, r[2], r[1] === "ban" ? "banned" : "kicked");
+        return json(res, 200, { ok: true });
+      }
+    }
+    throw new AuthError("not_found", "\u0627\u0644\u0645\u0633\u0627\u0631 \u063A\u064A\u0631 \u0645\u0648\u062C\u0648\u062F", 404);
+  }
+  async function serveStatic(res, urlPath) {
+    if (!staticDir2) {
+      res.writeHead(404);
+      res.end();
+      return;
+    }
+    const root = resolve(staticDir2);
+    let rel = normalize(decodeURIComponent(urlPath)).replace(/^(\.\.[/\\])+/, "");
+    if (rel === "/" || rel === "\\" || rel === ".") rel = "index.html";
+    const file = resolve(join(root, rel));
+    if (!file.startsWith(root)) {
+      res.writeHead(403);
+      res.end();
+      return;
+    }
+    try {
+      const data = await readFile(file);
+      res.writeHead(200, { "Content-Type": MIME[extname(file)] ?? "application/octet-stream", "Cache-Control": extname(file) === ".html" ? "no-cache" : "public, max-age=3600" });
+      res.end(data);
+    } catch {
+      try {
+        const data = await readFile(join(root, "index.html"));
+        res.writeHead(200, { "Content-Type": MIME[".html"] });
+        res.end(data);
+      } catch {
+        res.writeHead(404);
+        res.end("not found");
+      }
+    }
+  }
+  const server = createServer((req, res) => {
+    const path = (req.url ?? "/").split("?")[0];
+    res.setHeader("X-Content-Type-Options", "nosniff");
+    if (path === "/health") return json(res, 200, { ok: true });
+    if (path.startsWith("/api/")) {
+      api(req, res, path).catch((e) => {
+        if (e instanceof AuthError) return json(res, e.status, { error: e.code, message: e.message });
+        console.error("api error", e);
+        json(res, 500, { error: "server", message: "\u062E\u0637\u0623 \u0641\u064A \u0627\u0644\u062E\u0627\u062F\u0645" });
+      });
+      return;
+    }
+    serveStatic(res, path).catch(() => {
+      res.writeHead(500);
+      res.end();
+    });
+  });
+  return { server, auth, worlds };
+}
+
+// server/src/repo.ts
+var MemoryRepo = class {
+  users = /* @__PURE__ */ new Map();
+  sessions = /* @__PURE__ */ new Map();
+  worlds = /* @__PURE__ */ new Map();
+  mem = /* @__PURE__ */ new Map();
+  bans = /* @__PURE__ */ new Set();
+  saves = /* @__PURE__ */ new Map();
+  async init() {
+  }
+  async createUser(u) {
+    for (const o of this.users.values()) if (o.email === u.email || o.name.toLowerCase() === u.name.toLowerCase()) return false;
+    this.users.set(u.id, u);
+    return true;
+  }
+  async userByEmail(e) {
+    for (const u of this.users.values()) if (u.email === e) return u;
+    return null;
+  }
+  async userById(id) {
+    return this.users.get(id) ?? null;
+  }
+  async updateAppearance(id, a) {
+    const u = this.users.get(id);
+    if (u) u.appearance = a;
+  }
+  async createSession(h, userId, exp) {
+    this.sessions.set(h, { userId, exp });
+  }
+  async sessionUser(h, now) {
+    const s = this.sessions.get(h);
+    return s && s.exp > now ? this.users.get(s.userId) ?? null : null;
+  }
+  async deleteSession(h) {
+    this.sessions.delete(h);
+  }
+  async createWorld(w) {
+    this.worlds.set(w.id, w);
+  }
+  async worldById(id) {
+    return this.worlds.get(id) ?? null;
+  }
+  async worldByCode(c) {
+    for (const w of this.worlds.values()) if (w.inviteCode === c) return w;
+    return null;
+  }
+  async worldsOfUser(uid) {
+    const out = [];
+    for (const m of this.mem.values()) if (m.userId === uid) {
+      const w = this.worlds.get(m.worldId);
+      if (w) out.push({ ...w, role: m.role });
+    }
+    return out;
+  }
+  async publicWorlds(limit) {
+    return [...this.worlds.values()].filter((w) => w.privacy === "open").slice(0, limit);
+  }
+  async updateWorld(id, patch) {
+    const w = this.worlds.get(id);
+    if (w) Object.assign(w, patch);
+  }
+  async countOwnedWorlds(uid) {
+    return [...this.worlds.values()].filter((w) => w.ownerId === uid).length;
+  }
+  async addMember(worldId, userId, role) {
+    const u = this.users.get(userId);
+    this.mem.set(worldId + ":" + userId, { worldId, userId, role, name: u?.name ?? "" });
+  }
+  async member(w, u) {
+    return this.mem.get(w + ":" + u) ?? null;
+  }
+  async members(w) {
+    return [...this.mem.values()].filter((m) => m.worldId === w);
+  }
+  async setRole(w, u, role) {
+    const m = this.mem.get(w + ":" + u);
+    if (m) m.role = role;
+  }
+  async removeMember(w, u) {
+    this.mem.delete(w + ":" + u);
+  }
+  async ban(w, u) {
+    this.bans.add(w + ":" + u);
+    this.mem.delete(w + ":" + u);
+  }
+  async isBanned(w, u) {
+    return this.bans.has(w + ":" + u);
+  }
+  async savePlayer(w, u, p) {
+    this.saves.set(w + ":" + u, { ...p });
+  }
+  async loadPlayer(w, u) {
+    const s = this.saves.get(w + ":" + u);
+    return s ? { ...s } : null;
+  }
+};
+
+// server/src/pgRepo.ts
+var SCHEMA = `
+CREATE TABLE IF NOT EXISTS users (
+  id uuid PRIMARY KEY, email text UNIQUE NOT NULL, name text NOT NULL, name_lower text UNIQUE NOT NULL,
+  pass_hash text NOT NULL, appearance jsonb NOT NULL, created_at bigint NOT NULL);
+CREATE TABLE IF NOT EXISTS sessions (token_hash text PRIMARY KEY, user_id uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE, expires_at bigint NOT NULL);
+CREATE TABLE IF NOT EXISTS worlds (
+  id uuid PRIMARY KEY, name text NOT NULL, owner_id uuid NOT NULL REFERENCES users(id), privacy text NOT NULL,
+  invite_code text UNIQUE NOT NULL, settings jsonb NOT NULL, created_at bigint NOT NULL);
+CREATE TABLE IF NOT EXISTS members (
+  world_id uuid NOT NULL REFERENCES worlds(id) ON DELETE CASCADE, user_id uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  role text NOT NULL, PRIMARY KEY (world_id, user_id));
+CREATE TABLE IF NOT EXISTS bans (world_id uuid NOT NULL REFERENCES worlds(id) ON DELETE CASCADE, user_id uuid NOT NULL, PRIMARY KEY (world_id, user_id));
+CREATE TABLE IF NOT EXISTS players (
+  world_id uuid NOT NULL REFERENCES worlds(id) ON DELETE CASCADE, user_id uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  x real NOT NULL, y real NOT NULL, z real NOT NULL, yaw real NOT NULL, data jsonb NOT NULL DEFAULT '{}', updated_at bigint NOT NULL,
+  PRIMARY KEY (world_id, user_id));
+CREATE INDEX IF NOT EXISTS sessions_exp ON sessions(expires_at);
+`;
+var toUser = (r) => ({ id: r.id, email: r.email, name: r.name, passHash: r.pass_hash, appearance: r.appearance, createdAt: Number(r.created_at) });
+var toWorld = (r) => ({ id: r.id, name: r.name, ownerId: r.owner_id, privacy: r.privacy, inviteCode: r.invite_code, settings: r.settings, createdAt: Number(r.created_at) });
+var PgRepo = class {
+  pool;
+  url;
+  constructor(url) {
+    this.url = url;
+  }
+  async init() {
+    const name = "pg";
+    const mod = await import(name);
+    const Pool = (mod.default ?? mod).Pool;
+    const local = /localhost|127\.0\.0\.1/.test(this.url);
+    this.pool = new Pool({ connectionString: this.url, max: 8, ssl: local ? false : { rejectUnauthorized: false } });
+    await this.pool.query(SCHEMA);
+  }
+  q(text, params = []) {
+    return this.pool.query(text, params);
+  }
+  async createUser(u) {
+    const r = await this.q(
+      "INSERT INTO users(id,email,name,name_lower,pass_hash,appearance,created_at) VALUES($1,$2,$3,$4,$5,$6,$7) ON CONFLICT DO NOTHING",
+      [u.id, u.email, u.name, u.name.toLowerCase(), u.passHash, JSON.stringify(u.appearance), u.createdAt]
+    );
+    return r.rowCount === 1;
+  }
+  async userByEmail(e) {
+    const r = await this.q("SELECT * FROM users WHERE email=$1", [e]);
+    return r.rows[0] ? toUser(r.rows[0]) : null;
+  }
+  async userById(id) {
+    const r = await this.q("SELECT * FROM users WHERE id=$1", [id]);
+    return r.rows[0] ? toUser(r.rows[0]) : null;
+  }
+  async updateAppearance(id, a) {
+    await this.q("UPDATE users SET appearance=$2 WHERE id=$1", [id, JSON.stringify(a)]);
+  }
+  async createSession(h, userId, exp) {
+    await this.q("INSERT INTO sessions VALUES($1,$2,$3)", [h, userId, exp]);
+    await this.q("DELETE FROM sessions WHERE expires_at < $1", [Date.now()]);
+  }
+  async sessionUser(h, now) {
+    const r = await this.q("SELECT u.* FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token_hash=$1 AND s.expires_at>$2", [h, now]);
+    return r.rows[0] ? toUser(r.rows[0]) : null;
+  }
+  async deleteSession(h) {
+    await this.q("DELETE FROM sessions WHERE token_hash=$1", [h]);
+  }
+  async createWorld(w) {
+    await this.q("INSERT INTO worlds VALUES($1,$2,$3,$4,$5,$6,$7)", [w.id, w.name, w.ownerId, w.privacy, w.inviteCode, JSON.stringify(w.settings), w.createdAt]);
+  }
+  async worldById(id) {
+    const r = await this.q("SELECT * FROM worlds WHERE id=$1", [id]);
+    return r.rows[0] ? toWorld(r.rows[0]) : null;
+  }
+  async worldByCode(c) {
+    const r = await this.q("SELECT * FROM worlds WHERE invite_code=$1", [c]);
+    return r.rows[0] ? toWorld(r.rows[0]) : null;
+  }
+  async worldsOfUser(uid) {
+    const r = await this.q("SELECT w.*, m.role FROM members m JOIN worlds w ON w.id=m.world_id WHERE m.user_id=$1 ORDER BY w.created_at", [uid]);
+    return r.rows.map((x) => ({ ...toWorld(x), role: x.role }));
+  }
+  async publicWorlds(limit) {
+    const r = await this.q("SELECT * FROM worlds WHERE privacy='open' ORDER BY created_at DESC LIMIT $1", [limit]);
+    return r.rows.map(toWorld);
+  }
+  async updateWorld(id, p) {
+    if (p.name !== void 0) await this.q("UPDATE worlds SET name=$2 WHERE id=$1", [id, p.name]);
+    if (p.privacy !== void 0) await this.q("UPDATE worlds SET privacy=$2 WHERE id=$1", [id, p.privacy]);
+    if (p.inviteCode !== void 0) await this.q("UPDATE worlds SET invite_code=$2 WHERE id=$1", [id, p.inviteCode]);
+    if (p.settings !== void 0) await this.q("UPDATE worlds SET settings=$2 WHERE id=$1", [id, JSON.stringify(p.settings)]);
+  }
+  async countOwnedWorlds(uid) {
+    const r = await this.q("SELECT count(*)::int AS c FROM worlds WHERE owner_id=$1", [uid]);
+    return r.rows[0].c;
+  }
+  async addMember(w, u, role) {
+    await this.q("INSERT INTO members VALUES($1,$2,$3) ON CONFLICT (world_id,user_id) DO NOTHING", [w, u, role]);
+  }
+  async member(w, u) {
+    const r = await this.q("SELECT m.*, u.name FROM members m JOIN users u ON u.id=m.user_id WHERE m.world_id=$1 AND m.user_id=$2", [w, u]);
+    const x = r.rows[0];
+    return x ? { worldId: x.world_id, userId: x.user_id, role: x.role, name: x.name } : null;
+  }
+  async members(w) {
+    const r = await this.q("SELECT m.*, u.name FROM members m JOIN users u ON u.id=m.user_id WHERE m.world_id=$1", [w]);
+    return r.rows.map((x) => ({ worldId: x.world_id, userId: x.user_id, role: x.role, name: x.name }));
+  }
+  async setRole(w, u, role) {
+    await this.q("UPDATE members SET role=$3 WHERE world_id=$1 AND user_id=$2", [w, u, role]);
+  }
+  async removeMember(w, u) {
+    await this.q("DELETE FROM members WHERE world_id=$1 AND user_id=$2", [w, u]);
+  }
+  async ban(w, u) {
+    await this.removeMember(w, u);
+    await this.q("INSERT INTO bans VALUES($1,$2) ON CONFLICT DO NOTHING", [w, u]);
+  }
+  async isBanned(w, u) {
+    const r = await this.q("SELECT 1 FROM bans WHERE world_id=$1 AND user_id=$2", [w, u]);
+    return r.rowCount > 0;
+  }
+  async savePlayer(w, u, p) {
+    await this.q(`INSERT INTO players VALUES($1,$2,$3,$4,$5,$6,$7,$8)
+      ON CONFLICT (world_id,user_id) DO UPDATE SET x=$3,y=$4,z=$5,yaw=$6,data=$7,updated_at=$8`, [w, u, p.x, p.y, p.z, p.yaw, JSON.stringify(p.data), p.updatedAt]);
+  }
+  async loadPlayer(w, u) {
+    const r = await this.q("SELECT * FROM players WHERE world_id=$1 AND user_id=$2", [w, u]);
+    const x = r.rows[0];
+    return x ? { x: x.x, y: x.y, z: x.z, yaw: x.yaw, data: x.data ?? {}, updatedAt: Number(x.updated_at) } : null;
+  }
+};
+
+// server/src/ws.ts
+import { createHash as createHash2 } from "node:crypto";
+var GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11";
+var MAX_PAYLOAD = 16 * 1024;
+function frame(opcode, payload) {
+  const n = payload.length;
+  const head = n < 126 ? Buffer.from([128 | opcode, n]) : n < 65536 ? Buffer.from([128 | opcode, 126, n >> 8, n & 255]) : null;
+  if (!head) throw new Error("payload too large");
+  return Buffer.concat([head, payload]);
+}
+var Conn = class {
+  onMessage = null;
+  onClose = null;
+  alive = true;
+  closed = false;
+  ip;
+  buf = Buffer.alloc(0);
+  frags = [];
+  socket;
+  constructor(socket, ip) {
+    this.socket = socket;
+    this.ip = ip;
+    socket.on("data", (d) => this.onData(d));
+    socket.on("close", () => this.finish());
+    socket.on("error", () => this.finish());
+  }
+  finish() {
+    if (this.closed) return;
+    this.closed = true;
+    this.onClose?.();
+  }
+  send(text) {
+    if (!this.closed) this.socket.write(frame(1, Buffer.from(text)));
+  }
+  ping() {
+    if (!this.closed) this.socket.write(frame(9, Buffer.alloc(0)));
+  }
+  close(code = 1e3, reason = "") {
+    if (this.closed) return;
+    const r = Buffer.from(reason).subarray(0, 100);
+    const p = Buffer.alloc(2 + r.length);
+    p.writeUInt16BE(code, 0);
+    r.copy(p, 2);
+    this.socket.write(frame(8, p));
+    this.socket.end();
+    this.finish();
+  }
+  fail(code) {
+    this.close(code);
+    this.socket.destroy();
+  }
+  onData(d) {
+    this.buf = Buffer.concat([this.buf, d]);
+    for (; ; ) {
+      if (this.buf.length < 2) return;
+      const b0 = this.buf[0], b1 = this.buf[1];
+      const fin = (b0 & 128) !== 0, opcode = b0 & 15, masked = (b1 & 128) !== 0;
+      let len = b1 & 127, off = 2;
+      if (!masked) return this.fail(1002);
+      if (len === 126) {
+        if (this.buf.length < 4) return;
+        len = this.buf.readUInt16BE(2);
+        off = 4;
+      } else if (len === 127) return this.fail(1009);
+      if (len > MAX_PAYLOAD) return this.fail(1009);
+      if (this.buf.length < off + 4 + len) return;
+      const mask = this.buf.subarray(off, off + 4);
+      const payload = Buffer.from(this.buf.subarray(off + 4, off + 4 + len));
+      for (let i = 0; i < len; i++) payload[i] ^= mask[i & 3];
+      this.buf = this.buf.subarray(off + 4 + len);
+      if (opcode === 8) {
+        this.close(1e3);
+        return;
+      }
+      if (opcode === 9) {
+        if (!this.closed) this.socket.write(frame(10, payload));
+        continue;
+      }
+      if (opcode === 10) {
+        this.alive = true;
+        continue;
+      }
+      if (opcode === 1 || opcode === 0) {
+        this.frags.push(payload);
+        if (this.frags.reduce((s, f) => s + f.length, 0) > MAX_PAYLOAD) return this.fail(1009);
+        if (fin) {
+          const text = Buffer.concat(this.frags).toString("utf8");
+          this.frags = [];
+          this.alive = true;
+          this.onMessage?.(text);
+        }
+      } else if (opcode !== 2) return this.fail(1003);
+    }
+  }
+};
+function attachWebSocket(server, path, onConnection) {
+  const conns = /* @__PURE__ */ new Set();
+ 
