@@ -1173,4 +1173,88 @@ var Conn = class {
         if (fin) {
           const text = Buffer.concat(this.frags).toString("utf8");
           this.frags = [];
-      
+      this.alive = true;
+          this.onMessage?.(text);
+        }
+      } else if (opcode !== 2) return this.fail(1003);
+    }
+  }
+};
+function attachWebSocket(server, path, onConnection) {
+  const conns = /* @__PURE__ */ new Set();
+  server.on("upgrade", (req, socket) => {
+    const key = req.headers["sec-websocket-key"];
+    if (req.url?.split("?")[0] !== path || typeof key !== "string" || req.headers.upgrade?.toLowerCase() !== "websocket") {
+      socket.write("HTTP/1.1 400 Bad Request\r\nConnection: close\r\n\r\n");
+      socket.destroy();
+      return;
+    }
+    const accept = createHash2("sha1").update(key + GUID).digest("base64");
+    socket.write(`HTTP/1.1 101 Switching Protocols\r
+Upgrade: websocket\r
+Connection: Upgrade\r
+Sec-WebSocket-Accept: ${accept}\r
+\r
+`);
+    const fwd = req.headers["x-forwarded-for"];
+    const ip = (typeof fwd === "string" ? fwd.split(",")[0].trim() : req.socket.remoteAddress) ?? "unknown";
+    const c = new Conn(socket, ip);
+    conns.add(c);
+    const prev = c.onClose;
+    void prev;
+    socket.on("close", () => conns.delete(c));
+    onConnection(c);
+  });
+  const timer = setInterval(() => {
+    for (const c of conns) {
+      if (!c.alive) {
+        c.close(1001, "timeout");
+        conns.delete(c);
+        continue;
+      }
+      c.alive = false;
+      c.ping();
+    }
+  }, 2e4);
+  timer.unref();
+  return { closeAll() {
+    clearInterval(timer);
+    for (const c of conns) c.close(1001, "shutdown");
+  } };
+}
+
+// server/src/main.ts
+var here = dirname(fileURLToPath(import.meta.url));
+var port = Number(process.env.PORT ?? 8080);
+var rawDb = process.env.DATABASE_URL?.trim();
+var dbUrl = rawDb ? rawDb.match(/postgres(?:ql)?:\/\/[^\s'"]+/)?.[0] : void 0;
+if (rawDb && !dbUrl) {
+  console.error("\u062E\u0637\u0623: DATABASE_URL \u0644\u0627 \u064A\u0628\u062F\u0648 \u0631\u0627\u0628\u0637 PostgreSQL (\u064A\u062C\u0628 \u0623\u0646 \u064A\u0628\u062F\u0623 \u0628\u0640 postgresql://)");
+  process.exit(1);
+}
+var repo;
+if (dbUrl) repo = new PgRepo(dbUrl);
+else {
+  console.warn("\u062A\u062D\u0630\u064A\u0631: DATABASE_URL \u063A\u064A\u0631 \u0645\u0636\u0628\u0648\u0637\u060C \u0633\u064A\u064F\u0633\u062A\u062E\u062F\u0645 \u062A\u062E\u0632\u064A\u0646 \u0645\u0624\u0642\u062A \u0641\u064A \u0627\u0644\u0630\u0627\u0643\u0631\u0629 \u0648\u062A\u0636\u064A\u0639 \u0627\u0644\u0628\u064A\u0627\u0646\u0627\u062A \u0639\u0646\u062F \u0625\u0639\u0627\u062F\u0629 \u0627\u0644\u062A\u0634\u063A\u064A\u0644!");
+  repo = new MemoryRepo();
+}
+try {
+  await repo.init();
+} catch (e) {
+  console.error("\u0641\u0634\u0644 \u062A\u0647\u064A\u0626\u0629 \u0642\u0627\u0639\u062F\u0629 \u0627\u0644\u0628\u064A\u0627\u0646\u0627\u062A:", e instanceof Error ? e.message : e);
+  console.error("\u062A\u062D\u0642\u0642 \u0645\u0646: 1) DATABASE_URL \u0635\u062D\u064A\u062D \u0648\u0643\u0627\u0645\u0644  2) \u0645\u0634\u0631\u0648\u0639 Neon \u064A\u0639\u0645\u0644  3) Build Command \u0647\u0648 npm install");
+  process.exit(1);
+}
+var staticDir = process.env.STATIC_DIR ?? [join2(here, "public"), here, join2(here, "../../dist")].find((d) => existsSync(join2(d, "index.html"))) ?? null;
+var game = new GameServer(repo, new AuthService(repo));
+var app = createApp(repo, game, staticDir);
+attachWebSocket(app.server, "/ws", (c) => game.handleConnection(c));
+app.server.listen(port, () => console.log(`\u0627\u0644\u062E\u0627\u062F\u0645 \u064A\u0639\u0645\u0644 \u0639\u0644\u0649 \u0627\u0644\u0645\u0646\u0641\u0630 ${port} (static: ${staticDir ?? "\u0644\u0627 \u0634\u064A\u0621"})`));
+for (const sig of ["SIGTERM", "SIGINT"]) {
+  process.on(sig, async () => {
+    console.log("\u0625\u064A\u0642\u0627\u0641 \u0648\u062D\u0641\u0638 \u0627\u0644\u0644\u0627\u0639\u0628\u064A\u0646...");
+    await game.shutdown();
+    process.exit(0);
+  });
+}
+
