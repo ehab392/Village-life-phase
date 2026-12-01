@@ -276,6 +276,244 @@ var treeRadius = (t) => 0.35 * t.scale;
 var rockRadius = (r) => 0.8 * r.scale;
 var chunkCoord = (v) => Math.floor(v / CHUNK_SIZE);
 
+// shared/items.ts
+var def = (id, name, kind, base, stack) => [id, { id, name, kind, base, stack }];
+var ITEMS = Object.fromEntries([
+  def("axe", "\u0641\u0623\u0633", "tool", 60, 1),
+  def("pickaxe", "\u0645\u0639\u0648\u0644", "tool", 75, 1),
+  def("shovel", "\u0645\u062C\u0631\u0641\u0629", "tool", 50, 1),
+  def("plow", "\u0645\u062D\u0631\u0627\u062B \u064A\u062F\u0648\u064A", "tool", 90, 1),
+  def("seed_wheat", "\u0628\u0630\u0648\u0631 \u0642\u0645\u062D", "seed", 8, 200),
+  def("seed_barley", "\u0628\u0630\u0648\u0631 \u0634\u0639\u064A\u0631", "seed", 8, 200),
+  def("seed_corn", "\u0628\u0630\u0648\u0631 \u0630\u0631\u0629", "seed", 12, 200),
+  def("seed_tomato", "\u0628\u0630\u0648\u0631 \u0637\u0645\u0627\u0637\u0645", "seed", 15, 200),
+  def("seed_potato", "\u0628\u0630\u0648\u0631 \u0628\u0637\u0627\u0637\u0633", "seed", 10, 200),
+  def("seed_onion", "\u0628\u0630\u0648\u0631 \u0628\u0635\u0644", "seed", 10, 200),
+  def("sapling_fruit", "\u0634\u062A\u0644\u0629 \u0634\u062C\u0631\u0629 \u0641\u0627\u0643\u0647\u0629", "seed", 40, 50),
+  def("fert_organic", "\u0633\u0645\u0627\u062F \u0639\u0636\u0648\u064A", "fertilizer", 20, 100),
+  def("fert_chem", "\u0633\u0645\u0627\u062F \u0643\u064A\u0645\u064A\u0627\u0626\u064A", "fertilizer", 35, 100),
+  def("bucket", "\u062F\u0644\u0648 \u0645\u0627\u0621", "irrigation", 25, 1),
+  def("hose", "\u062E\u0631\u0637\u0648\u0645 \u0631\u064A", "irrigation", 80, 1),
+  def("sprinkler", "\u0631\u0634\u0627\u0634 \u0631\u064A", "irrigation", 120, 10),
+  def("wood", "\u062E\u0634\u0628", "material", 10, 200),
+  def("stone", "\u062D\u062C\u0631", "material", 12, 200),
+  def("nails", "\u0645\u0633\u0627\u0645\u064A\u0631", "material", 5, 500)
+]);
+var INV_SLOTS = 30;
+var START_MONEY = 2e3;
+var MAX_MONEY = 1e9;
+var stacksOf = (inv) => Object.entries(inv).reduce((s, [id, n]) => s + Math.ceil(n / (ITEMS[id]?.stack ?? 1)), 0);
+function canAdd(inv, id, qty) {
+  const d = ITEMS[id];
+  if (!d || !Number.isInteger(qty) || qty < 1) return false;
+  const next = { ...inv, [id]: (inv[id] ?? 0) + qty };
+  return stacksOf(next) <= INV_SLOTS;
+}
+function addItem(inv, id, qty) {
+  if (!canAdd(inv, id, qty)) return false;
+  inv[id] = (inv[id] ?? 0) + qty;
+  return true;
+}
+function removeItem(inv, id, qty) {
+  if (!Number.isInteger(qty) || qty < 1 || (inv[id] ?? 0) < qty) return false;
+  inv[id] -= qty;
+  if (inv[id] === 0) delete inv[id];
+  return true;
+}
+function sanitizeInventory(raw) {
+  const out = {};
+  if (raw && typeof raw === "object") {
+    for (const [k, v] of Object.entries(raw)) if (ITEMS[k] && Number.isInteger(v) && v > 0) out[k] = v;
+  }
+  return out;
+}
+var SHOPS = [
+  {
+    id: "farm",
+    name: "\u0645\u062A\u062C\u0631 \u0627\u0644\u0623\u062F\u0648\u0627\u062A \u0627\u0644\u0632\u0631\u0627\u0639\u064A\u0629",
+    x: -27,
+    z: -36,
+    w: 9,
+    d: 7,
+    rot: 1,
+    sells: ["axe", "pickaxe", "shovel", "plow", "seed_wheat", "seed_barley", "seed_corn", "seed_tomato", "seed_potato", "seed_onion", "sapling_fruit", "fert_organic", "fert_chem", "bucket", "hose", "sprinkler"],
+    buys: ["tool", "seed", "fertilizer", "irrigation"]
+  },
+  { id: "build", name: "\u0645\u062A\u062C\u0631 \u0645\u0648\u0627\u062F \u0627\u0644\u0628\u0646\u0627\u0621", x: 27, z: -36, w: 9, d: 7, rot: 1, sells: ["wood", "stone", "nails"], buys: ["material"] }
+];
+var SHOP_RANGE = 10;
+var shopById = (id) => SHOPS.find((s) => s.id === id);
+var HALF_LIFE_MS = 30 * 60 * 1e3;
+var PRESSURE_PER_UNIT = 0.01;
+var Market = class {
+  p = /* @__PURE__ */ new Map();
+  clock;
+  constructor(clock = Date.now) {
+    this.clock = clock;
+  }
+  pressure(id) {
+    const e = this.p.get(id);
+    if (!e) return 0;
+    return e.v * Math.pow(0.5, (this.clock() - e.t) / HALF_LIFE_MS);
+  }
+  multiplier(id) {
+    return Math.min(1.6, Math.max(0.6, 1 + this.pressure(id) * PRESSURE_PER_UNIT));
+  }
+  /** qty موجبة = لاعب اشترى (طلب)، سالبة = لاعب باع (عرض). */
+  record(id, qty) {
+    this.p.set(id, { v: this.pressure(id) + qty, t: this.clock() });
+  }
+  /** إجمالي سعر دفعة كاملة: يُحسب وحدة وحدة مع تحرّك السعر، فلا يمكن استغلال سعر منخفض لشراء كمية كبيرة وبيعها بسعر أعلى. */
+  quote(id, qty, side) {
+    const base = ITEMS[id].base, sign = side === "buy" ? 1 : -1;
+    let v = this.pressure(id), total = 0;
+    for (let i = 0; i < qty; i++) {
+      const m = Math.min(1.6, Math.max(0.6, 1 + v * PRESSURE_PER_UNIT));
+      total += side === "buy" ? Math.max(1, Math.round(base * m)) : Math.max(1, Math.floor(base * m * 0.5));
+      v += sign;
+    }
+    return total;
+  }
+  buyPrice(id) {
+    return Math.max(1, Math.round(ITEMS[id].base * this.multiplier(id)));
+  }
+  sellPrice(id) {
+    return Math.max(1, Math.floor(ITEMS[id].base * this.multiplier(id) * 0.5));
+  }
+};
+
+// shared/plots.ts
+var PLOT_SIZE = 24;
+var WILD_PLOT_RADIUS = 190;
+var MAX_PLOTS_PER_PLAYER = 6;
+var PLOT_SELL_REFUND = 0.7;
+var PRICE = { village: 1500, farmland: 800, wild: 400 };
+var ORIGIN = -Math.ceil(WORLD_HALF / PLOT_SIZE) * PLOT_SIZE;
+var plotId = (gx, gz) => `${gx},${gz}`;
+var plotCell = (x, z) => ({ gx: Math.floor((x - ORIGIN) / PLOT_SIZE), gz: Math.floor((z - ORIGIN) / PLOT_SIZE) });
+var center = (gx, gz) => ({ cx: ORIGIN + (gx + 0.5) * PLOT_SIZE, cz: ORIGIN + (gz + 0.5) * PLOT_SIZE });
+var HOUSES2 = villageHouses();
+function overlapsBox(x0, z0, x1, z1, bx, bz, hw, hd, pad) {
+  return x0 < bx + hw + pad && x1 > bx - hw - pad && z0 < bz + hd + pad && z1 > bz - hd - pad;
+}
+function eligible(gx, gz) {
+  const { cx, cz } = center(gx, gz), h = PLOT_SIZE / 2;
+  if (Math.abs(cx) > WORLD_HALF - 60 || Math.abs(cz) > WORLD_HALF - 60) return null;
+  const zone = zoneAt(cx, cz);
+  const price = PRICE[zone];
+  if (!price) return null;
+  if (zone === "wild" && Math.hypot(cx - VILLAGE.x, cz - VILLAGE.z) > WILD_PLOT_RADIUS) return null;
+  const pts = [[cx, cz], [cx - h, cz - h], [cx + h, cz - h], [cx - h, cz + h], [cx + h, cz + h], [cx, cz - h], [cx, cz + h], [cx - h, cz], [cx + h, cz]];
+  for (const [x, z] of pts) {
+    if (heightAt(x, z) < 1.5) return null;
+    if (slopeAt(x, z) > (x === cx && z === cz ? 0.25 : 0.35)) return null;
+    if (distToRoad(x, z) < ROAD_HALF_WIDTH + 2) return null;
+    if (zoneAt(x, z) === "river" || zoneAt(x, z) === "lake") return null;
+  }
+  const x0 = cx - h, x1 = cx + h, z0 = cz - h, z1 = cz + h;
+  for (const b of HOUSES2) if (overlapsBox(x0, z0, x1, z1, b.x, b.z, (b.rot === 0 ? b.w : b.d) / 2, (b.rot === 0 ? b.d : b.w) / 2, 2)) return null;
+  for (const s of SHOPS) if (overlapsBox(x0, z0, x1, z1, s.x, s.z, (s.rot === 0 ? s.w : s.d) / 2, (s.rot === 0 ? s.d : s.w) / 2, 3)) return null;
+  if (overlapsBox(x0, z0, x1, z1, WELL.x, WELL.z, WELL.radius, WELL.radius, 4)) return null;
+  let trees = 0;
+  for (let ccx = Math.floor(x0 / CHUNK_SIZE); ccx <= Math.floor(x1 / CHUNK_SIZE); ccx++)
+    for (let ccz = Math.floor(z0 / CHUNK_SIZE); ccz <= Math.floor(z1 / CHUNK_SIZE); ccz++)
+      for (const t of chunkContent(ccx, ccz).trees) if (t.x >= x0 && t.x < x1 && t.z >= z0 && t.z < z1) trees++;
+  if (trees > 3) return null;
+  return { id: plotId(gx, gz), gx, gz, cx, cz, zone, price };
+}
+var cache = null;
+function allPlots() {
+  if (cache) return cache;
+  cache = /* @__PURE__ */ new Map();
+  const n = Math.ceil(2 * WORLD_HALF / PLOT_SIZE) + 2;
+  for (let gx = 0; gx < n; gx++) for (let gz = 0; gz < n; gz++) {
+    const p = eligible(gx, gz);
+    if (p) cache.set(p.id, p);
+  }
+  return cache;
+}
+var FENCE_INSET = 1;
+var FENCE_HALF = PLOT_SIZE / 2 - FENCE_INSET;
+var GATE_WIDTH = 3;
+var FENCE_THICK = 0.12;
+var fenceCache = /* @__PURE__ */ new Map();
+function fenceLayout(p) {
+  const hit = fenceCache.get(p.id);
+  if (hit) return hit;
+  const { cx, cz } = p, H = FENCE_HALF, g = GATE_WIDTH / 2;
+  const segs = [
+    { x1: cx - H, z1: cz - H, x2: cx + H, z2: cz - H },
+    // شمال
+    { x1: cx - H, z1: cz - H, x2: cx - H, z2: cz + H },
+    // غرب
+    { x1: cx + H, z1: cz - H, x2: cx + H, z2: cz + H },
+    // شرق
+    { x1: cx - H, z1: cz + H, x2: cx - g, z2: cz + H },
+    // جنوب يسار البوابة
+    { x1: cx + g, z1: cz + H, x2: cx + H, z2: cz + H }
+    // جنوب يمين البوابة
+  ];
+  const posts = [];
+  const seen = /* @__PURE__ */ new Set();
+  const addPost = (x, z, gate = false) => {
+    const k = x.toFixed(2) + "," + z.toFixed(2);
+    if (!seen.has(k)) {
+      seen.add(k);
+      posts.push({ x, z, gate });
+    }
+  };
+  for (const s of segs) {
+    const len = Math.hypot(s.x2 - s.x1, s.z2 - s.z1), n = Math.max(1, Math.round(len / 3));
+    for (let i = 0; i <= n; i++) addPost(s.x1 + (s.x2 - s.x1) * i / n, s.z1 + (s.z2 - s.z1) * i / n);
+  }
+  addPost(cx - g, cz + H, true);
+  addPost(cx + g, cz + H, true);
+  const out = { segs, posts, gate: { x: cx, z: cz + H }, sign: { x: cx + g + 1.6, z: cz + H + 0.9 } };
+  fenceCache.set(p.id, out);
+  return out;
+}
+function fenceBoxes(p) {
+  return fenceLayout(p).segs.map((s) => [(s.x1 + s.x2) / 2, (s.z1 + s.z2) / 2, Math.abs(s.x2 - s.x1) / 2 + FENCE_THICK, Math.abs(s.z2 - s.z1) / 2 + FENCE_THICK]);
+}
+
+// server/src/game/economy.ts
+var fail = (code, message) => ({ ok: false, code, message });
+var MAX_QTY = 999;
+function parse(itemId, qty) {
+  if (typeof itemId !== "string" || !ITEMS[itemId] || typeof qty !== "number" || !Number.isInteger(qty) || qty < 1 || qty > MAX_QTY) return null;
+  return { id: itemId, qty };
+}
+function buy(w, shop, itemId, qty, market) {
+  const r = parse(itemId, qty);
+  if (!r) return fail("bad_request", "\u0637\u0644\u0628 \u063A\u064A\u0631 \u0635\u062D\u064A\u062D");
+  if (!shop.sells.includes(r.id)) return fail("not_sold", "\u0647\u0630\u0627 \u0627\u0644\u0645\u062A\u062C\u0631 \u0644\u0627 \u064A\u0628\u064A\u0639 \u0647\u0630\u0627 \u0627\u0644\u063A\u0631\u0636");
+  const total = market.quote(r.id, r.qty, "buy");
+  if (w.money < total) return fail("money", "\u0631\u0635\u064A\u062F\u0643 \u063A\u064A\u0631 \u0643\u0627\u0641\u064D");
+  if (!canAdd(w.inv, r.id, r.qty)) return fail("full", "\u0627\u0644\u062D\u0642\u064A\u0628\u0629 \u0645\u0645\u062A\u0644\u0626\u0629");
+  addItem(w.inv, r.id, r.qty);
+  w.money -= total;
+  market.record(r.id, r.qty);
+  return { ok: true, total, message: `\u0627\u0634\u062A\u0631\u064A\u062A ${r.qty} \xD7 ${ITEMS[r.id].name} \u0628\u0640 ${total} \u062F\u064A\u0646\u0627\u0631` };
+}
+function sell(w, shop, itemId, qty, market) {
+  const r = parse(itemId, qty);
+  if (!r) return fail("bad_request", "\u0637\u0644\u0628 \u063A\u064A\u0631 \u0635\u062D\u064A\u062D");
+  if (!shop.buys.includes(ITEMS[r.id].kind)) return fail("not_bought", "\u0647\u0630\u0627 \u0627\u0644\u0645\u062A\u062C\u0631 \u0644\u0627 \u064A\u0634\u062A\u0631\u064A \u0647\u0630\u0627 \u0627\u0644\u063A\u0631\u0636");
+  if ((w.inv[r.id] ?? 0) < r.qty) return fail("missing", "\u0644\u0627 \u062A\u0645\u0644\u0643 \u0647\u0630\u0647 \u0627\u0644\u0643\u0645\u064A\u0629");
+  const total = market.quote(r.id, r.qty, "sell");
+  if (w.money + total > MAX_MONEY) return fail("max_money", "\u062A\u062C\u0627\u0648\u0632\u062A \u0627\u0644\u062D\u062F \u0627\u0644\u0623\u0642\u0635\u0649 \u0644\u0644\u0631\u0635\u064A\u062F");
+  removeItem(w.inv, r.id, r.qty);
+  w.money += total;
+  market.record(r.id, -r.qty);
+  return { ok: true, total, message: `\u0628\u0639\u062A ${r.qty} \xD7 ${ITEMS[r.id].name} \u0628\u0640 ${total} \u062F\u064A\u0646\u0627\u0631` };
+}
+function listing(shop, inv, market) {
+  return {
+    sells: shop.sells.map((id) => ({ id, price: market.buyPrice(id) })),
+    buys: Object.keys(inv).filter((id) => shop.buys.includes(ITEMS[id].kind)).map((id) => ({ id, price: market.sellPrice(id) }))
+  };
+}
+
 // shared/collision.ts
 var houses = villageHouses();
 var PLAYER_RADIUS = 0.45;
@@ -304,7 +542,13 @@ function resolveCollisions(p) {
       const hw = (h.rot === 0 ? h.w : h.d) / 2, hd = (h.rot === 0 ? h.d : h.w) / 2;
       pushOutOfBox(p, h.x, h.z, hw, hd, PLAYER_RADIUS);
     }
+    for (const s of SHOPS) pushOutOfBox(p, s.x, s.z, (s.rot === 0 ? s.w : s.d) / 2, (s.rot === 0 ? s.d : s.w) / 2, PLAYER_RADIUS);
     pushOutOfCircle(p, WELL.x, WELL.z, WELL.radius);
+    const pc = plotCell(p.x, p.z), plots = allPlots();
+    for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) {
+      const pl = plots.get(plotId(pc.gx + i, pc.gz + j));
+      if (pl) for (const [bx, bz, hw, hd] of fenceBoxes(pl)) pushOutOfBox(p, bx, bz, hw, hd, PLAYER_RADIUS);
+    }
     const cx = chunkCoord(p.x), cz = chunkCoord(p.z);
     for (let i = -1; i <= 1; i++) {
       for (let j = -1; j <= 1; j++) {
@@ -414,9 +658,10 @@ var GameServer = class {
       this.err(conn, "closed", "\u0627\u0644\u062F\u062E\u0648\u0644 \u0645\u063A\u0644\u0642 \u062D\u0627\u0644\u064A\u0627\u064B \u0645\u0646 \u0642\u0628\u0644 \u0645\u0634\u0631\u0641\u064A \u0627\u0644\u0639\u0627\u0644\u0645");
       return null;
     }
+    const plotRecs = await this.repo.loadPlots(world.id);
     let room = this.rooms.get(world.id);
     if (!room) {
-      room = { world, players: /* @__PURE__ */ new Map() };
+      room = { world, players: /* @__PURE__ */ new Map(), plots: new Map(plotRecs.map((r) => [r.id, { ownerId: r.ownerId, ownerName: r.ownerName }])), market: new Market() };
       this.rooms.set(world.id, room);
     }
     room.world = world;
@@ -449,14 +694,19 @@ var GameServer = class {
       dirty: !save,
       tokens: 60,
       lastRefill: now,
-      strikes: []
+      strikes: [],
+      money: Number.isInteger(save?.data.money) ? save.data.money : START_MONEY,
+      inv: sanitizeInventory(save?.data.inv),
+      extra: { ...save?.data ?? {} },
+      chain: Promise.resolve()
     };
     if (conn.closed) return null;
     room.players.set(user.id, p);
     const others = [...room.players.values()].filter((o) => o !== p).map((o) => this.describe(o));
     conn.send(JSON.stringify({
       t: "welcome",
-      you: { id: user.id, name: user.name, x: p.x, y: p.y, z: p.z, yaw: p.yaw, role: member.role },
+      you: { id: user.id, name: user.name, x: p.x, y: p.y, z: p.z, yaw: p.yaw, role: member.role, money: p.money, inv: p.inv, slots: INV_SLOTS },
+      plots: [...room.plots].map(([id, o]) => ({ id, ownerId: o.ownerId, ownerName: o.ownerName })),
       world: { id: world.id, name: world.name, maxPlayers: max, pvp: world.settings.pvp },
       players: others,
       serverTime: now
@@ -473,6 +723,10 @@ var GameServer = class {
     p.lastRefill = now;
     if (p.tokens < 1) return;
     p.tokens -= 1;
+    if (msg.t === "shop.open" || msg.t === "buy" || msg.t === "sell" || msg.t === "plot.buy" || msg.t === "plot.sell") {
+      p.chain = p.chain.then(() => this.economyOp(room, p, msg)).catch((e) => console.error("economy error", e));
+      return;
+    }
     if (msg.t !== "move") return;
     const x = Number(msg.x), y = Number(msg.y), z = Number(msg.z), yaw = Number(msg.yaw);
     const res = validateMove({ x: p.x, z: p.z }, { x, y, z }, (now - p.lastMove) / 1e3);
@@ -494,6 +748,73 @@ var GameServer = class {
     p.dirty = true;
     if (typeof msg.s === "string" && STATES.has(msg.s)) p.state = msg.s;
   }
+  state(p) {
+    p.conn.send(JSON.stringify({ t: "state", money: p.money, inv: p.inv }));
+  }
+  result(p, ok, message, code = "") {
+    p.conn.send(JSON.stringify({ t: "result", ok, message, code }));
+  }
+  async economyOp(room, p, msg) {
+    if (p.conn.closed) return;
+    if (msg.t === "plot.buy" || msg.t === "plot.sell") return this.plotOp(room, p, msg);
+    const shop = typeof msg.shop === "string" ? shopById(msg.shop) : void 0;
+    if (!shop) return this.result(p, false, "\u0627\u0644\u0645\u062A\u062C\u0631 \u063A\u064A\u0631 \u0645\u0648\u062C\u0648\u062F", "no_shop");
+    if (Math.hypot(p.x - shop.x, p.z - shop.z) > SHOP_RANGE) return this.result(p, false, "\u0627\u0628\u062A\u0639\u062F\u062A \u0639\u0646 \u0627\u0644\u0645\u062A\u062C\u0631", "far");
+    if (msg.t === "shop.open") {
+      p.conn.send(JSON.stringify({ t: "shop", shop: shop.id, name: shop.name, ...listing(shop, p.inv, room.market) }));
+      this.state(p);
+      return;
+    }
+    const w = { money: p.money, inv: { ...p.inv } };
+    const r = msg.t === "buy" ? buy(w, shop, msg.item, msg.qty, room.market) : sell(w, shop, msg.item, msg.qty, room.market);
+    if (!r.ok) return this.result(p, false, r.message, r.code);
+    p.money = w.money;
+    p.inv = w.inv;
+    await this.savePlayer(room, p);
+    this.result(p, true, r.message);
+    this.state(p);
+    p.conn.send(JSON.stringify({ t: "shop", shop: shop.id, name: shop.name, ...listing(shop, p.inv, room.market) }));
+  }
+  async plotOp(room, p, msg) {
+    const id = typeof msg.id === "string" ? msg.id : "";
+    const plot = allPlots().get(id);
+    if (!plot) return this.result(p, false, "\u0627\u0644\u0642\u0637\u0639\u0629 \u063A\u064A\u0631 \u0645\u0648\u062C\u0648\u062F\u0629", "no_plot");
+    const near = Math.abs(p.x - plot.cx) <= PLOT_SIZE / 2 + 4 && Math.abs(p.z - plot.cz) <= PLOT_SIZE / 2 + 4;
+    if (!near) return this.result(p, false, "\u0627\u0642\u062A\u0631\u0628 \u0645\u0646 \u0627\u0644\u0642\u0637\u0639\u0629 \u0623\u0648\u0644\u0627\u064B", "far");
+    const owner = room.plots.get(id);
+    if (msg.t === "plot.buy") {
+      if (owner) return this.result(p, false, "\u0627\u0644\u0642\u0637\u0639\u0629 \u0645\u0645\u0644\u0648\u0643\u0629 \u0644\u0640 " + owner.ownerName, "taken");
+      if (!room.world.settings.allowBuild) return this.result(p, false, "\u0634\u0631\u0627\u0621 \u0627\u0644\u0623\u0631\u0627\u0636\u064A \u0645\u063A\u0644\u0642 \u0641\u064A \u0647\u0630\u0627 \u0627\u0644\u0639\u0627\u0644\u0645", "closed");
+      const mine = [...room.plots.values()].filter((o) => o.ownerId === p.userId).length;
+      if (mine >= MAX_PLOTS_PER_PLAYER) return this.result(p, false, `\u0627\u0644\u062D\u062F \u0627\u0644\u0623\u0642\u0635\u0649 ${MAX_PLOTS_PER_PLAYER} \u0642\u0637\u0639 \u0644\u0643\u0644 \u0644\u0627\u0639\u0628`, "limit");
+      if (p.money < plot.price) return this.result(p, false, "\u0631\u0635\u064A\u062F\u0643 \u063A\u064A\u0631 \u0643\u0627\u0641\u064D", "money");
+      const save = this.snapshot(p);
+      save.data.money = p.money - plot.price;
+      if (!await this.repo.claimPlot(room.world.id, id, p.userId, save)) {
+        const o = (await this.repo.loadPlots(room.world.id)).find((r) => r.id === id);
+        if (o) room.plots.set(id, { ownerId: o.ownerId, ownerName: o.ownerName });
+        return this.result(p, false, "\u0633\u0628\u0642\u0643 \u0644\u0627\u0639\u0628 \u0622\u062E\u0631 \u0625\u0644\u0649 \u0647\u0630\u0647 \u0627\u0644\u0642\u0637\u0639\u0629", "taken");
+      }
+      p.money -= plot.price;
+      p.dirty = false;
+      room.plots.set(id, { ownerId: p.userId, ownerName: p.name });
+      this.sendAll(room, { t: "plot", id, ownerId: p.userId, ownerName: p.name });
+      this.result(p, true, `\u0627\u0634\u062A\u0631\u064A\u062A \u0627\u0644\u0623\u0631\u0636 \u0628\u0640 ${plot.price} \u062F\u064A\u0646\u0627\u0631`);
+      this.state(p);
+    } else {
+      if (!owner || owner.ownerId !== p.userId) return this.result(p, false, "\u0644\u0633\u062A \u0645\u0627\u0644\u0643 \u0647\u0630\u0647 \u0627\u0644\u0642\u0637\u0639\u0629", "not_owner");
+      const refund = Math.floor(plot.price * PLOT_SELL_REFUND);
+      const save = this.snapshot(p);
+      save.data.money = p.money + refund;
+      if (!await this.repo.releasePlot(room.world.id, id, p.userId, save)) return this.result(p, false, "\u062A\u0639\u0630\u0651\u0631 \u0628\u064A\u0639 \u0627\u0644\u0642\u0637\u0639\u0629", "failed");
+      p.money += refund;
+      p.dirty = false;
+      room.plots.delete(id);
+      this.sendAll(room, { t: "plot", id, ownerId: null, ownerName: null });
+      this.result(p, true, `\u0628\u0639\u062A \u0627\u0644\u0623\u0631\u0636 \u0648\u0627\u0633\u062A\u0644\u0645\u062A ${refund} \u062F\u064A\u0646\u0627\u0631`);
+      this.state(p);
+    }
+  }
   sendAll(room, obj, except) {
     const text = JSON.stringify(obj);
     for (const o of room.players.values()) if (o !== except) o.conn.send(text);
@@ -510,7 +831,10 @@ var GameServer = class {
   }
   async savePlayer(room, p) {
     p.dirty = false;
-    await this.repo.savePlayer(room.world.id, p.userId, { x: p.x, y: p.y, z: p.z, yaw: p.yaw, data: {}, updatedAt: Date.now() });
+    await this.repo.savePlayer(room.world.id, p.userId, this.snapshot(p));
+  }
+  snapshot(p) {
+    return { x: p.x, y: p.y, z: p.z, yaw: p.yaw, data: { ...p.extra, money: p.money, inv: p.inv }, updatedAt: Date.now() };
   }
   async saveAll() {
     for (const room of this.rooms.values()) for (const p of room.players.values()) if (p.dirty) await this.savePlayer(room, p).catch((e) => console.error("save failed", e));
@@ -943,7 +1267,28 @@ var MemoryRepo = class {
   }
   async loadPlayer(w, u) {
     const s = this.saves.get(w + ":" + u);
-    return s ? { ...s } : null;
+    return s ? { ...s, data: structuredClone(s.data) } : null;
+  }
+  plots = /* @__PURE__ */ new Map();
+  // worldId:plotId -> ownerId
+  async loadPlots(w) {
+    const out = [];
+    for (const [k, owner] of this.plots) if (k.startsWith(w + ":")) out.push({ id: k.slice(w.length + 1), ownerId: owner, ownerName: this.users.get(owner)?.name ?? "" });
+    return out;
+  }
+  async claimPlot(w, id, u, save) {
+    const k = w + ":" + id;
+    if (this.plots.has(k)) return false;
+    this.plots.set(k, u);
+    this.saves.set(w + ":" + u, { ...save, data: structuredClone(save.data) });
+    return true;
+  }
+  async releasePlot(w, id, u, save) {
+    const k = w + ":" + id;
+    if (this.plots.get(k) !== u) return false;
+    this.plots.delete(k);
+    this.saves.set(w + ":" + u, { ...save, data: structuredClone(save.data) });
+    return true;
   }
 };
 
@@ -964,11 +1309,14 @@ CREATE TABLE IF NOT EXISTS players (
   world_id uuid NOT NULL REFERENCES worlds(id) ON DELETE CASCADE, user_id uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   x real NOT NULL, y real NOT NULL, z real NOT NULL, yaw real NOT NULL, data jsonb NOT NULL DEFAULT '{}', updated_at bigint NOT NULL,
   PRIMARY KEY (world_id, user_id));
+CREATE TABLE IF NOT EXISTS plots (
+  world_id uuid NOT NULL REFERENCES worlds(id) ON DELETE CASCADE, plot_id text NOT NULL,
+  owner_id uuid NOT NULL REFERENCES users(id), bought_at bigint NOT NULL, PRIMARY KEY (world_id, plot_id));
 CREATE INDEX IF NOT EXISTS sessions_exp ON sessions(expires_at);
 `;
 var toUser = (r) => ({ id: r.id, email: r.email, name: r.name, passHash: r.pass_hash, appearance: r.appearance, createdAt: Number(r.created_at) });
 var toWorld = (r) => ({ id: r.id, name: r.name, ownerId: r.owner_id, privacy: r.privacy, inviteCode: r.invite_code, settings: r.settings, createdAt: Number(r.created_at) });
-var PgRepo = class {
+var PgRepo = class _PgRepo {
   pool;
   url;
   constructor(url) {
@@ -1083,6 +1431,43 @@ var PgRepo = class {
     const x = r.rows[0];
     return x ? { x: x.x, y: x.y, z: x.z, yaw: x.yaw, data: x.data ?? {}, updatedAt: Number(x.updated_at) } : null;
   }
+  async loadPlots(w) {
+    const r = await this.q("SELECT p.plot_id, p.owner_id, u.name FROM plots p JOIN users u ON u.id=p.owner_id WHERE p.world_id=$1", [w]);
+    return r.rows.map((x) => ({ id: x.plot_id, ownerId: x.owner_id, ownerName: x.name }));
+  }
+  async tx(fn) {
+    const c = await this.pool.connect();
+    try {
+      await c.query("BEGIN");
+      const out = await fn(c);
+      await c.query("COMMIT");
+      return out;
+    } catch (e) {
+      await c.query("ROLLBACK").catch(() => {
+      });
+      throw e;
+    } finally {
+      c.release();
+    }
+  }
+  static SAVE = `INSERT INTO players VALUES($1,$2,$3,$4,$5,$6,$7,$8)
+      ON CONFLICT (world_id,user_id) DO UPDATE SET x=$3,y=$4,z=$5,yaw=$6,data=$7,updated_at=$8`;
+  async claimPlot(w, id, u, p) {
+    return this.tx(async (c) => {
+      const r = await c.query("INSERT INTO plots VALUES($1,$2,$3,$4) ON CONFLICT DO NOTHING", [w, id, u, Date.now()]);
+      if (r.rowCount !== 1) return false;
+      await c.query(_PgRepo.SAVE, [w, u, p.x, p.y, p.z, p.yaw, JSON.stringify(p.data), p.updatedAt]);
+      return true;
+    });
+  }
+  async releasePlot(w, id, u, p) {
+    return this.tx(async (c) => {
+      const r = await c.query("DELETE FROM plots WHERE world_id=$1 AND plot_id=$2 AND owner_id=$3", [w, id, u]);
+      if (r.rowCount !== 1) return false;
+      await c.query(_PgRepo.SAVE, [w, u, p.x, p.y, p.z, p.yaw, JSON.stringify(p.data), p.updatedAt]);
+      return true;
+    });
+  }
 };
 
 // server/src/ws.ts
@@ -1173,7 +1558,7 @@ var Conn = class {
         if (fin) {
           const text = Buffer.concat(this.frags).toString("utf8");
           this.frags = [];
-      this.alive = true;
+          this.alive = true;
           this.onMessage?.(text);
         }
       } else if (opcode !== 2) return this.fail(1003);
@@ -1257,4 +1642,3 @@ for (const sig of ["SIGTERM", "SIGINT"]) {
     process.exit(0);
   });
 }
-
