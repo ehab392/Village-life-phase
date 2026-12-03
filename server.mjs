@@ -1,7 +1,7 @@
 import { createRequire } from 'node:module'; const require = createRequire(import.meta.url);
 
 // server/src/main.ts
-import { dirname, join as join2 } from "node:path";
+import { dirname, join as join3 } from "node:path";
 import { fileURLToPath } from "node:url";
 import { existsSync } from "node:fs";
 
@@ -81,39 +81,21 @@ var AuthService = class {
   }
 };
 
+// shared/config.ts
+var WORLD_HALF = 2048;
+var HEIGHT_N = 1025;
+var HEIGHT_SCALE = 640;
+var WATER_LEVEL = 28;
+var VILLAGE = { x: 118, z: -66 };
+var SPAWN = { x: VILLAGE.x + 6, z: VILLAGE.z + 8 };
+
 // shared/world.ts
-var WORLD_HALF = 512;
-var CHUNK_SIZE = 64;
 var SEED = 1337;
 var clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 var lerp = (a, b, t) => a + (b - a) * t;
 function smoothstep(e0, e1, x) {
   const t = clamp((x - e0) / (e1 - e0), 0, 1);
   return t * t * (3 - 2 * t);
-}
-function hash2(ix, iy, seed = SEED) {
-  let h = Math.imul(ix, 374761393) + Math.imul(iy, 668265263) + Math.imul(seed, 2147483647) | 0;
-  h = Math.imul(h ^ h >>> 13, 1274126177);
-  h ^= h >>> 16;
-  return (h >>> 0) / 4294967296;
-}
-function valueNoise(x, y, seed = SEED) {
-  const ix = Math.floor(x), iy = Math.floor(y);
-  const fx = x - ix, fy = y - iy;
-  const u = fx * fx * (3 - 2 * fx), v = fy * fy * (3 - 2 * fy);
-  const a = hash2(ix, iy, seed), b = hash2(ix + 1, iy, seed);
-  const c = hash2(ix, iy + 1, seed), d = hash2(ix + 1, iy + 1, seed);
-  return lerp(lerp(a, b, u), lerp(c, d, u), v);
-}
-function fbm(x, y, octaves = 4, seed = SEED) {
-  let amp = 0.5, freq = 1, sum = 0, norm = 0;
-  for (let i = 0; i < octaves; i++) {
-    sum += amp * valueNoise(x * freq, y * freq, seed + i * 101);
-    norm += amp;
-    amp *= 0.5;
-    freq *= 2;
-  }
-  return sum / norm;
 }
 function rng(seed) {
   let a = seed | 0;
@@ -124,93 +106,68 @@ function rng(seed) {
     return ((t ^ t >>> 14) >>> 0) / 4294967296;
   };
 }
-var VILLAGE = { x: 0, z: 0, flatRadius: 75, outerRadius: 120, height: 4 };
-var FARMLAND = { x: 230, z: 10, flatRadius: 90, outerRadius: 140, height: 3.5 };
-var LAKE = { x: -270, z: 270, radius: 55, outerRadius: 85 };
-var MOUNTAIN_START_Z = -190;
-var SPAWN = { x: 6, z: 8 };
-function riverCenterZ(x) {
-  return 170 + Math.sin(x * 0.012) * 45;
-}
-var RIVER_HALF_WIDTH = 7;
-var ROAD_POLYLINES = [
-  [[-130, 0], [0, 0], [130, 0], [230, 10]],
-  // غرب - القرية - المزارع
-  [[0, -70], [0, 0], [0, 100]],
-  // شارع القرية الشمالي-الجنوبي
-  [[0, -70], [-30, -170], [-60, -260], [-80, -330]],
-  // نحو الجبال
-  [[-130, 0], [-210, 60], [-300, 90]]
-  // نحو الغابة الغربية
+var TREE_INFO = [
+  { radius: 0.45, height: 8, draw: 420 },
+  { radius: 0.6, height: 2.5, draw: 350 },
+  { radius: 0.4, height: 4, draw: 350 },
+  { radius: 0.12, height: 2, draw: 200 },
+  { radius: 0.35, height: 5, draw: 420 }
 ];
-var ROAD_HALF_WIDTH = 3.2;
-function distToSegment(px, pz, ax, az, bx, bz) {
-  const dx = bx - ax, dz = bz - az;
-  const len2 = dx * dx + dz * dz;
-  const t = len2 === 0 ? 0 : clamp(((px - ax) * dx + (pz - az) * dz) / len2, 0, 1);
-  return Math.hypot(px - (ax + t * dx), pz - (az + t * dz));
+var HF = null;
+var ZONES = null;
+var TREES = [];
+var treeGrid = /* @__PURE__ */ new Map();
+var TG = 32;
+var tgKey = (cx, cz) => (cx + 200) * 1e3 + (cz + 200);
+function setWorldData(d) {
+  const u16 = new Uint16Array(d.height.slice(0));
+  if (u16.length !== HEIGHT_N * HEIGHT_N) throw new Error("heightmap \u0628\u062D\u062C\u0645 \u063A\u064A\u0631 \u0645\u062A\u0648\u0642\u0639: " + u16.length);
+  HF = new Float32Array(u16.length);
+  for (let i = 0; i < u16.length; i++) HF[i] = u16[i] / 65535 * HEIGHT_SCALE;
+  ZONES = new Uint8Array(d.zones.slice(0));
+  TREES = d.trees.map((b) => new Float32Array(b.slice(0)));
+  treeGrid = /* @__PURE__ */ new Map();
+  TREES.forEach((arr, t) => {
+    for (let i = 0; i < arr.length / 6; i++) {
+      const k = tgKey(Math.floor(arr[i * 6] / TG), Math.floor(arr[i * 6 + 2] / TG));
+      let l = treeGrid.get(k);
+      if (!l) treeGrid.set(k, l = []);
+      l.push([t, i]);
+    }
+  });
 }
-function distToRoad(x, z) {
-  let best = Infinity;
-  for (const line of ROAD_POLYLINES) {
-    for (let i = 0; i < line.length - 1; i++) {
-      const d = distToSegment(x, z, line[i][0], line[i][1], line[i + 1][0], line[i + 1][1]);
-      if (d < best) best = d;
+function forEachTreeNear(x, z, fn) {
+  const cx = Math.floor(x / TG), cz = Math.floor(z / TG);
+  for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) {
+    const l = treeGrid.get(tgKey(cx + i, cz + j));
+    if (!l) continue;
+    for (const [t, idx] of l) {
+      const a = TREES[t];
+      fn(a[idx * 6], a[idx * 6 + 2], TREE_INFO[t].radius * a[idx * 6 + 4]);
     }
   }
-  return best;
+}
+var heightMod = null;
+function setHeightModifier(f) {
+  heightMod = f;
+}
+function baseHeightAt(x, z) {
+  const H = HF, n = HEIGHT_N;
+  const cu = clamp((x + WORLD_HALF) / 4, 0, n - 1.0001), cv = clamp((z + WORLD_HALF) / 4, 0, n - 1.0001);
+  const j = Math.floor(cu), i = Math.floor(cv), u = cu - j, v = cv - i, o = i * n + j;
+  const ha = H[o], hb = H[o + 1], hc = H[o + n], hd = H[o + n + 1];
+  return u + v <= 1 ? ha + u * (hb - ha) + v * (hc - ha) : hd + (1 - u) * (hc - hd) + (1 - v) * (hb - hd);
 }
 function heightAt(x, z) {
-  let h = 5 + (fbm(x * 6e-3, z * 6e-3, 4) - 0.5) * 14;
-  h = Math.max(h, 1.6);
-  const m = smoothstep(MOUNTAIN_START_Z, MOUNTAIN_START_Z - 220, z);
-  if (m > 0) {
-    const ridge = 1 - Math.abs(fbm(x * 7e-3 + 50, z * 7e-3 - 20, 5, SEED + 7) * 2 - 1);
-    h += m * (ridge * ridge * 130 + fbm(x * 0.02, z * 0.02, 3, SEED + 3) * 25);
-  }
-  const dv = Math.hypot(x - VILLAGE.x, z - VILLAGE.z);
-  h = lerp(h, VILLAGE.height, smoothstep(VILLAGE.outerRadius, VILLAGE.flatRadius, dv));
-  const df = Math.hypot(x - FARMLAND.x, z - FARMLAND.z);
-  h = lerp(h, FARMLAND.height, smoothstep(FARMLAND.outerRadius, FARMLAND.flatRadius, df));
-  const dr = distToRoad(x, z);
-  if (dr < 14) h = lerp(h, Math.max(h * 0.5 + 2, 2), smoothstep(14, ROAD_HALF_WIDTH, dr) * 0.55);
-  const dRiver = Math.abs(z - riverCenterZ(x));
-  h = lerp(h, -2.8, smoothstep(RIVER_HALF_WIDTH + 9, RIVER_HALF_WIDTH, dRiver));
-  const dl = Math.hypot(x - LAKE.x, z - LAKE.z);
-  h = lerp(h, -4.5, smoothstep(LAKE.outerRadius, LAKE.radius, dl));
-  const edge = smoothstep(WORLD_HALF - 80, WORLD_HALF - 10, Math.max(Math.abs(x), Math.abs(z)));
-  h = lerp(h, -14, edge);
-  return h;
-}
-function slopeAt(x, z) {
-  const e = 1.5;
-  const dx = (heightAt(x + e, z) - heightAt(x - e, z)) / (2 * e);
-  const dz = (heightAt(x, z + e) - heightAt(x, z - e)) / (2 * e);
-  return Math.hypot(dx, dz);
-}
-function zoneAt(x, z) {
-  if (Math.max(Math.abs(x), Math.abs(z)) > WORLD_HALF - 40) return "sea";
-  if (Math.hypot(x - LAKE.x, z - LAKE.z) < LAKE.radius + 12) return "lake";
-  if (Math.abs(z - riverCenterZ(x)) < RIVER_HALF_WIDTH + 4) return "river";
-  if (Math.hypot(x - VILLAGE.x, z - VILLAGE.z) < VILLAGE.flatRadius) return "village";
-  if (Math.hypot(x - FARMLAND.x, z - FARMLAND.z) < FARMLAND.flatRadius) return "farmland";
-  if (z < MOUNTAIN_START_Z - 40) return "mountain";
-  if (forestDensity(x, z) > 0.25) return "forest";
-  return "wild";
-}
-function forestDensity(x, z) {
-  const west = smoothstep(-90, -230, x) * smoothstep(-300, -160, z) * smoothstep(250, 120, z);
-  const patches = smoothstep(0.55, 0.7, fbm(x * 0.012 + 9, z * 0.012 - 4, 3, SEED + 11)) * 0.7;
-  const inMountain = smoothstep(MOUNTAIN_START_Z + 20, MOUNTAIN_START_Z - 80, z);
-  return clamp(Math.max(west * 0.95, patches) * (1 - inMountain * 0.7), 0, 1);
+  const h = baseHeightAt(x, z);
+  return heightMod ? heightMod(x, z, h) : h;
 }
 function villageHouses() {
-  const out = [];
-  const r = rng(SEED + 99);
+  const out = [], r = rng(SEED + 99);
   let id = 0;
-  const add = (x, z, rot) => {
+  const add = (dx, dz, rot) => {
     const w = 7 + Math.floor(r() * 4), d = 6 + Math.floor(r() * 3);
-    out.push({ x, z, w, d, h: 3.4 + r() * 1.2, rot, id: id++ });
+    out.push({ x: VILLAGE.x + dx, z: VILLAGE.z + dz, w, d, h: 3.4 + r() * 1.2, rot, id: id++ });
   };
   for (let x = -60; x <= 60; x += 20) {
     if (Math.abs(x) < 14) continue;
@@ -224,83 +181,33 @@ function villageHouses() {
   }
   return out;
 }
-var WELL = { x: 0, z: -9, radius: 1.4 };
-var contentCache = /* @__PURE__ */ new Map();
-var HOUSES = villageHouses();
-function overlapsHouse(x, z, pad) {
-  return HOUSES.some((hs) => {
-    const hw = (hs.rot === 0 ? hs.w : hs.d) / 2 + pad, hd = (hs.rot === 0 ? hs.d : hs.w) / 2 + pad;
-    return Math.abs(x - hs.x) < hw && Math.abs(z - hs.z) < hd;
-  });
-}
-function chunkContent(cx, cz) {
-  const key = cx + "," + cz;
-  const cached = contentCache.get(key);
-  if (cached) return cached;
-  const r = rng(Math.floor(hash2(cx, cz, SEED + 5) * 4294967296));
-  const trees = [];
-  const rocks = [];
-  const x0 = cx * CHUNK_SIZE, z0 = cz * CHUNK_SIZE;
-  for (let i = 0; i < 90; i++) {
-    const x = x0 + r() * CHUNK_SIZE, z = z0 + r() * CHUNK_SIZE;
-    const rollTree = r(), rollKind = r(), rollScale = r();
-    if (Math.abs(x) > WORLD_HALF - 60 || Math.abs(z) > WORLD_HALF - 60) continue;
-    const zone = zoneAt(x, z);
-    if (zone === "sea" || zone === "lake" || zone === "river" || zone === "farmland" || zone === "village") continue;
-    const h = heightAt(x, z);
-    if (h < 0.8) continue;
-    if (distToRoad(x, z) < ROAD_HALF_WIDTH + 2.5) continue;
-    if (overlapsHouse(x, z, 3)) continue;
-    const slope = slopeAt(x, z);
-    let density = zone === "forest" ? forestDensity(x, z) : zone === "mountain" ? 0.1 : 0.05;
-    if (zone === "mountain") {
-      if (h > 60) density = 0;
-      if (slope > 0.9) density *= 0.2;
-    }
-    if (rollTree < density * 0.9 && slope < 0.9) {
-      trees.push({ x, z, scale: 0.8 + rollScale * 0.9, kind: zone === "mountain" || h > 25 ? 0 : rollKind < 0.45 ? 0 : 1 });
-    } else if (rollTree > 0.93 || zone === "mountain" && rollTree > 0.8) {
-      rocks.push({ x, z, scale: 0.6 + rollScale * 1.6 });
-    }
-  }
-  const kept = [];
-  for (const t of trees) {
-    if (!kept.some((k) => (k.x - t.x) ** 2 + (k.z - t.z) ** 2 < 2.2 * 2.2)) kept.push(t);
-  }
-  const res = { trees: kept, rocks };
-  if (contentCache.size > 600) contentCache.clear();
-  contentCache.set(key, res);
-  return res;
-}
-var treeRadius = (t) => 0.35 * t.scale;
-var rockRadius = (r) => 0.8 * r.scale;
-var chunkCoord = (v) => Math.floor(v / CHUNK_SIZE);
+var WELL = { x: VILLAGE.x, z: VILLAGE.z - 9, radius: 1.4 };
 
 // shared/items.ts
-var def = (id, name, kind, base, stack) => [id, { id, name, kind, base, stack }];
+var def = (id, name, kind, base, stack, icon, desc) => [id, { id, name, kind, base, stack, icon, desc }];
 var ITEMS = Object.fromEntries([
-  def("axe", "\u0641\u0623\u0633", "tool", 60, 1),
-  def("pickaxe", "\u0645\u0639\u0648\u0644", "tool", 75, 1),
-  def("shovel", "\u0645\u062C\u0631\u0641\u0629", "tool", 50, 1),
-  def("plow", "\u0645\u062D\u0631\u0627\u062B \u064A\u062F\u0648\u064A", "tool", 90, 1),
-  def("seed_wheat", "\u0628\u0630\u0648\u0631 \u0642\u0645\u062D", "seed", 8, 200),
-  def("seed_barley", "\u0628\u0630\u0648\u0631 \u0634\u0639\u064A\u0631", "seed", 8, 200),
-  def("seed_corn", "\u0628\u0630\u0648\u0631 \u0630\u0631\u0629", "seed", 12, 200),
-  def("seed_tomato", "\u0628\u0630\u0648\u0631 \u0637\u0645\u0627\u0637\u0645", "seed", 15, 200),
-  def("seed_potato", "\u0628\u0630\u0648\u0631 \u0628\u0637\u0627\u0637\u0633", "seed", 10, 200),
-  def("seed_onion", "\u0628\u0630\u0648\u0631 \u0628\u0635\u0644", "seed", 10, 200),
-  def("sapling_fruit", "\u0634\u062A\u0644\u0629 \u0634\u062C\u0631\u0629 \u0641\u0627\u0643\u0647\u0629", "seed", 40, 50),
-  def("fert_organic", "\u0633\u0645\u0627\u062F \u0639\u0636\u0648\u064A", "fertilizer", 20, 100),
-  def("fert_chem", "\u0633\u0645\u0627\u062F \u0643\u064A\u0645\u064A\u0627\u0626\u064A", "fertilizer", 35, 100),
-  def("bucket", "\u062F\u0644\u0648 \u0645\u0627\u0621", "irrigation", 25, 1),
-  def("hose", "\u062E\u0631\u0637\u0648\u0645 \u0631\u064A", "irrigation", 80, 1),
-  def("sprinkler", "\u0631\u0634\u0627\u0634 \u0631\u064A", "irrigation", 120, 10),
-  def("wood", "\u062E\u0634\u0628", "material", 10, 200),
-  def("stone", "\u062D\u062C\u0631", "material", 12, 200),
-  def("nails", "\u0645\u0633\u0627\u0645\u064A\u0631", "material", 5, 500)
+  def("axe", "\u0641\u0623\u0633", "tool", 60, 1, "\u{1FA93}", "\u0623\u062F\u0627\u0629 \u0644\u0642\u0637\u0639 \u0627\u0644\u0623\u0634\u062C\u0627\u0631 \u0648\u062C\u0645\u0639 \u0627\u0644\u062E\u0634\u0628."),
+  def("pickaxe", "\u0645\u0639\u0648\u0644", "tool", 75, 1, "\u26CF\uFE0F", "\u0623\u062F\u0627\u0629 \u0644\u062A\u0643\u0633\u064A\u0631 \u0627\u0644\u0635\u062E\u0648\u0631 \u0648\u0627\u0633\u062A\u062E\u0631\u0627\u062C \u0627\u0644\u062D\u062C\u0627\u0631\u0629 \u0648\u0627\u0644\u0645\u0639\u0627\u062F\u0646."),
+  def("shovel", "\u0645\u062C\u0631\u0641\u0629", "tool", 50, 1, "\u{1F944}", "\u0623\u062F\u0627\u0629 \u0644\u0644\u062D\u0641\u0631 \u0648\u0646\u0642\u0644 \u0627\u0644\u062A\u0631\u0627\u0628."),
+  def("plow", "\u0645\u062D\u0631\u0627\u062B \u064A\u062F\u0648\u064A", "tool", 90, 1, "\u{1F531}", "\u064A\u062D\u0631\u062B \u0627\u0644\u0623\u0631\u0636 \u0648\u064A\u062C\u0647\u0651\u0632\u0647\u0627 \u0644\u0644\u0632\u0631\u0627\u0639\u0629."),
+  def("seed_wheat", "\u0628\u0630\u0648\u0631 \u0642\u0645\u062D", "seed", 8, 200, "\u{1F33E}", "\u0628\u0630\u0648\u0631 \u0627\u0644\u0642\u0645\u062D: \u0645\u062D\u0635\u0648\u0644 \u0623\u0633\u0627\u0633\u064A \u064A\u064F\u0628\u0627\u0639 \u0648\u064A\u064F\u0637\u062D\u0646."),
+  def("seed_barley", "\u0628\u0630\u0648\u0631 \u0634\u0639\u064A\u0631", "seed", 8, 200, "\u{1F33F}", "\u0628\u0630\u0648\u0631 \u0627\u0644\u0634\u0639\u064A\u0631: \u062A\u0635\u0644\u062D \u0644\u0644\u0632\u0631\u0627\u0639\u0629 \u0648\u0639\u0644\u0641 \u0627\u0644\u062D\u064A\u0648\u0627\u0646\u0627\u062A."),
+  def("seed_corn", "\u0628\u0630\u0648\u0631 \u0630\u0631\u0629", "seed", 12, 200, "\u{1F33D}", "\u0628\u0630\u0648\u0631 \u0627\u0644\u0630\u0631\u0629: \u0646\u0645\u0648 \u0645\u062A\u0648\u0633\u0637 \u0648\u0642\u064A\u0645\u0629 \u062C\u064A\u062F\u0629."),
+  def("seed_tomato", "\u0628\u0630\u0648\u0631 \u0637\u0645\u0627\u0637\u0645", "seed", 15, 200, "\u{1F345}", "\u0628\u0630\u0648\u0631 \u0627\u0644\u0637\u0645\u0627\u0637\u0645: \u062A\u062D\u062A\u0627\u062C \u0631\u064A\u0651\u0627\u064B \u0645\u0646\u062A\u0638\u0645\u0627\u064B."),
+  def("seed_potato", "\u0628\u0630\u0648\u0631 \u0628\u0637\u0627\u0637\u0633", "seed", 10, 200, "\u{1F954}", "\u0628\u0630\u0648\u0631 \u0627\u0644\u0628\u0637\u0627\u0637\u0633: \u062A\u0646\u0645\u0648 \u062A\u062D\u062A \u0627\u0644\u062A\u0631\u0628\u0629."),
+  def("seed_onion", "\u0628\u0630\u0648\u0631 \u0628\u0635\u0644", "seed", 10, 200, "\u{1F9C5}", "\u0628\u0630\u0648\u0631 \u0627\u0644\u0628\u0635\u0644: \u0645\u062D\u0635\u0648\u0644 \u0633\u0647\u0644 \u0648\u0642\u064A\u0645\u062A\u0647 \u062B\u0627\u0628\u062A\u0629."),
+  def("sapling_fruit", "\u0634\u062A\u0644\u0629 \u0634\u062C\u0631\u0629 \u0641\u0627\u0643\u0647\u0629", "seed", 40, 50, "\u{1F333}", "\u0634\u062A\u0644\u0629 \u062A\u0646\u0645\u0648 \u0625\u0644\u0649 \u0634\u062C\u0631\u0629 \u0641\u0627\u0643\u0647\u0629 \u062A\u0639\u0637\u064A \u062B\u0645\u0627\u0631\u0627\u064B."),
+  def("fert_organic", "\u0633\u0645\u0627\u062F \u0639\u0636\u0648\u064A", "fertilizer", 20, 100, "\u{1F7E4}", "\u0633\u0645\u0627\u062F \u0637\u0628\u064A\u0639\u064A \u064A\u062D\u0633\u0651\u0646 \u0627\u0644\u062A\u0631\u0628\u0629."),
+  def("fert_chem", "\u0633\u0645\u0627\u062F \u0643\u064A\u0645\u064A\u0627\u0626\u064A", "fertilizer", 35, 100, "\u{1F9EA}", "\u0633\u0645\u0627\u062F \u0642\u0648\u064A \u064A\u0633\u0631\u0651\u0639 \u0646\u0645\u0648 \u0627\u0644\u0645\u062D\u0627\u0635\u064A\u0644."),
+  def("bucket", "\u062F\u0644\u0648 \u0645\u0627\u0621", "irrigation", 25, 1, "\u{1FAA3}", "\u0644\u0646\u0642\u0644 \u0627\u0644\u0645\u0627\u0621 \u0648\u0633\u0642\u0627\u064A\u0629 \u0627\u0644\u0646\u0628\u0627\u062A\u0627\u062A \u064A\u062F\u0648\u064A\u0627\u064B."),
+  def("hose", "\u062E\u0631\u0637\u0648\u0645 \u0631\u064A", "irrigation", 80, 1, "\u3030\uFE0F", "\u064A\u0648\u0635\u0644 \u0627\u0644\u0645\u0627\u0621 \u0625\u0644\u0649 \u0627\u0644\u062D\u0642\u0644."),
+  def("sprinkler", "\u0631\u0634\u0627\u0634 \u0631\u064A", "irrigation", 120, 10, "\u{1F6BF}", "\u064A\u0633\u0642\u064A \u0645\u0633\u0627\u062D\u0629 \u062D\u0648\u0644\u0647 \u062A\u0644\u0642\u0627\u0626\u064A\u0627\u064B."),
+  def("wood", "\u062E\u0634\u0628", "material", 10, 200, "\u{1FAB5}", "\u0645\u0627\u062F\u0629 \u0623\u0633\u0627\u0633\u064A\u0629 \u0644\u0644\u0628\u0646\u0627\u0621 \u0648\u0627\u0644\u062A\u0635\u0646\u064A\u0639."),
+  def("stone", "\u062D\u062C\u0631", "material", 12, 200, "\u{1FAA8}", "\u0645\u0627\u062F\u0629 \u0644\u0644\u0628\u0646\u0627\u0621 \u0648\u0627\u0644\u0623\u0633\u0627\u0633\u0627\u062A."),
+  def("nails", "\u0645\u0633\u0627\u0645\u064A\u0631", "material", 5, 500, "\u{1F4CC}", "\u062A\u062B\u0628\u064A\u062A \u0627\u0644\u0623\u062E\u0634\u0627\u0628 \u0641\u064A \u0627\u0644\u0628\u0646\u0627\u0621.")
 ]);
 var INV_SLOTS = 30;
-var START_MONEY = 2e3;
+var START_MONEY = 5e3;
 var MAX_MONEY = 1e9;
 var stacksOf = (inv) => Object.entries(inv).reduce((s, [id, n]) => s + Math.ceil(n / (ITEMS[id]?.stack ?? 1)), 0);
 function canAdd(inv, id, qty) {
@@ -331,20 +238,30 @@ var SHOPS = [
   {
     id: "farm",
     name: "\u0645\u062A\u062C\u0631 \u0627\u0644\u0623\u062F\u0648\u0627\u062A \u0627\u0644\u0632\u0631\u0627\u0639\u064A\u0629",
-    x: -27,
-    z: -36,
+    x: VILLAGE.x - 27,
+    z: VILLAGE.z - 36,
     w: 9,
     d: 7,
     rot: 1,
     sells: ["axe", "pickaxe", "shovel", "plow", "seed_wheat", "seed_barley", "seed_corn", "seed_tomato", "seed_potato", "seed_onion", "sapling_fruit", "fert_organic", "fert_chem", "bucket", "hose", "sprinkler"],
     buys: ["tool", "seed", "fertilizer", "irrigation"]
   },
-  { id: "build", name: "\u0645\u062A\u062C\u0631 \u0645\u0648\u0627\u062F \u0627\u0644\u0628\u0646\u0627\u0621", x: 27, z: -36, w: 9, d: 7, rot: 1, sells: ["wood", "stone", "nails"], buys: ["material"] }
+  { id: "build", name: "\u0645\u062A\u062C\u0631 \u0645\u0648\u0627\u062F \u0627\u0644\u0628\u0646\u0627\u0621", x: VILLAGE.x + 27, z: VILLAGE.z - 36, w: 9, d: 7, rot: 1, sells: ["wood", "stone", "nails"], buys: ["material"] }
 ];
 var SHOP_RANGE = 10;
 var shopById = (id) => SHOPS.find((s) => s.id === id);
 var HALF_LIFE_MS = 30 * 60 * 1e3;
 var PRESSURE_PER_UNIT = 0.01;
+function quoteFromPressure(id, qty, side, v0) {
+  const base = ITEMS[id].base, sign = side === "buy" ? 1 : -1;
+  let v = v0, total = 0;
+  for (let i = 0; i < qty; i++) {
+    const m = Math.min(1.6, Math.max(0.6, 1 + v * PRESSURE_PER_UNIT));
+    total += side === "buy" ? Math.max(1, Math.round(base * m)) : Math.max(1, Math.floor(base * m * 0.5));
+    v += sign;
+  }
+  return total;
+}
 var Market = class {
   p = /* @__PURE__ */ new Map();
   clock;
@@ -365,14 +282,11 @@ var Market = class {
   }
   /** إجمالي سعر دفعة كاملة: يُحسب وحدة وحدة مع تحرّك السعر، فلا يمكن استغلال سعر منخفض لشراء كمية كبيرة وبيعها بسعر أعلى. */
   quote(id, qty, side) {
-    const base = ITEMS[id].base, sign = side === "buy" ? 1 : -1;
-    let v = this.pressure(id), total = 0;
-    for (let i = 0; i < qty; i++) {
-      const m = Math.min(1.6, Math.max(0.6, 1 + v * PRESSURE_PER_UNIT));
-      total += side === "buy" ? Math.max(1, Math.round(base * m)) : Math.max(1, Math.floor(base * m * 0.5));
-      v += sign;
-    }
-    return total;
+    return quoteFromPressure(id, qty, side, this.pressure(id));
+  }
+  /** الضغط الحالي (يُرسل للعميل ليعرض تكلفة تقريبية قبل التأكيد). */
+  pressureOf(id) {
+    return this.pressure(id);
   }
   buyPrice(id) {
     return Math.max(1, Math.round(ITEMS[id].base * this.multiplier(id)));
@@ -383,97 +297,166 @@ var Market = class {
 };
 
 // shared/plots.ts
-var PLOT_SIZE = 24;
-var WILD_PLOT_RADIUS = 190;
-var MAX_PLOTS_PER_PLAYER = 6;
+var MAX_PLOTS_PER_PLAYER = 4;
 var PLOT_SELL_REFUND = 0.7;
-var PRICE = { village: 1500, farmland: 800, wild: 400 };
-var ORIGIN = -Math.ceil(WORLD_HALF / PLOT_SIZE) * PLOT_SIZE;
-var plotId = (gx, gz) => `${gx},${gz}`;
-var plotCell = (x, z) => ({ gx: Math.floor((x - ORIGIN) / PLOT_SIZE), gz: Math.floor((z - ORIGIN) / PLOT_SIZE) });
-var center = (gx, gz) => ({ cx: ORIGIN + (gx + 0.5) * PLOT_SIZE, cz: ORIGIN + (gz + 0.5) * PLOT_SIZE });
-var HOUSES2 = villageHouses();
-function overlapsBox(x0, z0, x1, z1, bx, bz, hw, hd, pad) {
-  return x0 < bx + hw + pad && x1 > bx - hw - pad && z0 < bz + hd + pad && z1 > bz - hd - pad;
+var PLOT_NEAR_MARGIN = 6;
+var GATE_WIDTH = 8;
+var PAD_MARGIN = 14;
+var list = [];
+var map = /* @__PURE__ */ new Map();
+function setPlots(data) {
+  list = data;
+  map = new Map(list.map((p) => [p.id, p]));
+  fenceCache.clear();
+  boxCache.clear();
 }
-function eligible(gx, gz) {
-  const { cx, cz } = center(gx, gz), h = PLOT_SIZE / 2;
-  if (Math.abs(cx) > WORLD_HALF - 60 || Math.abs(cz) > WORLD_HALF - 60) return null;
-  const zone = zoneAt(cx, cz);
-  const price = PRICE[zone];
-  if (!price) return null;
-  if (zone === "wild" && Math.hypot(cx - VILLAGE.x, cz - VILLAGE.z) > WILD_PLOT_RADIUS) return null;
-  const pts = [[cx, cz], [cx - h, cz - h], [cx + h, cz - h], [cx - h, cz + h], [cx + h, cz + h], [cx, cz - h], [cx, cz + h], [cx - h, cz], [cx + h, cz]];
-  for (const [x, z] of pts) {
-    if (heightAt(x, z) < 1.5) return null;
-    if (slopeAt(x, z) > (x === cx && z === cz ? 0.25 : 0.35)) return null;
-    if (distToRoad(x, z) < ROAD_HALF_WIDTH + 2) return null;
-    if (zoneAt(x, z) === "river" || zoneAt(x, z) === "lake") return null;
+var plotList = () => list;
+var allPlots = () => map;
+setHeightModifier((x, z, h) => {
+  for (const p of list) {
+    const dx = Math.max(Math.abs(x - p.cx) - p.w / 2, 0), dz = Math.max(Math.abs(z - p.cz) - p.d / 2, 0);
+    if (dx >= PAD_MARGIN || dz >= PAD_MARGIN) continue;
+    const dist = Math.hypot(dx, dz);
+    if (dist >= PAD_MARGIN) continue;
+    return lerp(h, p.padH, 1 - smoothstep(0, PAD_MARGIN, dist));
   }
-  const x0 = cx - h, x1 = cx + h, z0 = cz - h, z1 = cz + h;
-  for (const b of HOUSES2) if (overlapsBox(x0, z0, x1, z1, b.x, b.z, (b.rot === 0 ? b.w : b.d) / 2, (b.rot === 0 ? b.d : b.w) / 2, 2)) return null;
-  for (const s of SHOPS) if (overlapsBox(x0, z0, x1, z1, s.x, s.z, (s.rot === 0 ? s.w : s.d) / 2, (s.rot === 0 ? s.d : s.w) / 2, 3)) return null;
-  if (overlapsBox(x0, z0, x1, z1, WELL.x, WELL.z, WELL.radius, WELL.radius, 4)) return null;
-  let trees = 0;
-  for (let ccx = Math.floor(x0 / CHUNK_SIZE); ccx <= Math.floor(x1 / CHUNK_SIZE); ccx++)
-    for (let ccz = Math.floor(z0 / CHUNK_SIZE); ccz <= Math.floor(z1 / CHUNK_SIZE); ccz++)
-      for (const t of chunkContent(ccx, ccz).trees) if (t.x >= x0 && t.x < x1 && t.z >= z0 && t.z < z1) trees++;
-  if (trees > 3) return null;
-  return { id: plotId(gx, gz), gx, gz, cx, cz, zone, price };
-}
-var cache = null;
-function allPlots() {
-  if (cache) return cache;
-  cache = /* @__PURE__ */ new Map();
-  const n = Math.ceil(2 * WORLD_HALF / PLOT_SIZE) + 2;
-  for (let gx = 0; gx < n; gx++) for (let gz = 0; gz < n; gz++) {
-    const p = eligible(gx, gz);
-    if (p) cache.set(p.id, p);
-  }
-  return cache;
-}
-var FENCE_INSET = 1;
-var FENCE_HALF = PLOT_SIZE / 2 - FENCE_INSET;
-var GATE_WIDTH = 3;
-var FENCE_THICK = 0.12;
+  return h;
+});
+var POST_SPACING = 3.5;
+var FENCE_THICK = 0.2;
 var fenceCache = /* @__PURE__ */ new Map();
 function fenceLayout(p) {
   const hit = fenceCache.get(p.id);
   if (hit) return hit;
-  const { cx, cz } = p, H = FENCE_HALF, g = GATE_WIDTH / 2;
-  const segs = [
-    { x1: cx - H, z1: cz - H, x2: cx + H, z2: cz - H },
-    // شمال
-    { x1: cx - H, z1: cz - H, x2: cx - H, z2: cz + H },
-    // غرب
-    { x1: cx + H, z1: cz - H, x2: cx + H, z2: cz + H },
-    // شرق
-    { x1: cx - H, z1: cz + H, x2: cx - g, z2: cz + H },
-    // جنوب يسار البوابة
-    { x1: cx + g, z1: cz + H, x2: cx + H, z2: cz + H }
-    // جنوب يمين البوابة
-  ];
-  const posts = [];
-  const seen = /* @__PURE__ */ new Set();
-  const addPost = (x, z, gate = false) => {
-    const k = x.toFixed(2) + "," + z.toFixed(2);
-    if (!seen.has(k)) {
-      seen.add(k);
-      posts.push({ x, z, gate });
-    }
+  const x0 = p.cx - p.w / 2, x1 = p.cx + p.w / 2, z0 = p.cz - p.d / 2, z1 = p.cz + p.d / 2, g = GATE_WIDTH / 2;
+  const sides = {
+    N: [{ x1: x0, z1: z0, x2: p.cx - g, z2: z0 }, { x1: p.cx + g, z1: z0, x2: x1, z2: z0 }],
+    S: [{ x1: x0, z1, x2: p.cx - g, z2: z1 }, { x1: p.cx + g, z1, x2: x1, z2: z1 }],
+    W: [{ x1: x0, z1: z0, x2: x0, z2: p.cz - g }, { x1: x0, z1: p.cz + g, x2: x0, z2: z1 }],
+    E: [{ x1, z1: z0, x2: x1, z2: p.cz - g }, { x1, z1: p.cz + g, x2: x1, z2: z1 }]
   };
+  const full = {
+    N: { x1: x0, z1: z0, x2: x1, z2: z0 },
+    S: { x1: x0, z1, x2: x1, z2: z1 },
+    W: { x1: x0, z1: z0, x2: x0, z2: z1 },
+    E: { x1, z1: z0, x2: x1, z2: z1 }
+  };
+  const segs = [];
+  for (const k of ["N", "S", "W", "E"]) segs.push(...k === p.gate ? sides[k] : [full[k]]);
+  const posts = [], seen = /* @__PURE__ */ new Set();
   for (const s of segs) {
-    const len = Math.hypot(s.x2 - s.x1, s.z2 - s.z1), n = Math.max(1, Math.round(len / 3));
-    for (let i = 0; i <= n; i++) addPost(s.x1 + (s.x2 - s.x1) * i / n, s.z1 + (s.z2 - s.z1) * i / n);
+    const len = Math.hypot(s.x2 - s.x1, s.z2 - s.z1), n = Math.max(1, Math.round(len / POST_SPACING));
+    for (let i = 0; i <= n; i++) {
+      const x = s.x1 + (s.x2 - s.x1) * i / n, z = s.z1 + (s.z2 - s.z1) * i / n, k = x.toFixed(2) + "," + z.toFixed(2);
+      if (!seen.has(k)) {
+        seen.add(k);
+        posts.push({ x, z });
+      }
+    }
   }
-  addPost(cx - g, cz + H, true);
-  addPost(cx + g, cz + H, true);
-  const out = { segs, posts, gate: { x: cx, z: cz + H }, sign: { x: cx + g + 1.6, z: cz + H + 0.9 } };
+  const horiz = p.gate === "N" || p.gate === "S";
+  const gx = horiz ? p.cx : p.gate === "E" ? x1 : x0, gz = horiz ? p.gate === "S" ? z1 : z0 : p.cz;
+  const nx = horiz ? 0 : p.gate === "E" ? 1 : -1, nz = horiz ? p.gate === "S" ? 1 : -1 : 0;
+  const ax = horiz ? 1 : 0, az = horiz ? 0 : 1;
+  const out = { segs, posts, pillars: [{ x: gx - ax * g, z: gz - az * g }, { x: gx + ax * g, z: gz + az * g }], gate: { x: gx, z: gz, nx, nz, ax, az } };
   fenceCache.set(p.id, out);
   return out;
 }
+var boxCache = /* @__PURE__ */ new Map();
 function fenceBoxes(p) {
-  return fenceLayout(p).segs.map((s) => [(s.x1 + s.x2) / 2, (s.z1 + s.z2) / 2, Math.abs(s.x2 - s.x1) / 2 + FENCE_THICK, Math.abs(s.z2 - s.z1) / 2 + FENCE_THICK]);
+  const c = boxCache.get(p.id);
+  if (c) return c;
+  const f = fenceLayout(p);
+  const boxes = f.segs.map((s) => [(s.x1 + s.x2) / 2, (s.z1 + s.z2) / 2, Math.abs(s.x2 - s.x1) / 2 + FENCE_THICK, Math.abs(s.z2 - s.z1) / 2 + FENCE_THICK]);
+  for (const pl of f.pillars) boxes.push([pl.x, pl.z, 0.6, 0.6]);
+  boxCache.set(p.id, boxes);
+  return boxes;
+}
+
+// shared/collision.ts
+var houses = villageHouses();
+var PLAYER_RADIUS = 0.45;
+function pushOutOfBox(p, cx, cz, hw, hd, r) {
+  const dx = p.x - cx, dz = p.z - cz;
+  const ox = hw + r - Math.abs(dx), oz = hd + r - Math.abs(dz);
+  if (ox <= 0 || oz <= 0) return;
+  if (ox < oz) p.x += (dx < 0 ? -1 : 1) * ox;
+  else p.z += (dz < 0 ? -1 : 1) * oz;
+}
+function pushOutOfCircle(p, cx, cz, rad) {
+  const dx = p.x - cx, dz = p.z - cz;
+  const d2 = dx * dx + dz * dz, min = rad + PLAYER_RADIUS;
+  if (d2 >= min * min) return;
+  if (d2 < 1e-8) {
+    p.x = cx + min;
+    return;
+  }
+  const d = Math.sqrt(d2);
+  p.x = cx + dx / d * min;
+  p.z = cz + dz / d * min;
+}
+function resolveCollisions(p) {
+  for (let iter = 0; iter < 2; iter++) {
+    for (const h of houses) {
+      if (Math.abs(p.x - h.x) > 12 || Math.abs(p.z - h.z) > 12) continue;
+      pushOutOfBox(p, h.x, h.z, (h.rot === 0 ? h.w : h.d) / 2, (h.rot === 0 ? h.d : h.w) / 2, PLAYER_RADIUS);
+    }
+    for (const s of SHOPS) pushOutOfBox(p, s.x, s.z, (s.rot === 0 ? s.w : s.d) / 2, (s.rot === 0 ? s.d : s.w) / 2, PLAYER_RADIUS);
+    pushOutOfCircle(p, WELL.x, WELL.z, WELL.radius);
+    for (const pl of plotList()) {
+      if (Math.abs(p.x - pl.cx) > pl.w / 2 + 4 || Math.abs(p.z - pl.cz) > pl.d / 2 + 4) continue;
+      for (const [bx, bz, hw, hd] of fenceBoxes(pl)) pushOutOfBox(p, bx, bz, hw, hd, PLAYER_RADIUS);
+    }
+    forEachTreeNear(p.x, p.z, (tx, tz, r) => pushOutOfCircle(p, tx, tz, r));
+  }
+}
+
+// server/src/legacy.ts
+var clamp2 = (v, a, b) => Math.min(b, Math.max(a, v));
+var lerp2 = (a, b, t) => a + (b - a) * t;
+var smoothstep2 = (e0, e1, x) => {
+  const t = clamp2((x - e0) / (e1 - e0), 0, 1);
+  return t * t * (3 - 2 * t);
+};
+function hash2(ix, iy, seed = 1337) {
+  let h = Math.imul(ix, 374761393) + Math.imul(iy, 668265263) + Math.imul(seed, 2147483647) | 0;
+  h = Math.imul(h ^ h >>> 13, 1274126177);
+  h ^= h >>> 16;
+  return (h >>> 0) / 4294967296;
+}
+function valueNoise(x, y, seed = 1337) {
+  const ix = Math.floor(x), iy = Math.floor(y), fx = x - ix, fy = y - iy, u = fx * fx * (3 - 2 * fx), v = fy * fy * (3 - 2 * fy);
+  return lerp2(lerp2(hash2(ix, iy, seed), hash2(ix + 1, iy, seed), u), lerp2(hash2(ix, iy + 1, seed), hash2(ix + 1, iy + 1, seed), u), v);
+}
+function fbm(x, y, oct = 4, seed = 1337) {
+  let amp = 0.5, freq = 1, sum = 0, norm = 0;
+  for (let i = 0; i < oct; i++) {
+    sum += amp * valueNoise(x * freq, y * freq, seed + i * 101);
+    norm += amp;
+    amp *= 0.5;
+    freq *= 2;
+  }
+  return sum / norm;
+}
+var forestDensity = (x, z) => {
+  const west = smoothstep2(-90, -230, x) * smoothstep2(-300, -160, z) * smoothstep2(250, 120, z);
+  const patches = smoothstep2(0.55, 0.7, fbm(x * 0.012 + 9, z * 0.012 - 4, 3, 1337 + 11)) * 0.7;
+  return clamp2(Math.max(west * 0.95, patches) * (1 - smoothstep2(-170, -270, z) * 0.7), 0, 1);
+};
+function oldZone(x, z) {
+  if (Math.hypot(x + 270, z - 270) < 67) return "lake";
+  if (Math.abs(z - (170 + Math.sin(x * 0.012) * 45)) < 11) return "river";
+  if (Math.hypot(x, z) < 75) return "village";
+  if (Math.hypot(x - 230, z - 10) < 90) return "farmland";
+  if (z < -230) return "mountain";
+  return forestDensity(x, z) > 0.25 ? "forest" : "wild";
+}
+var isLegacyPlotId = (id) => /^-?\d+,-?\d+$/.test(id);
+function legacyPlotPrice(id) {
+  const [gx, gz] = id.split(",").map(Number);
+  const origin = -Math.ceil(512 / 24) * 24;
+  const z = oldZone(origin + (gx + 0.5) * 24, origin + (gz + 0.5) * 24);
+  return { village: 1500, farmland: 800, wild: 400 }[z] ?? 800;
 }
 
 // server/src/game/economy.ts
@@ -509,55 +492,9 @@ function sell(w, shop, itemId, qty, market) {
 }
 function listing(shop, inv, market) {
   return {
-    sells: shop.sells.map((id) => ({ id, price: market.buyPrice(id) })),
-    buys: Object.keys(inv).filter((id) => shop.buys.includes(ITEMS[id].kind)).map((id) => ({ id, price: market.sellPrice(id) }))
+    sells: shop.sells.map((id) => ({ id, price: market.buyPrice(id), v: market.pressureOf(id) })),
+    buys: Object.keys(inv).filter((id) => shop.buys.includes(ITEMS[id].kind)).map((id) => ({ id, price: market.sellPrice(id), v: market.pressureOf(id) }))
   };
-}
-
-// shared/collision.ts
-var houses = villageHouses();
-var PLAYER_RADIUS = 0.45;
-function pushOutOfBox(p, cx, cz, hw, hd, r) {
-  const dx = p.x - cx, dz = p.z - cz;
-  const ox = hw + r - Math.abs(dx), oz = hd + r - Math.abs(dz);
-  if (ox <= 0 || oz <= 0) return;
-  if (ox < oz) p.x += (dx < 0 ? -1 : 1) * ox;
-  else p.z += (dz < 0 ? -1 : 1) * oz;
-}
-function pushOutOfCircle(p, cx, cz, rad) {
-  const dx = p.x - cx, dz = p.z - cz;
-  const d2 = dx * dx + dz * dz, min = rad + PLAYER_RADIUS;
-  if (d2 >= min * min) return;
-  if (d2 < 1e-8) {
-    p.x = cx + min;
-    return;
-  }
-  const d = Math.sqrt(d2);
-  p.x = cx + dx / d * min;
-  p.z = cz + dz / d * min;
-}
-function resolveCollisions(p) {
-  for (let iter = 0; iter < 2; iter++) {
-    for (const h of houses) {
-      const hw = (h.rot === 0 ? h.w : h.d) / 2, hd = (h.rot === 0 ? h.d : h.w) / 2;
-      pushOutOfBox(p, h.x, h.z, hw, hd, PLAYER_RADIUS);
-    }
-    for (const s of SHOPS) pushOutOfBox(p, s.x, s.z, (s.rot === 0 ? s.w : s.d) / 2, (s.rot === 0 ? s.d : s.w) / 2, PLAYER_RADIUS);
-    pushOutOfCircle(p, WELL.x, WELL.z, WELL.radius);
-    const pc = plotCell(p.x, p.z), plots = allPlots();
-    for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) {
-      const pl = plots.get(plotId(pc.gx + i, pc.gz + j));
-      if (pl) for (const [bx, bz, hw, hd] of fenceBoxes(pl)) pushOutOfBox(p, bx, bz, hw, hd, PLAYER_RADIUS);
-    }
-    const cx = chunkCoord(p.x), cz = chunkCoord(p.z);
-    for (let i = -1; i <= 1; i++) {
-      for (let j = -1; j <= 1; j++) {
-        const c = chunkContent(cx + i, cz + j);
-        for (const t of c.trees) pushOutOfCircle(p, t.x, t.z, treeRadius(t));
-        for (const r of c.rocks) pushOutOfCircle(p, r.x, r.z, rockRadius(r));
-      }
-    }
-  }
 }
 
 // server/src/game/validate.ts
@@ -569,7 +506,7 @@ function validateMove(prev, next, dtSec) {
   const dt = clamp(dtSec, 0.02, 1);
   if (Math.hypot(next.x - prev.x, next.z - prev.z) > MAX_SPEED * dt + 0.6) return { ok: false, reason: "speed" };
   const g = heightAt(next.x, next.z);
-  if (next.y > Math.max(g, 0) + 2.6 || next.y < Math.min(g, 0) - 1.5) return { ok: false, reason: "height" };
+  if (next.y > Math.max(g, WATER_LEVEL) + 2.6 || next.y < Math.min(g, WATER_LEVEL) - 1.5) return { ok: false, reason: "height" };
   const p = { x: next.x, z: next.z };
   resolveCollisions(p);
   if (Math.hypot(p.x - next.x, p.z - next.z) > 0.35) return { ok: false, reason: "collision" };
@@ -578,6 +515,7 @@ function validateMove(prev, next, dtSec) {
 
 // server/src/game/gameServer.ts
 var HARD_MAX_PLAYERS = 100;
+var WORLD_VERSION = 2;
 var SNAP_MS = 100;
 var SAVE_MS = 2e4;
 var STATES = /* @__PURE__ */ new Set(["idle", "walk", "run", "air", "sit", "swim"]);
@@ -658,6 +596,7 @@ var GameServer = class {
       this.err(conn, "closed", "\u0627\u0644\u062F\u062E\u0648\u0644 \u0645\u063A\u0644\u0642 \u062D\u0627\u0644\u064A\u0627\u064B \u0645\u0646 \u0642\u0628\u0644 \u0645\u0634\u0631\u0641\u064A \u0627\u0644\u0639\u0627\u0644\u0645");
       return null;
     }
+    if (!this.rooms.has(world.id)) await this.reconcileLegacy(world.id);
     const plotRecs = await this.repo.loadPlots(world.id);
     let room = this.rooms.get(world.id);
     if (!room) {
@@ -678,7 +617,14 @@ var GameServer = class {
       return null;
     }
     const save = await this.repo.loadPlayer(world.id, user.id);
-    const sx = save?.x ?? SPAWN.x + (Math.random() - 0.5) * 4, sz = save?.z ?? SPAWN.z + (Math.random() - 0.5) * 4;
+    const saved = save && save.data.worldVersion === WORLD_VERSION && Number.isFinite(save.x) && Number.isFinite(save.z) && Math.abs(save.x) < WORLD_HALF - 40 && Math.abs(save.z) < WORLD_HALF - 40;
+    let sx = saved ? save.x : SPAWN.x + (Math.random() - 0.5) * 4, sz = saved ? save.z : SPAWN.z + (Math.random() - 0.5) * 4;
+    {
+      const q = { x: sx, z: sz };
+      resolveCollisions(q);
+      sx = q.x;
+      sz = q.z;
+    }
     const now = Date.now();
     const p = {
       userId: user.id,
@@ -686,18 +632,18 @@ var GameServer = class {
       appearance: user.appearance,
       conn,
       x: sx,
-      y: save?.y ?? heightAt(sx, sz),
+      y: heightAt(sx, sz),
       z: sz,
-      yaw: save?.yaw ?? Math.PI,
+      yaw: saved ? save.yaw : Math.PI,
       state: "idle",
       lastMove: now,
-      dirty: !save,
+      dirty: !saved,
       tokens: 60,
       lastRefill: now,
       strikes: [],
       money: Number.isInteger(save?.data.money) ? save.data.money : START_MONEY,
       inv: sanitizeInventory(save?.data.inv),
-      extra: { ...save?.data ?? {} },
+      extra: { ...save?.data ?? {}, worldVersion: WORLD_VERSION },
       chain: Promise.resolve()
     };
     if (conn.closed) return null;
@@ -713,6 +659,24 @@ var GameServer = class {
     }));
     this.sendAll(room, { t: "join", p: this.describe(p) }, p);
     return { player: p, room };
+  }
+  reconciling = /* @__PURE__ */ new Map();
+  /** الأراضي المشتراة في العالم القديم (معرّفات شبكة) تُلغى ويُردّ ثمنها لأصحابها، لأن الخريطة تغيّرت. */
+  reconcileLegacy(worldId) {
+    let pr = this.reconciling.get(worldId);
+    if (!pr) {
+      pr = (async () => {
+        for (const rec of await this.repo.loadPlots(worldId)) {
+          if (allPlots().has(rec.id) || !isLegacyPlotId(rec.id)) continue;
+          const refund = legacyPlotPrice(rec.id), old = await this.repo.loadPlayer(worldId, rec.ownerId);
+          const money = (Number.isInteger(old?.data.money) ? old.data.money : START_MONEY) + refund;
+          const ok = await this.repo.releasePlot(worldId, rec.id, rec.ownerId, { x: old?.x ?? SPAWN.x, y: old?.y ?? 0, z: old?.z ?? SPAWN.z, yaw: old?.yaw ?? 0, data: { ...old?.data ?? {}, money }, updatedAt: Date.now() });
+          console.log(`\u0627\u0633\u062A\u0631\u062F\u0627\u062F \u0623\u0631\u0636 \u0642\u062F\u064A\u0645\u0629 ${rec.id}: ${refund} \u062F\u064A\u0646\u0627\u0631 \u0625\u0644\u0649 ${rec.ownerName} (${ok ? "\u062A\u0645" : "\u0641\u0634\u0644"})`);
+        }
+      })().finally(() => this.reconciling.delete(worldId));
+      this.reconciling.set(worldId, pr);
+    }
+    return pr;
   }
   describe(p) {
     return { id: p.userId, name: p.name, app: p.appearance, x: p.x, y: p.y, z: p.z, yaw: p.yaw, s: p.state };
@@ -779,7 +743,7 @@ var GameServer = class {
     const id = typeof msg.id === "string" ? msg.id : "";
     const plot = allPlots().get(id);
     if (!plot) return this.result(p, false, "\u0627\u0644\u0642\u0637\u0639\u0629 \u063A\u064A\u0631 \u0645\u0648\u062C\u0648\u062F\u0629", "no_plot");
-    const near = Math.abs(p.x - plot.cx) <= PLOT_SIZE / 2 + 4 && Math.abs(p.z - plot.cz) <= PLOT_SIZE / 2 + 4;
+    const near = Math.abs(p.x - plot.cx) <= plot.w / 2 + PLOT_NEAR_MARGIN && Math.abs(p.z - plot.cz) <= plot.d / 2 + PLOT_NEAR_MARGIN;
     if (!near) return this.result(p, false, "\u0627\u0642\u062A\u0631\u0628 \u0645\u0646 \u0627\u0644\u0642\u0637\u0639\u0629 \u0623\u0648\u0644\u0627\u064B", "far");
     const owner = room.plots.get(id);
     if (msg.t === "plot.buy") {
@@ -824,8 +788,8 @@ var GameServer = class {
       if (room.players.size < 2) continue;
       const all = [...room.players.values()];
       for (const p of all) {
-        const list = all.filter((o) => o !== p).map((o) => [o.userId, +o.x.toFixed(2), +o.y.toFixed(2), +o.z.toFixed(2), +o.yaw.toFixed(2), o.state]);
-        p.conn.send(JSON.stringify({ t: "snap", p: list }));
+        const list2 = all.filter((o) => o !== p).map((o) => [o.userId, +o.x.toFixed(2), +o.y.toFixed(2), +o.z.toFixed(2), +o.yaw.toFixed(2), o.state]);
+        p.conn.send(JSON.stringify({ t: "snap", p: list2 }));
       }
     }
   }
@@ -986,7 +950,7 @@ var WorldService = class {
 };
 
 // server/src/http.ts
-var MIME = { ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".json": "application/json", ".svg": "image/svg+xml", ".png": "image/png", ".ico": "image/x-icon" };
+var MIME = { ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".json": "application/json", ".svg": "image/svg+xml", ".png": "image/png", ".ico": "image/x-icon", ".jpg": "image/jpeg", ".glb": "model/gltf-binary", ".bin": "application/octet-stream", ".r16": "application/octet-stream" };
 var RateLimiter = class {
   hits = /* @__PURE__ */ new Map();
   max;
@@ -1083,8 +1047,8 @@ function createApp(repo2, game2, staticDir2, opts = {}) {
       return json(res, 200, { user: publicUser({ ...user, appearance: a }) });
     }
     if (path === "/api/worlds" && method === "GET") {
-      const list = await repo2.worldsOfUser(user.id);
-      return json(res, 200, { worlds: list.map((w) => worldView(w, { role: w.role }, w.role !== "member")) });
+      const list2 = await repo2.worldsOfUser(user.id);
+      return json(res, 200, { worlds: list2.map((w) => worldView(w, { role: w.role }, w.role !== "member")) });
     }
     if (path === "/api/worlds" && method === "POST") {
       const b = await readBody(req);
@@ -1608,6 +1572,30 @@ Sec-WebSocket-Accept: ${accept}\r
   } };
 }
 
+// server/src/loadData.ts
+import { readFileSync } from "node:fs";
+import { join as join2 } from "node:path";
+
+// shared/worlddata.ts
+function installWorld(f) {
+  setWorldData({ height: f.height, zones: f.zones, trees: f.trees });
+  setPlots(f.plots);
+}
+
+// server/src/loadData.ts
+var ab = (p) => {
+  const b = readFileSync(p);
+  return b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength);
+};
+function loadWorldFromDir(dir) {
+  installWorld({
+    height: ab(join2(dir, "world_height_1025.r16")),
+    zones: ab(join2(dir, "world_zones_512.bin")),
+    trees: [1, 2, 3, 4, 5].map((i) => ab(join2(dir, `trees_Tree_0${i}.bin`))),
+    plots: JSON.parse(readFileSync(join2(dir, "world_plots.json"), "utf-8"))
+  });
+}
+
 // server/src/main.ts
 var here = dirname(fileURLToPath(import.meta.url));
 var port = Number(process.env.PORT ?? 8080);
@@ -1630,7 +1618,17 @@ try {
   console.error("\u062A\u062D\u0642\u0642 \u0645\u0646: 1) DATABASE_URL \u0635\u062D\u064A\u062D \u0648\u0643\u0627\u0645\u0644  2) \u0645\u0634\u0631\u0648\u0639 Neon \u064A\u0639\u0645\u0644  3) Build Command \u0647\u0648 npm install");
   process.exit(1);
 }
-var staticDir = process.env.STATIC_DIR ?? [join2(here, "public"), here, join2(here, "../../dist")].find((d) => existsSync(join2(d, "index.html"))) ?? null;
+var staticDir = process.env.STATIC_DIR ?? [join3(here, "public"), here, join3(here, "../../dist")].find((d) => existsSync(join3(d, "index.html"))) ?? null;
+if (!staticDir) {
+  console.error("\u062E\u0637\u0623: \u0644\u0645 \u0623\u062C\u062F \u0645\u0644\u0641\u0627\u062A \u0627\u0644\u0639\u0627\u0644\u0645 (world_height_1025.r16 ...) \u0628\u062C\u0627\u0646\u0628 server.mjs");
+  process.exit(1);
+}
+try {
+  loadWorldFromDir(staticDir);
+} catch (e) {
+  console.error("\u0641\u0634\u0644 \u062A\u062D\u0645\u064A\u0644 \u0628\u064A\u0627\u0646\u0627\u062A \u0627\u0644\u0639\u0627\u0644\u0645:", e instanceof Error ? e.message : e);
+  process.exit(1);
+}
 var game = new GameServer(repo, new AuthService(repo));
 var app = createApp(repo, game, staticDir);
 attachWebSocket(app.server, "/ws", (c) => game.handleConnection(c));
