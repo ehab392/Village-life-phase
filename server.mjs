@@ -306,71 +306,107 @@ var list = [];
 var map = /* @__PURE__ */ new Map();
 function setPlots(data) {
   list = data;
+  for (const p of list) PG_prep(p);
   map = new Map(list.map((p) => [p.id, p]));
   fenceCache.clear();
   boxCache.clear();
 }
 var plotList = () => list;
 var allPlots = () => map;
-setHeightModifier((x, z, h) => {
-  for (const p of list) {
-    const dx = Math.max(Math.abs(x - p.cx) - p.w / 2, 0), dz = Math.max(Math.abs(z - p.cz) - p.d / 2, 0);
-    if (dx >= PAD_MARGIN || dz >= PAD_MARGIN) continue;
-    const dist = Math.hypot(dx, dz);
-    if (dist >= PAD_MARGIN) continue;
-    return lerp(h, p.padH, 1 - smoothstep(0, PAD_MARGIN, dist));
+/* ===== irregular plot geometry (shared by client and server) ===== */
+function PG_prep(p){
+  if(p._g)return p._g;
+  let poly=p.poly;
+  if(!poly||poly.length<3){
+    const x0=p.cx-p.w/2,x1=p.cx+p.w/2,z0=p.cz-p.d/2,z1=p.cz+p.d/2;
+    poly=[[x0,z0],[x1,z0],[x1,z1],[x0,z1]];
+  }
+  const n=poly.length;
+  let gi=p.gi;
+  if(!Number.isInteger(gi)||gi<0||gi>=n)gi=({N:0,E:1,S:2,W:3})[p.gate]??0;
+  const pts=new Float64Array(n*2);
+  let minx=1e9,maxx=-1e9,minz=1e9,maxz=-1e9,A=0;
+  for(let i=0;i<n;i++){
+    const a=poly[i],b=poly[(i+1)%n];
+    pts[i*2]=a[0];pts[i*2+1]=a[1];
+    A+=a[0]*b[1]-b[0]*a[1];
+    if(a[0]<minx)minx=a[0];if(a[0]>maxx)maxx=a[0];
+    if(a[1]<minz)minz=a[1];if(a[1]>maxz)maxz=a[1];
+  }
+  const sgn=A>=0?1:-1,half=GATE_WIDTH/2,segs=[];
+  const pushSeg=(x1,z1,x2,z2)=>{if(Math.hypot(x2-x1,z2-z1)>1e-6)segs.push({x1,z1,x2,z2});};
+  let gate=null;
+  for(let i=0;i<n;i++){
+    const a=poly[i],b=poly[(i+1)%n];
+    if(i!==gi){pushSeg(a[0],a[1],b[0],b[1]);continue;}
+    const dx=b[0]-a[0],dz=b[1]-a[1],len=Math.hypot(dx,dz),tx=dx/len,tz=dz/len,mx=(a[0]+b[0])/2,mz=(a[1]+b[1])/2;
+    pushSeg(a[0],a[1],mx-tx*half,mz-tz*half);
+    pushSeg(mx+tx*half,mz+tz*half,b[0],b[1]);
+    gate={x:mx,z:mz,nx:sgn>0?tz:-tz,nz:sgn>0?-tx:tx,ax:tx,az:tz};
+  }
+  const posts=[],seen=new Set();
+  for(const s of segs){
+    const len=Math.hypot(s.x2-s.x1,s.z2-s.z1),m=Math.max(1,Math.round(len/POST_SPACING));
+    for(let i=0;i<=m;i++){
+      const x=s.x1+(s.x2-s.x1)*i/m,z=s.z1+(s.z2-s.z1)*i/m,k=x.toFixed(2)+","+z.toFixed(2);
+      if(!seen.has(k)){seen.add(k);posts.push({x,z});}
+    }
+  }
+  const pillars=[{x:gate.x-gate.ax*half,z:gate.z-gate.az*half},{x:gate.x+gate.ax*half,z:gate.z+gate.az*half}];
+  const boxes=[],circles=[];
+  for(const s of segs){
+    const dx=s.x2-s.x1,dz=s.z2-s.z1,len=Math.hypot(dx,dz);
+    if(Math.abs(dx)<1e-6||Math.abs(dz)<1e-6){
+      boxes.push([(s.x1+s.x2)/2,(s.z1+s.z2)/2,Math.abs(dx)/2+FENCE_THICK,Math.abs(dz)/2+FENCE_THICK]);
+    }else{
+      const m=Math.max(1,Math.ceil(len/0.8));
+      for(let i=0;i<=m;i++)circles.push([s.x1+dx*i/m,s.z1+dz*i/m,0.4]);
+    }
+  }
+  for(const q of pillars)boxes.push([q.x,q.z,.6,.6]);
+  const g={pts,minx,maxx,minz,maxz,segs,posts,pillars,gate,boxes,circles};
+  Object.defineProperty(p,"_g",{value:g,enumerable:false,configurable:true});
+  return g;
+}
+/** 0 inside the plot, otherwise distance (m) to its boundary */
+function PG_dist(g,x,z){
+  const P=g.pts,n=P.length/2;
+  let inside=false,d2=1e18;
+  for(let i=0,j=n-1;i<n;j=i++){
+    const xi=P[i*2],zi=P[i*2+1],xj=P[j*2],zj=P[j*2+1];
+    if((zi>z)!==(zj>z)&&x<(xj-xi)*(z-zi)/(zj-zi)+xi)inside=!inside;
+    const dx=xj-xi,dz=zj-zi,l2=dx*dx+dz*dz;
+    let t=l2>0?((x-xi)*dx+(z-zi)*dz)/l2:0;
+    t=t<0?0:t>1?1:t;
+    const px=xi+t*dx-x,pz=zi+t*dz-z,dd=px*px+pz*pz;
+    if(dd<d2)d2=dd;
+  }
+  return inside?0:Math.sqrt(d2);
+}
+function PG_height(list,x,z,h){
+  for(const p of list){
+    const g=PG_prep(p);
+    if(x<g.minx-PAD_MARGIN||x>g.maxx+PAD_MARGIN||z<g.minz-PAD_MARGIN||z>g.maxz+PAD_MARGIN)continue;
+    const d=PG_dist(g,x,z);
+    if(d>=PAD_MARGIN)continue;
+    return lerp(h,p.padH,1-smoothstep(0,PAD_MARGIN,d));
   }
   return h;
-});
+}
+function PG_size(o){
+  return o.area?new Intl.NumberFormat("ar-EG").format(Math.round(o.area/10)*10)+" م²":o.w+"×"+o.d+" م";
+}
+
+setHeightModifier((x, z, h) => PG_height(list, x, z, h));
 var POST_SPACING = 3.5;
 var FENCE_THICK = 0.2;
 var fenceCache = /* @__PURE__ */ new Map();
 function fenceLayout(p) {
-  const hit = fenceCache.get(p.id);
-  if (hit) return hit;
-  const x0 = p.cx - p.w / 2, x1 = p.cx + p.w / 2, z0 = p.cz - p.d / 2, z1 = p.cz + p.d / 2, g = GATE_WIDTH / 2;
-  const sides = {
-    N: [{ x1: x0, z1: z0, x2: p.cx - g, z2: z0 }, { x1: p.cx + g, z1: z0, x2: x1, z2: z0 }],
-    S: [{ x1: x0, z1, x2: p.cx - g, z2: z1 }, { x1: p.cx + g, z1, x2: x1, z2: z1 }],
-    W: [{ x1: x0, z1: z0, x2: x0, z2: p.cz - g }, { x1: x0, z1: p.cz + g, x2: x0, z2: z1 }],
-    E: [{ x1, z1: z0, x2: x1, z2: p.cz - g }, { x1, z1: p.cz + g, x2: x1, z2: z1 }]
-  };
-  const full = {
-    N: { x1: x0, z1: z0, x2: x1, z2: z0 },
-    S: { x1: x0, z1, x2: x1, z2: z1 },
-    W: { x1: x0, z1: z0, x2: x0, z2: z1 },
-    E: { x1, z1: z0, x2: x1, z2: z1 }
-  };
-  const segs = [];
-  for (const k of ["N", "S", "W", "E"]) segs.push(...k === p.gate ? sides[k] : [full[k]]);
-  const posts = [], seen = /* @__PURE__ */ new Set();
-  for (const s of segs) {
-    const len = Math.hypot(s.x2 - s.x1, s.z2 - s.z1), n = Math.max(1, Math.round(len / POST_SPACING));
-    for (let i = 0; i <= n; i++) {
-      const x = s.x1 + (s.x2 - s.x1) * i / n, z = s.z1 + (s.z2 - s.z1) * i / n, k = x.toFixed(2) + "," + z.toFixed(2);
-      if (!seen.has(k)) {
-        seen.add(k);
-        posts.push({ x, z });
-      }
-    }
-  }
-  const horiz = p.gate === "N" || p.gate === "S";
-  const gx = horiz ? p.cx : p.gate === "E" ? x1 : x0, gz = horiz ? p.gate === "S" ? z1 : z0 : p.cz;
-  const nx = horiz ? 0 : p.gate === "E" ? 1 : -1, nz = horiz ? p.gate === "S" ? 1 : -1 : 0;
-  const ax = horiz ? 1 : 0, az = horiz ? 0 : 1;
-  const out = { segs, posts, pillars: [{ x: gx - ax * g, z: gz - az * g }, { x: gx + ax * g, z: gz + az * g }], gate: { x: gx, z: gz, nx, nz, ax, az } };
-  fenceCache.set(p.id, out);
-  return out;
+  return PG_prep(p);
 }
 var boxCache = /* @__PURE__ */ new Map();
 function fenceBoxes(p) {
-  const c = boxCache.get(p.id);
-  if (c) return c;
-  const f = fenceLayout(p);
-  const boxes = f.segs.map((s) => [(s.x1 + s.x2) / 2, (s.z1 + s.z2) / 2, Math.abs(s.x2 - s.x1) / 2 + FENCE_THICK, Math.abs(s.z2 - s.z1) / 2 + FENCE_THICK]);
-  for (const pl of f.pillars) boxes.push([pl.x, pl.z, 0.6, 0.6]);
-  boxCache.set(p.id, boxes);
-  return boxes;
+  return PG_prep(p).boxes;
 }
 
 // shared/collision.ts
@@ -404,8 +440,10 @@ function resolveCollisions(p) {
     for (const s of SHOPS) pushOutOfBox(p, s.x, s.z, (s.rot === 0 ? s.w : s.d) / 2, (s.rot === 0 ? s.d : s.w) / 2, PLAYER_RADIUS);
     pushOutOfCircle(p, WELL.x, WELL.z, WELL.radius);
     for (const pl of plotList()) {
-      if (Math.abs(p.x - pl.cx) > pl.w / 2 + 4 || Math.abs(p.z - pl.cz) > pl.d / 2 + 4) continue;
-      for (const [bx, bz, hw, hd] of fenceBoxes(pl)) pushOutOfBox(p, bx, bz, hw, hd, PLAYER_RADIUS);
+      const g = PG_prep(pl);
+      if (p.x < g.minx - 4 || p.x > g.maxx + 4 || p.z < g.minz - 4 || p.z > g.maxz + 4) continue;
+      for (const [bx, bz, hw, hd] of g.boxes) pushOutOfBox(p, bx, bz, hw, hd, PLAYER_RADIUS);
+      for (const [cx, cz, cr] of g.circles) pushOutOfCircle(p, cx, cz, cr);
     }
     forEachTreeNear(p.x, p.z, (tx, tz, r) => pushOutOfCircle(p, tx, tz, r));
   }
@@ -743,7 +781,7 @@ var GameServer = class {
     const id = typeof msg.id === "string" ? msg.id : "";
     const plot = allPlots().get(id);
     if (!plot) return this.result(p, false, "\u0627\u0644\u0642\u0637\u0639\u0629 \u063A\u064A\u0631 \u0645\u0648\u062C\u0648\u062F\u0629", "no_plot");
-    const near = Math.abs(p.x - plot.cx) <= plot.w / 2 + PLOT_NEAR_MARGIN && Math.abs(p.z - plot.cz) <= plot.d / 2 + PLOT_NEAR_MARGIN;
+    const near = PG_dist(PG_prep(plot), p.x, p.z) <= PLOT_NEAR_MARGIN;
     if (!near) return this.result(p, false, "\u0627\u0642\u062A\u0631\u0628 \u0645\u0646 \u0627\u0644\u0642\u0637\u0639\u0629 \u0623\u0648\u0644\u0627\u064B", "far");
     const owner = room.plots.get(id);
     if (msg.t === "plot.buy") {
