@@ -37,7 +37,25 @@ var hashToken = (t) => createHash("sha256").update(t).digest("hex");
 function validateAppearance(a) {
   const o = a;
   if (!o || ![o.shirt, o.pants, o.skin].every((c) => typeof c === "string" && COLOR_RE.test(c))) throw new AuthError("bad_appearance", "\u0623\u0644\u0648\u0627\u0646 \u0627\u0644\u0645\u0638\u0647\u0631 \u063A\u064A\u0631 \u0635\u062D\u064A\u062D\u0629");
-  return { shirt: o.shirt, pants: o.pants, skin: o.skin };
+  const res = { shirt: o.shirt, pants: o.pants, skin: o.skin };
+  const outfit = validateOutfit(o.outfit);
+  if (outfit) res.outfit = outfit;
+  return res;
+}
+// مظهر الملابس: خانة -> اسم قطعة (أو null). تُتحقق الأسماء بشكل صارم؛ التطابق مع الملفات يتأكد منه العميل.
+var OUTFIT_SLOTS = ["Shirts", "Undershirts", "Pants", "Shoes", "Hats"];
+var OUTFIT_NAME_RE = /^[A-Za-z0-9_]{1,64}$/;
+function validateOutfit(x) {
+  if (x === undefined || x === null) return null;
+  if (typeof x !== "object" || Array.isArray(x)) throw new AuthError("bad_appearance", "\u0645\u0638\u0647\u0631 \u0627\u0644\u0645\u0644\u0627\u0628\u0633 \u063A\u064A\u0631 \u0635\u062D\u064A\u062D");
+  const out = {};
+  for (const k of OUTFIT_SLOTS) {
+    const v = x[k];
+    if (v === undefined || v === null) out[k] = null;
+    else if (typeof v === "string" && OUTFIT_NAME_RE.test(v)) out[k] = v;
+    else throw new AuthError("bad_appearance", "\u0645\u0638\u0647\u0631 \u0627\u0644\u0645\u0644\u0627\u0628\u0633 \u063A\u064A\u0631 \u0635\u062D\u064A\u062D");
+  }
+  return out;
 }
 var publicUser = (u) => ({ id: u.id, email: u.email, name: u.name, appearance: u.appearance });
 var AuthService = class {
