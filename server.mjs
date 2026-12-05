@@ -565,6 +565,36 @@ function validateMove(prev, next, dtSec) {
   return { ok: true };
 }
 
+// ---- proximity voice chat: signalling relay (audio itself is peer-to-peer WebRTC, never through this server)
+var VOICE_SIGNAL_RANGE = 85;           // metres: players further apart than this cannot signal each other
+var VOICE_MAX_BYTES = 8000;
+var RTC_KINDS = /* @__PURE__ */ new Set(["offer", "answer", "ice", "bye"]);
+var ICE_SERVERS = (() => {
+  // optional TURN: ICE_SERVERS='[{"urls":"stun:..."},{"urls":"turn:host:3478","username":"u","credential":"p"}]'
+  try {
+    const v = JSON.parse(process.env.ICE_SERVERS ?? "null");
+    if (Array.isArray(v) && v.length) return v;
+  } catch {
+  }
+  return [{ urls: "stun:stun.l.google.com:19302" }];
+})();
+function rtcRelay(room, p, msg) {
+  if (typeof msg.to !== "string" || !msg.d || typeof msg.d !== "object" || !RTC_KINDS.has(msg.d.k)) return false;
+  const target = room.players.get(msg.to);
+  if (!target || target === p || target.conn.closed) return false;
+  if (room.world?.settings?.voice === false) return false;
+  if (msg.d.k !== "bye" && Math.hypot(p.x - target.x, p.z - target.z) > VOICE_SIGNAL_RANGE) return false;
+  let body;
+  try {
+    body = JSON.stringify(msg.d);
+  } catch {
+    return false;
+  }
+  if (body.length > VOICE_MAX_BYTES) return false;
+  target.conn.send(JSON.stringify({ t: "rtc", from: p.userId, d: msg.d }));
+  return true;
+}
+
 // server/src/game/gameServer.ts
 var HARD_MAX_PLAYERS = 100;
 var WORLD_VERSION = 2;
@@ -707,6 +737,7 @@ var GameServer = class {
       plots: [...room.plots].map(([id, o]) => ({ id, ownerId: o.ownerId, ownerName: o.ownerName })),
       world: { id: world.id, name: world.name, maxPlayers: max, pvp: world.settings.pvp },
       players: others,
+      ice: ICE_SERVERS,
       serverTime: now
     }));
     this.sendAll(room, { t: "join", p: this.describe(p) }, p);
@@ -741,6 +772,10 @@ var GameServer = class {
     p.tokens -= 1;
     if (msg.t === "shop.open" || msg.t === "buy" || msg.t === "sell" || msg.t === "plot.buy" || msg.t === "plot.sell") {
       p.chain = p.chain.then(() => this.economyOp(room, p, msg)).catch((e) => console.error("economy error", e));
+      return;
+    }
+    if (msg.t === "rtc") {
+      rtcRelay(room, p, msg);
       return;
     }
     if (msg.t !== "move") return;
