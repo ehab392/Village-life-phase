@@ -180,24 +180,10 @@ function heightAt(x, z) {
   const h = baseHeightAt(x, z);
   return heightMod ? heightMod(x, z, h) : h;
 }
+var VILLAGE_HOUSES = /*HOUSES*/[{"id":0,"t":1,"x":88.24,"z":-78.51,"w":9.0,"d":11.0,"h":9.9,"ang":-3.0945},{"id":1,"t":1,"x":74.74,"z":-79.62,"w":9.0,"d":11.0,"h":9.9,"ang":-3.1326},{"id":2,"t":2,"x":57.79,"z":-79.24,"w":14.0,"d":10.0,"h":16.7,"ang":-3.0593},{"id":3,"t":0,"x":89.9,"z":-55.12,"w":9.0,"d":7.0,"h":6.3,"ang":0.0685},{"id":4,"t":1,"x":72.11,"z":-52.37,"w":9.0,"d":11.0,"h":9.9,"ang":0.0848},{"id":5,"t":0,"x":54.77,"z":-54.97,"w":9.0,"d":7.0,"h":6.3,"ang":-0.0197},{"id":6,"t":2,"x":149.15,"z":-78.48,"w":14.0,"d":10.0,"h":16.7,"ang":-3.18},{"id":7,"t":0,"x":167.85,"z":-76.5,"w":9.0,"d":7.0,"h":6.3,"ang":-3.0856},{"id":8,"t":0,"x":181.27,"z":-78.17,"w":9.0,"d":7.0,"h":6.3,"ang":-3.0637},{"id":9,"t":1,"x":146.78,"z":-52.13,"w":9.0,"d":11.0,"h":9.9,"ang":-0.0043},{"id":10,"t":0,"x":163.96,"z":-54.21,"w":9.0,"d":7.0,"h":6.3,"ang":-0.046},{"id":11,"t":1,"x":178.55,"z":-53.08,"w":9.0,"d":11.0,"h":9.9,"ang":0.0131},{"id":12,"t":0,"x":106.26,"z":-111.31,"w":9.0,"d":7.0,"h":6.3,"ang":-1.603},{"id":13,"t":0,"x":105.71,"z":-125.65,"w":9.0,"d":7.0,"h":6.3,"ang":-1.5041},{"id":14,"t":1,"x":131.19,"z":-93.29,"w":9.0,"d":11.0,"h":9.9,"ang":1.4965},{"id":15,"t":0,"x":128.53,"z":-111.96,"w":9.0,"d":7.0,"h":6.3,"ang":1.5918},{"id":16,"t":1,"x":130.58,"z":-126.83,"w":9.0,"d":11.0,"h":9.9,"ang":1.6091},{"id":17,"t":2,"x":104.47,"z":-34.24,"w":14.0,"d":10.0,"h":16.7,"ang":-1.613},{"id":18,"t":1,"x":103.54,"z":-16.58,"w":9.0,"d":11.0,"h":9.9,"ang":-1.6056},{"id":19,"t":0,"x":106.35,"z":0.16,"w":9.0,"d":7.0,"h":6.3,"ang":-1.6399},{"id":20,"t":1,"x":104.12,"z":15.9,"w":9.0,"d":11.0,"h":9.9,"ang":-1.596},{"id":21,"t":1,"x":131.54,"z":-38.13,"w":9.0,"d":11.0,"h":9.9,"ang":1.579},{"id":22,"t":1,"x":131.64,"z":-20.16,"w":9.0,"d":11.0,"h":9.9,"ang":1.4928},{"id":23,"t":0,"x":128.63,"z":-6.56,"w":9.0,"d":7.0,"h":6.3,"ang":1.613},{"id":24,"t":0,"x":129.43,"z":9.88,"w":9.0,"d":7.0,"h":6.3,"ang":1.565},{"id":25,"t":0,"x":130.23,"z":25.14,"w":9.0,"d":7.0,"h":6.3,"ang":1.6265}]/*END_HOUSES*/;
 function villageHouses() {
-  const out = [], r = rng(SEED + 99);
-  let id = 0;
-  const add = (dx, dz, rot) => {
-    const w = 7 + Math.floor(r() * 4), d = 6 + Math.floor(r() * 3);
-    out.push({ x: VILLAGE.x + dx, z: VILLAGE.z + dz, w, d, h: 3.4 + r() * 1.2, rot, id: id++ });
-  };
-  for (let x = -60; x <= 60; x += 20) {
-    if (Math.abs(x) < 14) continue;
-    add(x, -12, 0);
-    add(x, 12, 0);
-  }
-  for (let z = -60; z <= 90; z += 22) {
-    if (Math.abs(z) < 20) continue;
-    add(-13, z, 1);
-    add(13, z, 1);
-  }
-  return out;
+  // fixed layout shared with the client (world_extras.js); oriented boxes: x,z centre, w,d footprint, ang yaw
+  return VILLAGE_HOUSES.map((h) => ({ ...h, rot: 0, rr: (Math.hypot(h.w, h.d) / 2 + 0.45 + 1.5) ** 2 }));
 }
 var WELL = { x: VILLAGE.x, z: VILLAGE.z - 9, radius: 1.4 };
 
@@ -437,6 +423,19 @@ function pushOutOfBox(p, cx, cz, hw, hd, r) {
   if (ox < oz) p.x += (dx < 0 ? -1 : 1) * ox;
   else p.z += (dz < 0 ? -1 : 1) * oz;
 }
+function pushOutOfOrientedBox(p, h, r) {
+  const dx = p.x - h.x, dz = p.z - h.z;
+  if (dx * dx + dz * dz > h.rr) return;
+  const c = Math.cos(h.ang), s = Math.sin(h.ang);
+  const lx = dx * c - dz * s, lz = dx * s + dz * c;
+  const ox = h.w / 2 + r - Math.abs(lx), oz = h.d / 2 + r - Math.abs(lz);
+  if (ox <= 0 || oz <= 0) return;
+  let nx = 0, nz = 0;
+  if (ox < oz) nx = (lx < 0 ? -1 : 1) * ox;
+  else nz = (lz < 0 ? -1 : 1) * oz;
+  p.x += nx * c + nz * s;
+  p.z += -nx * s + nz * c;
+}
 function pushOutOfCircle(p, cx, cz, rad) {
   const dx = p.x - cx, dz = p.z - cz;
   const d2 = dx * dx + dz * dz, min = rad + PLAYER_RADIUS;
@@ -451,10 +450,7 @@ function pushOutOfCircle(p, cx, cz, rad) {
 }
 function resolveCollisions(p) {
   for (let iter = 0; iter < 2; iter++) {
-    for (const h of houses) {
-      if (Math.abs(p.x - h.x) > 12 || Math.abs(p.z - h.z) > 12) continue;
-      pushOutOfBox(p, h.x, h.z, (h.rot === 0 ? h.w : h.d) / 2, (h.rot === 0 ? h.d : h.w) / 2, PLAYER_RADIUS);
-    }
+    for (const h of houses) pushOutOfOrientedBox(p, h, PLAYER_RADIUS);
     for (const s of SHOPS) pushOutOfBox(p, s.x, s.z, (s.rot === 0 ? s.w : s.d) / 2, (s.rot === 0 ? s.d : s.w) / 2, PLAYER_RADIUS);
     pushOutOfCircle(p, WELL.x, WELL.z, WELL.radius);
     for (const pl of plotList()) {
