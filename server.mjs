@@ -564,11 +564,11 @@ var STORE_COLLIDERS = buildColliders(STORE_LAYOUT, ["kiosk"]);
 var STORE_SELL_RECT = sellZoneRect(STORE_LAYOUT);
 var STORE_PAD = (() => {
   const a = worldOf(STORE_LAYOUT, STORE_LAYOUT.yard.x0, STORE_LAYOUT.yard.z0), b = worldOf(STORE_LAYOUT, STORE_LAYOUT.yard.x1, STORE_LAYOUT.yard.z1);
-  return { x0: Math.min(a.x, b.x), x1: Math.max(a.x, b.x), z0: Math.min(a.z, b.z), z1: Math.max(a.z, b.z), blend: STORE_LAYOUT.yard.blend, padH: STORE_LAYOUT.padH };
+  return { x0: Math.min(a.x, b.x), x1: Math.max(a.x, b.x), z0: Math.min(a.z, b.z), z1: Math.max(a.z, b.z), blend: STORE_LAYOUT.yard.blend, flat: STORE_LAYOUT.yard.flat, padH: STORE_LAYOUT.padH };
 })();
 function storePadHeight(x, z, h) {
   const P = STORE_PAD; if (!P) return h;
-  const dx = Math.max(P.x0 - x, 0, x - P.x1), dz = Math.max(P.z0 - z, 0, z - P.z1), d = Math.hypot(dx, dz);
+  const dx = Math.max(P.x0 - x, 0, x - P.x1), dz = Math.max(P.z0 - z, 0, z - P.z1), d = Math.max(0, Math.hypot(dx, dz) - P.flat);
   if (d >= P.blend) return h;
   const t = d / P.blend, k = t * t * (3 - 2 * t);
   return h + (P.padH - h) * (1 - k);
@@ -577,12 +577,34 @@ var STORE_SHOP = STORE.applyToShops(SHOPS);
 
 // server/src/game/validate.ts
 var MAX_SPEED = 8.5;
+// مسار الحركة لا يخترق جدران المتجر الرفيعة (الفحص النقطي وحده يسمح بالقفز عبر جدار 0.3 م بخطوة 0.9 م)
+function segHitsBox(x0, z0, x1, z1, cx, cz, hw, hd) {
+  const eps = 0.02; hw -= eps; hd -= eps;
+  let t0 = 0, t1 = 1;
+  for (const [p, d, lo, hi] of [[x0, x1 - x0, cx - hw, cx + hw], [z0, z1 - z0, cz - hd, cz + hd]]) {
+    if (Math.abs(d) < 1e-9) { if (p <= lo || p >= hi) return false; }
+    else { let a = (lo - p) / d, b = (hi - p) / d; if (a > b) [a, b] = [b, a]; t0 = Math.max(t0, a); t1 = Math.min(t1, b); if (t0 >= t1) return false; }
+  }
+  return true;
+}
+function storeSweepBlocked(prev, next) {
+  if (!STORE_COLLIDERS || !Number.isFinite(prev.x) || !Number.isFinite(prev.z)) return false;
+  const R = PLAYER_RADIUS, farm = SHOPS.find((x) => x.id === STORE_SHOP_ID);
+  const boxes = farm ? [...STORE_COLLIDERS, { x: farm.x, z: farm.z, hw: farm.w / 2, hd: farm.d / 2 }] : STORE_COLLIDERS;
+  for (const b of boxes) {
+    const hw = b.hw + R, hd = b.hd + R;
+    if (Math.abs(prev.x - b.x) < hw - 0.02 && Math.abs(prev.z - b.z) < hd - 0.02) continue; // البداية داخل الصندوق أصلاً: نسمح بالخروج
+    if (segHitsBox(prev.x, prev.z, next.x, next.z, b.x, b.z, hw, hd)) return true;
+  }
+  return false;
+}
 function validateMove(prev, next, dtSec) {
   if (![next.x, next.y, next.z].every(Number.isFinite)) return { ok: false, reason: "invalid" };
   const lim = WORLD_HALF - 20;
   if (Math.abs(next.x) > lim || Math.abs(next.z) > lim) return { ok: false, reason: "bounds" };
   const dt = clamp(dtSec, 0.02, 1);
   if (Math.hypot(next.x - prev.x, next.z - prev.z) > MAX_SPEED * dt + 0.6) return { ok: false, reason: "speed" };
+  if (storeSweepBlocked(prev, next)) return { ok: false, reason: "collision" };
   const g = heightAt(next.x, next.z);
   if (next.y > Math.max(g, WATER_LEVEL) + 2.6 || next.y < Math.min(g, WATER_LEVEL) - 1.5) return { ok: false, reason: "height" };
   const p = { x: next.x, z: next.z };
@@ -856,7 +878,12 @@ var GameServer = class {
   async storeOp(room, p, msg) {
     const shop = STORE_SHOP;
     const sellPhysical = msg.t === "store.sellPut" || msg.t === "store.sellRemove";
-    if (sellPhysical ? !inRect(STORE_SELL_RECT, p.x, p.z) : Math.hypot(p.x - shop.x, p.z - shop.z) > SHOP_RANGE) return this.result(p, false, sellPhysical ? "\u0627\u0630\u0647\u0628 \u0625\u0644\u0649 \u0645\u0646\u0637\u0642\u0629 \u0627\u0644\u0628\u064A\u0639" : "\u0627\u0628\u062A\u0639\u062F\u062A \u0639\u0646 \u0627\u0644\u0645\u062A\u062C\u0631", "far");
+    if (msg.t === "store.sync") {
+      const ws = { money: p.money, inv: { ...p.inv }, farm: structuredClone(STORE.farmOf(p.extra)) };
+      p.conn.send(JSON.stringify({ t: "store", shop: shop.id, name: shop.name, ...STORE.listing(shop, ws, room.market) }));
+      return;
+    }
+    if (sellPhysical ? !inRect(STORE_SELL_RECT, p.x, p.z) : Math.hypot(p.x - shop.x, p.z - shop.z) > STORE_LAYOUT.range) return this.result(p, false, sellPhysical ? "\u0627\u0630\u0647\u0628 \u0625\u0644\u0649 \u0645\u0646\u0637\u0642\u0629 \u0627\u0644\u0628\u064A\u0639" : "\u0627\u0628\u062A\u0639\u062F\u062A \u0639\u0646 \u0627\u0644\u0645\u062A\u062C\u0631", "far");
     const w = { money: p.money, inv: { ...p.inv }, farm: structuredClone(STORE.farmOf(p.extra)) };
     const r = STORE.handle(msg, w, shop, room.market);
     if (!r.ok) return this.result(p, false, r.message, r.code);

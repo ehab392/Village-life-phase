@@ -18,7 +18,7 @@ window.__connect=async(tok,wid,port)=>{
   await new Promise(r=>ws.onopen=r); ws.send(JSON.stringify({t:'hello',token:tok,worldId:wid}));
   for(let i=0;i<50&&!window.__you;i++)await new Promise(r=>setTimeout(r,100));
   return window.__you;};
-window.__walk=async(tx,tz)=>{let {x,y,z}=window.__you;for(let i=0;i<200;i++){const dx=tx-x,dz=tz-z,d=Math.hypot(dx,dz);if(d<4)break;const st=Math.min(d,1.2);x+=dx/d*st;z+=dz/d*st;window.__ws.send(JSON.stringify({t:'move',x,y,z,yaw:0,s:'walk'}));await new Promise(r=>setTimeout(r,110));}window.__you.x=x;window.__you.z=z;};
+window.__walk=async(tx,tz,stop=4)=>{let {x,y,z}=window.__you;for(let i=0;i<200;i++){const dx=tx-x,dz=tz-z,d=Math.hypot(dx,dz);if(d<stop)break;const st=Math.min(d,1.2);x+=dx/d*st;z+=dz/d*st;window.__ws.send(JSON.stringify({t:'move',x,y,z,yaw:0,s:'walk'}));await new Promise(r=>setTimeout(r,110));}window.__you.x=x;window.__you.z=z;};
 window.__conn={send:(o)=>window.__ws.send(JSON.stringify(o))};
 '''
 logs=[]
@@ -29,7 +29,10 @@ with sync_playwright() as p:
     pg.set_content('<html><body style="margin:0;background:#556"></body></html>')
     pg.add_script_tag(path=P+'/store_layout.js'); pg.add_script_tag(path=P+'/store_client.js'); pg.evaluate(HARNESS)
     you=pg.evaluate(f"__connect('{tok}','{wid}',{port})"); print('joined',you['money'] if you else None)
-    pg.evaluate("__walk(79,-113.5)")
+    pg.evaluate("(async()=>{const L=PG_STORE_LAYOUT;const W=(lx,lz)=>[L.root.x+lz,L.root.z-lx];for(const [a,b] of [W(-2.2,7),W(-2.2,1.8),W(0.8,2.0)])await __walk(a,b,0.6)})()")
+    pg.evaluate("PG_Store.hook(__conn)"); pg.wait_for_timeout(500)
+    print('store list received on join without opening the tablet:', pg.evaluate("!!PG_Store.data"))
+    print('client item tables get the new ids:', pg.evaluate("(()=>{const oe={},Rt={},Uo={};PG_Store.registerItems(oe,Rt,Uo);return !!(oe.shears&&oe.feed_bag&&oe.milk_cow&&Rt.feed&&Rt.product&&Rt.placeable&&Uo.product)})()"))
     pg.evaluate("PG_Store.open(__conn)"); pg.wait_for_timeout(600)
     pg.screenshot(path='/home/claude/ui_buy_animals.png')
     print('tab title:',pg.inner_text('#pgst .top h1'),'| balance:',pg.inner_text('#pgst .bal'),'| cards:',pg.locator('#pgst .card').count())

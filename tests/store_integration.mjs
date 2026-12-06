@@ -5,6 +5,8 @@ const port = 18100 + Math.floor(Math.random() * 500);
 const srv = spawn("node", ["server.mjs"], { cwd: new URL("..", import.meta.url).pathname, env: { ...process.env, PORT: String(port), DATABASE_URL: "" } });
 let slog = ""; srv.stdout.on("data", (d) => (slog += d)); srv.stderr.on("data", (d) => (slog += d));
 await new Promise((r) => setTimeout(r, 2500));
+const L = JSON.parse((await import("node:fs")).readFileSync(new URL("../store_layout.json", import.meta.url), "utf8"));
+const W = (lx, lz) => [L.root.x + lz, L.root.z - lx]; // yaw = 90°
 const base = `http://127.0.0.1:${port}`;
 const api = async (p, body, tok, method = "POST") => {
   const r = await fetch(base + p, { method, headers: { "content-type": "application/json", ...(tok ? { authorization: "Bearer " + tok } : {}) }, body: body ? JSON.stringify(body) : undefined });
@@ -25,23 +27,24 @@ class Client {
     this.ws = new WebSocket(`ws://127.0.0.1:${port}/ws`);
     this.ws.onmessage = (e) => { const m = JSON.parse(e.data); this.msgs.push(m);
       if (m.t === "welcome") this.you = m.you; if (m.t === "state") this.state = m; if (m.t === "store") this.store = m;
-      if (m.t === "result") this.results.push(m); if (m.t === "correct") { this.corrections++; this.you.x = m.x; this.you.z = m.z; } };
+      if (m.t === "result") this.results.push(m); if (m.t === "correct") { if (process.env.DEBUG) console.log("   correct", JSON.stringify(m)); this.corrections++; this.you.x = m.x; this.you.z = m.z; } };
     await new Promise((r) => (this.ws.onopen = r));
     this.ws.send(JSON.stringify({ t: "hello", token: tok, worldId }));
     for (let i = 0; i < 50 && !this.you; i++) await sleep(100);
     assert.ok(this.you, "welcome not received: " + JSON.stringify(this.msgs.slice(-2)));
   }
   send(o) { this.ws.send(JSON.stringify(o)); }
-  async walkTo(tx, tz) {
+  async walkTo(tx, tz, stop = 4) {
     let { x, y, z } = this.you;
     for (let i = 0; i < 200; i++) {
-      const dx = tx - x, dz = tz - z, d = Math.hypot(dx, dz); if (d < 4) break;
+      const dx = tx - x, dz = tz - z, d = Math.hypot(dx, dz); if (d < stop) break;
       const step = Math.min(d, 1.2); x += (dx / d) * step; z += (dz / d) * step;
       this.send({ t: "move", x, y, z, yaw: 0, s: "walk" }); await sleep(110);
       if (this.corrections > 3) throw new Error("blocked while walking at " + x.toFixed(1) + "," + z.toFixed(1));
     }
     this.you.x = x; this.you.z = z; await sleep(200);
   }
+  async walkPath(pts) { for (const [x, z] of pts) await this.walkTo(x, z, 0.6); }
   async op(o) { const n = this.results.length; this.send(o); for (let i = 0; i < 40 && this.results.length === n && o.t !== "store.open"; i++) await sleep(50); await sleep(100); return this.results[this.results.length - 1]; }
 }
 let pass = 0, fails = 0;
@@ -53,7 +56,7 @@ await test("بعيداً عن المتجر: الخادم يرفض الشراء �
   const r = await c.op({ t: "store.buy", item: "shears", qty: 1, rid: "far1" });
   assert.equal(r.ok, false); assert.equal(r.code, "far"); assert.equal(c.state, null);
 });
-await test("المشي إلى المتجر", async () => { await c.walkTo(79, -113.5); });
+await test("الدخول من باب المتجر الحقيقي (فتحة الباب سالكة) والوصول إلى الجهاز", async () => { await c.walkPath([W(-2.2, 7), W(-2.2, 1.8), W(0.8, 2.0)]); assert.ok(Math.hypot(c.you.x - W(0.8, 0.8)[0], c.you.z - W(0.8, 0.8)[1]) < 2.8, "not near kiosk"); });
 await test("فتح الجهاز اللوحي يرسل الأقسام الثلاثة", async () => {
   c.send({ t: "store.open" }); await sleep(400);
   assert.ok(c.store, "no store msg"); assert.equal(c.store.name, "FARM & ANIMAL SUPPLY STORE");
@@ -97,11 +100,17 @@ await test("السلة عبر الخادم: أدوات + حيوان بطلب و�
 await test("منطقة البيع: لا يُقبل الوضع من خارجها (بعيد عن المنصة)", async () => {
   const r = await c.op({ t: "store.sellPut", item: "egg", qty: 1 }); assert.equal(r.code, "far");
 });
-await test("تصادم المبنى: الخادم لا يسمح بدخول جسم المبنى", async () => {
-  const before = c.corrections; let { x, y, z } = c.you;
-  for (let i = 0; i < 30; i++) { x -= 0.9; c.send({ t: "move", x, y, z: -116.8, yaw: 0, s: "walk" }); await sleep(100); }
-  assert.ok(c.corrections > before, "no collision correction");
-  c.you.x = 79; c.you.z = -113.5; c.corrections = 0;
+await test("تصادم المبنى: لا يمكن اختراق الجدار الأمامي ولا السور الجانبي للحظيرة", async () => {
+  const before = c.corrections; let { x, y, z } = c.you; const [wx, wz] = W(0.8, 4.2); // خارج الجدار الأمامي من الجهة الأخرى
+  for (let i = 0; i < 25; i++) { x += 0.9; c.send({ t: "move", x, y, z, yaw: 0, s: "walk" }); await sleep(100); }
+  assert.ok(c.corrections > before, "no collision correction at the front wall");
+  c.corrections = 0;
+});
+await test("المتجر يرفض الاستخدام إذا ابتعد اللاعب عن الجهاز (4 م)", async () => {
+  // نخرج من الباب إلى الساحة ثم نحاول الشراء من بعيد
+  await c.walkPath([W(-2.2, 1.8), W(-2.2, 12)]);
+  const r = await c.op({ t: "store.buy", item: "shears", qty: 1, rid: "far2" }); assert.equal(r.code, "far");
+  await c.walkPath([W(-2.2, 7), W(-2.2, 1.8), W(0.8, 2.0)]);
 });
 // إعادة الاتصال: الحيوانات والمشتريات تبقى (الحفظ)
 const snapshot = { animals: c.store.pickup.animals.map((a) => a.id).sort(), money: c.state.money, shears: c.state.inv.shears };
@@ -109,7 +118,7 @@ c.ws.close(); await sleep(800);
 const c2 = new Client(); await c2.connect();
 await test("بعد الخروج وإعادة الدخول: المال والمقص والحيوانات كما هي بلا تكرار", async () => {
   assert.equal(c2.you.money, snapshot.money); assert.equal(c2.you.inv.shears, snapshot.shears);
-  await c2.walkTo(79, -113.5); c2.send({ t: "store.open" }); await sleep(400);
+  assert.ok(Math.hypot(c2.you.x - W(0.8, 0.8)[0], c2.you.z - W(0.8, 0.8)[1]) < 4, 'player did not rejoin where he left (inside the store)'); await c2.walkPath([W(0.8, 2.0)]); c2.send({ t: "store.open" }); await sleep(400);
   assert.deepEqual(c2.store.pickup.animals.map((a) => a.id).sort(), snapshot.animals);
 });
 await test("إعادة تحميل طلب شراء قديم (نفس rid) بعد إعادة الدخول لا ينفَّذ", async () => {

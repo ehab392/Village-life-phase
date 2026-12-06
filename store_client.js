@@ -20,9 +20,9 @@
 
   // ---------- تسوية الأرض تحت الساحة (نفس رياضيات الخادم storePadHeight) ----------
   const pa = worldOf(L.yard.x0, L.yard.z0), pb = worldOf(L.yard.x1, L.yard.z1);
-  const PAD = { x0: Math.min(pa.x, pb.x), x1: Math.max(pa.x, pb.x), z0: Math.min(pa.z, pb.z), z1: Math.max(pa.z, pb.z), blend: L.yard.blend, padH: L.padH };
+  const PAD = { x0: Math.min(pa.x, pb.x), x1: Math.max(pa.x, pb.x), z0: Math.min(pa.z, pb.z), z1: Math.max(pa.z, pb.z), blend: L.yard.blend, flat: L.yard.flat, padH: L.padH };
   PG.height = function (x, z, h) {
-    const dx = Math.max(PAD.x0 - x, 0, x - PAD.x1), dz = Math.max(PAD.z0 - z, 0, z - PAD.z1), d = Math.hypot(dx, dz);
+    const dx = Math.max(PAD.x0 - x, 0, x - PAD.x1), dz = Math.max(PAD.z0 - z, 0, z - PAD.z1), d = Math.max(0, Math.hypot(dx, dz) - PAD.flat);
     if (d >= PAD.blend) return h;
     const t = d / PAD.blend, k = t * t * (3 - 2 * t);
     return h + (PAD.padH - h) * (1 - k);
@@ -73,6 +73,7 @@
     if (m.alphaMode === "MASK") mat.alphaTest = m.alphaCutoff ?? 0.5;
     if (pbr.baseColorTexture) mat.map = await getTexture(g, pbr.baseColorTexture.index, T);
     if (/glass/i.test(mat.name)) { mat.transparent = true; mat.opacity = Math.min(mat.opacity, 0.55); }
+    if (/^(asphalt|concrete|paint_white|sell_pad|rug_red|wood_floor)$/.test(mat.name)) { mat.polygonOffset = true; mat.polygonOffsetFactor = -2; mat.polygonOffsetUnits = -4; }
     g.mats.set(mi, mat); return mat;
   }
   async function instantiate(url, T) {
@@ -218,16 +219,25 @@
     for (const o of animals.values()) if (o.mixer) o.mixer.update(dt);
   })(last);
 
+
+  // ---------- تسجيل العناصر الجديدة في جداول العميل (الحقيبة تنهار إن وجدت معرّفاً لا تعرفه) ----------
+  PG.registerItems = function (oe, Rt, Uo) {
+    for (const [id, name, kind, base, stack, icon, desc] of L.items) if (!oe[id]) oe[id] = { id, name, kind, base, stack, icon, desc };
+    for (const [k, [label, col]] of Object.entries(L.kinds)) { if (Rt && !Rt[k]) Rt[k] = label; if (Uo && !Uo[k]) Uo[k] = col; }
+  };
+  // أول إطار: نحصل على اتصال اللعبة ونطلب قائمة الاستلام (الحيوانات المشتراة تظهر في الحظيرة دون فتح الجهاز)
+  PG.hook = function (conn) { if (PG.conn === conn) return; PG.conn = conn; try { conn.send({ t: "store.sync" }); } catch (e) { PG.conn = null; } };
+
   // ---------- بناء عالم المتجر ----------
   PG.attach = function (group, T, heightFn) {
     TH = T;
     storeRoot = new T.Group();
-    storeRoot.position.set(L.root.x, L.padH, L.root.z); storeRoot.rotation.y = yaw;
+    storeRoot.position.set(L.root.x, L.rootY, L.root.z); storeRoot.rotation.y = yaw;
     group.add(storeRoot);
     PG.root = storeRoot;
     (async () => {
       try {
-        const st = await instantiate(A + "GeneralStore_VillageLife.glb", T); storeRoot.add(st.scene);
+        const st = await instantiate(A + "GeneralStore_VillageLife_v2.glb", T); storeRoot.add(st.scene);
       } catch (e) { console.warn("[store] building failed", e); }
       try {
         const k = await instantiate(A + "Village_Store_Kiosk.glb", T);
@@ -236,11 +246,11 @@
             o.material = new T.MeshBasicMaterial({ map: signTexture(T, [{ t: "FARM & ANIMAL", size: 40 }, { t: "SUPPLY STORE", size: 40 }, { t: "اضغط E للفتح", size: 34, color: "#8be28b" }], { w: 512, h: 320, bg: "#16202a", border: "#4caf50" }) });
           }
         });
-        k.scene.position.set(L.kiosk.lx, 0.19, L.kiosk.lz); k.scene.rotation.y = L.kiosk.yaw || 0; storeRoot.add(k.scene);
+        k.scene.position.set(L.kiosk.lx, 0.21, L.kiosk.lz); k.scene.rotation.y = L.kiosk.yaw || 0; storeRoot.add(k.scene);
       } catch (e) { console.warn("[store] kiosk failed", e); }
       try {
         const n = await instantiate(A + "Villager_Male_Shopkeeper.glb", T);
-        n.scene.position.set(L.npc.lx, 0, L.npc.lz); n.scene.rotation.y = L.npc.yaw || 0; storeRoot.add(n.scene);
+        n.scene.position.set(L.npc.lx, 0.02, L.npc.lz); n.scene.rotation.y = L.npc.yaw || 0; storeRoot.add(n.scene);
         PG.npc = n.scene;
       } catch (e) { console.warn("[store] npc failed", e); }
       try { buildPen(T, storeRoot); buildProductPad(T, storeRoot); } catch (e) { console.warn("[store] pen failed", e); }

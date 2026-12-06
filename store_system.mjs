@@ -70,6 +70,7 @@ const NEW_ITEMS = [
   ["meat_chicken_gun","لحم دجاج (سلاح)","product", 10, 50,  "🍗", "لحم دجاج بجودة أقل."],
 ];
 
+export const STORE_ITEMS = NEW_ITEMS;
 const STORE_SELLS_EXTRA = ["shears", "butcher_knife", "milk_bucket_small", "milk_bucket_large", "water_tank", "feed_bag"];
 const STORE_BUYS_EXTRA = ["product"];
 const SELLABLE_KINDS = new Set(["product"]); // ما يوضع في SELL AREA

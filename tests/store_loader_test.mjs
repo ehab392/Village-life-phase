@@ -27,7 +27,7 @@ globalThis.fetch = async (url) => { try { const b = readFileSync(root + url); re
 await import("../store_client.js");
 const inst = window.PG_Store._instantiate;
 let pass = 0, fails = 0;
-const files = ["GeneralStore_VillageLife.glb", "Village_Store_Kiosk.glb", "Villager_Male_Shopkeeper.glb", ...readdirSync(root + "store_assets/animals").map((f) => "animals/" + f)];
+const files = ["GeneralStore_VillageLife_v2.glb", "Village_Store_Kiosk.glb", "Villager_Male_Shopkeeper.glb", ...readdirSync(root + "store_assets/animals").map((f) => "animals/" + f)];
 for (const f of files) {
   try {
     const r = await inst("store_assets/" + f, T);
