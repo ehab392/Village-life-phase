@@ -32,7 +32,7 @@
   const glbCache = new Map();
   function fetchGLB(url) {
     if (!glbCache.has(url)) glbCache.set(url, (async () => {
-      const r = await fetch(url);
+      const r = await fetch(url + "?v=5"); // نسخة الملف: تمنع بقاء نسخة قديمة في ذاكرة المتصفح
       if (!r.ok) throw new Error(url + " " + r.status);
       const buf = await r.arrayBuffer(), dv = new DataView(buf);
       if (dv.getUint32(0, true) !== 0x46546c67) throw new Error("not a glb: " + url);

@@ -23,7 +23,7 @@ globalThis.window = { PG_STORE_LAYOUT: JSON.parse(readFileSync(root + "store_lay
 window.PG_STORE_LAYOUT.derived = { colliders: [], kiosk: {} };
 globalThis.document = { createElement: () => ({ getContext: () => ({}) }), head: { append() {} }, body: { append() {} } };
 globalThis.requestAnimationFrame = () => {}; globalThis.createImageBitmap = async () => ({}); globalThis.Blob = class { };
-globalThis.fetch = async (url) => { try { const b = readFileSync(root + url); return { ok: true, arrayBuffer: async () => b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength) }; } catch { return { ok: false, status: 404 }; } };
+globalThis.fetch = async (url) => { try { const b = readFileSync(root + url.split("?")[0]); return { ok: true, arrayBuffer: async () => b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength) }; } catch { return { ok: false, status: 404 }; } };
 await import("../store_client.js");
 const inst = window.PG_Store._instantiate;
 let pass = 0, fails = 0;
