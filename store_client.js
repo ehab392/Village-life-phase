@@ -1,0 +1,450 @@
+/* ===========================================================================
+   store_client.js — FARM & ANIMAL SUPPLY STORE (العميل)
+   - يقرأ store_layout.js (مولَّد من store_layout.json المشترك مع الخادم)
+   - يبني المبنى والساحة وSELL AREA والكشك والـNPC وحظيرة استلام الحيوانات
+   - يعرض الحيوانات المشتراة غير المستلمة (مجسمات حقيقية بهيكل وحركات)
+   - واجهة الجهاز اللوحي (شراء / بيع / السلة / الاستلام) بالعربية RTL
+   كل شيء اختياري: إن فشل تحميل أي ملف يبقى باقي اللعبة يعمل.
+   =========================================================================== */
+(function () {
+  "use strict";
+  const L = window.PG_STORE_LAYOUT;
+  if (!L) return;
+  const A = "store_assets/";
+  const PG = (window.PG_Store = { colliders: L.derived.colliders, pos: null, conn: null, money: 0, inv: {}, data: null });
+
+  // ---------- أدوات الإحداثيات ----------
+  const yaw = L.root.yaw, YC = Math.round(Math.cos(yaw)), YS = Math.round(Math.sin(yaw));
+  const worldOf = (lx, lz) => ({ x: L.root.x + lx * YC + lz * YS, z: L.root.z - lx * YS + lz * YC });
+  PG.worldOf = worldOf;
+
+  // ---------- تسوية الأرض تحت الساحة (نفس رياضيات الخادم storePadHeight) ----------
+  const pa = worldOf(L.yard.x0, L.yard.z0), pb = worldOf(L.yard.x1, L.yard.z1);
+  const PAD = { x0: Math.min(pa.x, pb.x), x1: Math.max(pa.x, pb.x), z0: Math.min(pa.z, pb.z), z1: Math.max(pa.z, pb.z), blend: L.yard.blend, padH: L.padH };
+  PG.height = function (x, z, h) {
+    const dx = Math.max(PAD.x0 - x, 0, x - PAD.x1), dz = Math.max(PAD.z0 - z, 0, z - PAD.z1), d = Math.hypot(dx, dz);
+    if (d >= PAD.blend) return h;
+    const t = d / PAD.blend, k = t * t * (3 - 2 * t);
+    return h + (PAD.padH - h) * (1 - k);
+  };
+
+  // ---------- قارئ GLB (يدعم الهيكل العظمي والحركات) ----------
+  const glbCache = new Map();
+  function fetchGLB(url) {
+    if (!glbCache.has(url)) glbCache.set(url, (async () => {
+      const r = await fetch(url);
+      if (!r.ok) throw new Error(url + " " + r.status);
+      const buf = await r.arrayBuffer(), dv = new DataView(buf);
+      if (dv.getUint32(0, true) !== 0x46546c67) throw new Error("not a glb: " + url);
+      const jl = dv.getUint32(12, true);
+      const json = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 20, jl)));
+      const bo = 20 + jl + 8;
+      return { json, bin: buf.slice(bo, bo + dv.getUint32(20 + jl, true)), mats: new Map(), texs: new Map() };
+    })());
+    return glbCache.get(url);
+  }
+  const CT = { 5120: Int8Array, 5121: Uint8Array, 5122: Int16Array, 5123: Uint16Array, 5125: Uint32Array, 5126: Float32Array };
+  const NC = { SCALAR: 1, VEC2: 2, VEC3: 3, VEC4: 4, MAT4: 16 };
+  function readAcc(g, i) {
+    const a = g.json.accessors[i], bv = g.json.bufferViews[a.bufferView], n = NC[a.type], C = CT[a.componentType];
+    const off = (bv.byteOffset || 0) + (a.byteOffset || 0), es = n * C.BYTES_PER_ELEMENT;
+    if (bv.byteStride && bv.byteStride !== es) {
+      const out = new C(a.count * n), dv = new DataView(g.bin);
+      const get = { 5126: "getFloat32", 5123: "getUint16", 5125: "getUint32", 5121: "getUint8" }[a.componentType];
+      for (let k = 0; k < a.count; k++) for (let c = 0; c < n; c++) out[k * n + c] = dv[get](off + k * bv.byteStride + c * C.BYTES_PER_ELEMENT, true);
+      return out;
+    }
+    return new C(g.bin.slice(off, off + a.count * es));
+  }
+  async function getTexture(g, ti, T) {
+    if (g.texs.has(ti)) return g.texs.get(ti);
+    const J = g.json, tex = J.textures[ti], img = J.images[tex.source], bv = J.bufferViews[img.bufferView];
+    const blob = new Blob([g.bin.slice(bv.byteOffset || 0, (bv.byteOffset || 0) + bv.byteLength)], { type: img.mimeType || "image/png" });
+    const t = new T.Texture(await createImageBitmap(blob));
+    t.flipY = false; t.wrapS = t.wrapT = T.RepeatWrapping; t.needsUpdate = true;
+    g.texs.set(ti, t); return t;
+  }
+  async function getMaterial(g, mi, T) {
+    if (g.mats.has(mi)) return g.mats.get(mi);
+    const m = (mi !== undefined && g.json.materials[mi]) || {}, pbr = m.pbrMetallicRoughness || {}, f = pbr.baseColorFactor || [1, 1, 1, 1];
+    const mat = new T.MeshLambertMaterial({ color: new T.Color(f[0], f[1], f[2]), side: m.doubleSided ? T.DoubleSide : T.FrontSide });
+    mat.name = m.name || "";
+    if (f[3] < 1) { mat.transparent = true; mat.opacity = f[3]; }
+    if (m.alphaMode === "MASK") mat.alphaTest = m.alphaCutoff ?? 0.5;
+    if (pbr.baseColorTexture) mat.map = await getTexture(g, pbr.baseColorTexture.index, T);
+    if (/glass/i.test(mat.name)) { mat.transparent = true; mat.opacity = Math.min(mat.opacity, 0.55); }
+    g.mats.set(mi, mat); return mat;
+  }
+  async function instantiate(url, T) {
+    const g = await fetchGLB(url), J = g.json, nodes = J.nodes || [], objs = [], joints = new Set();
+    (J.skins || []).forEach((s) => s.joints.forEach((j) => joints.add(j)));
+    nodes.forEach((n, i) => {
+      const o = joints.has(i) ? new T.Bone() : new T.Group();
+      o.name = n.name || "n" + i;
+      if (n.extras && n.extras.defaultVisible === false) o.visible = false; // مثل مناطق صوف النعجة المخفية افتراضياً
+      if (n.matrix) { o.matrix.fromArray(n.matrix); o.matrix.decompose(o.position, o.quaternion, o.scale); }
+      else { if (n.translation) o.position.fromArray(n.translation); if (n.rotation) o.quaternion.fromArray(n.rotation); if (n.scale) o.scale.fromArray(n.scale); }
+      objs[i] = o;
+    });
+    nodes.forEach((n, i) => (n.children || []).forEach((c) => objs[i].add(objs[c])));
+    const skinJobs = [];
+    for (let i = 0; i < nodes.length; i++) {
+      const n = nodes[i]; if (n.mesh === undefined) continue;
+      for (const prim of J.meshes[n.mesh].primitives) {
+        if (prim.mode !== undefined && prim.mode !== 4) continue;
+        const geo = new T.BufferGeometry(), at = prim.attributes;
+        geo.setAttribute("position", new T.BufferAttribute(readAcc(g, at.POSITION), 3));
+        if (at.NORMAL !== undefined) geo.setAttribute("normal", new T.BufferAttribute(readAcc(g, at.NORMAL), 3));
+        if (at.TEXCOORD_0 !== undefined) geo.setAttribute("uv", new T.BufferAttribute(readAcc(g, at.TEXCOORD_0), 2));
+        const skinned = n.skin !== undefined && at.JOINTS_0 !== undefined && at.WEIGHTS_0 !== undefined;
+        if (skinned) {
+          geo.setAttribute("skinIndex", new T.BufferAttribute(readAcc(g, at.JOINTS_0), 4));
+          let w = readAcc(g, at.WEIGHTS_0);
+          if (!(w instanceof Float32Array)) w = Float32Array.from(w, (v) => v / (w instanceof Uint8Array ? 255 : 65535));
+          geo.setAttribute("skinWeight", new T.BufferAttribute(w, 4));
+        }
+        if (prim.indices !== undefined) geo.setIndex(new T.BufferAttribute(readAcc(g, prim.indices), 1));
+        if (at.NORMAL === undefined) geo.computeVertexNormals();
+        const mat = await getMaterial(g, prim.material, T);
+        const mesh = skinned ? new T.SkinnedMesh(geo, mat) : new T.Mesh(geo, mat);
+        mesh.name = (J.meshes[n.mesh].name || "mesh");
+        mesh.castShadow = mesh.receiveShadow = false;
+        objs[i].add(mesh);
+        if (skinned) { mesh.frustumCulled = false; skinJobs.push({ mesh, skin: J.skins[n.skin] }); }
+      }
+    }
+    const scene = new T.Group();
+    (J.scenes[J.scene || 0].nodes || []).forEach((i) => scene.add(objs[i]));
+    scene.updateMatrixWorld(true);
+    for (const { mesh, skin } of skinJobs) {
+      const bones = skin.joints.map((j) => objs[j]); let ibm;
+      if (skin.inverseBindMatrices !== undefined) {
+        const arr = readAcc(g, skin.inverseBindMatrices); ibm = bones.map((_, k) => new T.Matrix4().fromArray(arr, k * 16));
+      }
+      mesh.bind(new T.Skeleton(bones, ibm), mesh.matrixWorld);
+    }
+    const clips = (J.animations || []).map((a) => {
+      const tracks = [];
+      for (const ch of a.channels) {
+        const smp = a.samplers[ch.sampler], node = objs[ch.target.node]; if (!node) continue;
+        const t = readAcc(g, smp.input); let v = readAcc(g, smp.output);
+        const prop = { translation: "position", rotation: "quaternion", scale: "scale" }[ch.target.path]; if (!prop) continue;
+        if (smp.interpolation === "CUBICSPLINE") { const sz = v.length / t.length / 3, o = new Float32Array(t.length * sz); for (let k = 0; k < t.length; k++) for (let c = 0; c < sz; c++) o[k * sz + c] = v[(k * 3 + 1) * sz + c]; v = o; }
+        const interp = smp.interpolation === "STEP" ? T.InterpolateDiscrete : T.InterpolateLinear, name = node.uuid + "." + prop;
+        tracks.push(ch.target.path === "rotation" ? new T.QuaternionKeyframeTrack(name, t, v, interp) : new T.VectorKeyframeTrack(name, t, v, interp));
+      }
+      return new T.AnimationClip(a.name || "clip", -1, tracks);
+    });
+    return { scene, clips };
+  }
+
+  PG._instantiate = instantiate; // للاختبارات
+
+  // ---------- لافتات (Canvas) ----------
+  function signTexture(T, lines, opt = {}) {
+    const w = opt.w || 512, h = opt.h || 128, c = document.createElement("canvas"); c.width = w; c.height = h;
+    const x = c.getContext("2d");
+    x.fillStyle = opt.bg || "#1d3b2a"; x.fillRect(0, 0, w, h);
+    x.strokeStyle = opt.border || "#f2c14e"; x.lineWidth = 8; x.strokeRect(6, 6, w - 12, h - 12);
+    x.fillStyle = opt.fg || "#ffffff"; x.textAlign = "center"; x.textBaseline = "middle";
+    lines.forEach((ln, i) => { x.font = `bold ${ln.size || 44}px Tahoma, Arial, sans-serif`; x.fillStyle = ln.color || opt.fg || "#fff"; x.fillText(ln.t, w / 2, h * ((i + 1) / (lines.length + 1))); });
+    const t = new T.CanvasTexture(c); return t;
+  }
+  function boardMesh(T, tex, w, h, double) {
+    return new T.Mesh(new T.PlaneGeometry(w, h), new T.MeshBasicMaterial({ map: tex, side: double ? T.DoubleSide : T.FrontSide }));
+  }
+
+  // ---------- حظيرة استلام الحيوانات ----------
+  function buildPen(T, root) {
+    const P = L.animalPen, g = new T.Group(), post = new T.BoxGeometry(0.14, 1.25, 0.14), railX = (len) => new T.BoxGeometry(len, 0.08, 0.06), mat = new T.MeshLambertMaterial({ color: 0x7a5a3a });
+    const ground = new T.Mesh(new T.PlaneGeometry(P.x1 - P.x0, P.z1 - P.z0), new T.MeshLambertMaterial({ color: 0x8a7550 }));
+    ground.rotation.x = -Math.PI / 2; ground.position.set((P.x0 + P.x1) / 2, 0.03, (P.z0 + P.z1) / 2); g.add(ground);
+    const gate = { z0: 0.5, z1: 3.9 }; // فتحة البوابة في الجهة الداخلية للساحة
+    const side = (ax, bx, az, bz, skipGate) => {
+      const len = Math.hypot(bx - ax, bz - az), n = Math.max(1, Math.round(len / 2.8)), step = len / n, dx = (bx - ax) / len, dz = (bz - az) / len;
+      for (let i = 0; i <= n; i++) { const m = new T.Mesh(post, mat); m.position.set(ax + dx * i * step, 0.62, az + dz * i * step); g.add(m); }
+      for (let i = 0; i < n; i++) {
+        const cx = ax + dx * (i + 0.5) * step, cz = az + dz * (i + 0.5) * step;
+        if (skipGate && cz > gate.z0 && cz < gate.z1) continue;
+        for (const y of [0.45, 0.95]) { const r = new T.Mesh(railX(step), mat); r.position.set(cx, y, cz); r.rotation.y = -Math.atan2(dz, dx); g.add(r); }
+      }
+    };
+    side(P.x0, P.x0, P.z0, P.z1, true); side(P.x1, P.x1, P.z0, P.z1, false); side(P.x0, P.x1, P.z0, P.z0, false); side(P.x0, P.x1, P.z1, P.z1, false);
+    const sign = boardMesh(T, signTexture(T, [{ t: "ANIMAL PICKUP AREA", size: 40 }, { t: "منطقة استلام الحيوانات", size: 38, color: "#f2c14e" }], { w: 512, h: 160 }), 3.0, 0.94, true);
+    sign.position.set(P.x0 - 0.1, 2.15, 2.2); sign.rotation.y = -Math.PI / 2; g.add(sign);
+    for (const z of [0.7, 3.7]) { const p = new T.Mesh(new T.BoxGeometry(0.16, 2.6, 0.16), mat); p.position.set(P.x0 - 0.1, 1.3, z); g.add(p); }
+    root.add(g);
+  }
+  function buildProductPad(T, root) {
+    const P = L.productPad, g = new T.Group();
+    const pad = new T.Mesh(new T.PlaneGeometry(P.w, P.d), new T.MeshBasicMaterial({ map: signTexture(T, [{ t: "PRODUCT PICKUP", size: 34 }, { t: "استلام المنتجات", size: 34, color: "#f2c14e" }], { w: 512, h: 256, bg: "#2a2a2a", border: "#f2c14e" }) }));
+    pad.rotation.x = -Math.PI / 2; pad.position.set(P.lx, 0.04, P.lz); g.add(pad); root.add(g);
+  }
+
+  // ---------- الحيوانات المعروضة في منطقة الاستلام ----------
+  const ANIMAL_FILE = { cow: "cow", bull: "bull", goat_doe: "goat_doe", goat_buck: "goat_buck", ewe: "ewe", ram: "ewe", hen: "hen", rooster: "rooster" };
+  const ANIMAL_SCALE = { ram: 1.1 };
+  const animals = new Map(); // id -> { root, mixer }
+  let storeRoot = null, TH = null;
+  function slotPos(slot) {
+    const P = L.animalPen, col = P.cols[slot % P.cols.length], row = Math.floor(slot / P.cols.length);
+    return { x: col, z: P.z_first + row * P.z_step };
+  }
+  PG.syncAnimals = async function (list) {
+    if (!storeRoot || !TH) return;
+    const want = new Map(list.map((a) => [a.id, a]));
+    for (const [id, o] of animals) if (!want.has(id)) { storeRoot.remove(o.root); animals.delete(id); }
+    for (const a of list) {
+      if (animals.has(a.id)) continue;
+      const slot = { root: null, mixer: null }; animals.set(a.id, slot);
+      try {
+        const m = await instantiate(A + "animals/" + ANIMAL_FILE[a.type] + ".glb", TH);
+        if (!animals.has(a.id)) continue; // أُزيل أثناء التحميل
+        const sp = slotPos(a.slot), wrap = new TH.Group();
+        wrap.position.set(sp.x, 0.03, sp.z); wrap.rotation.y = 0; wrap.scale.setScalar(ANIMAL_SCALE[a.type] || 1);
+        wrap.add(m.scene); storeRoot.add(wrap); slot.root = wrap;
+        const clip = m.clips.find((c) => /^idle/i.test(c.name)) || m.clips[0];
+        if (clip) { slot.mixer = new TH.AnimationMixer(m.scene); slot.mixer.clipAction(clip).play(); slot.mixer.update(Math.random() * clip.duration); }
+        wrap.userData = { animalId: a.id, type: a.type };
+      } catch (e) { console.warn("[store] animal model failed", a.type, e); animals.delete(a.id); }
+    }
+  };
+  let last = performance.now();
+  (function loop(now) {
+    requestAnimationFrame(loop);
+    const dt = Math.min(0.1, (now - last) / 1000); last = now;
+    if (!animals.size || !PG.pos) return;
+    if (Math.hypot(PG.pos.x - L.root.x, PG.pos.z - L.root.z) > 90) return;
+    for (const o of animals.values()) if (o.mixer) o.mixer.update(dt);
+  })(last);
+
+  // ---------- بناء عالم المتجر ----------
+  PG.attach = function (group, T, heightFn) {
+    TH = T;
+    storeRoot = new T.Group();
+    storeRoot.position.set(L.root.x, L.padH, L.root.z); storeRoot.rotation.y = yaw;
+    group.add(storeRoot);
+    PG.root = storeRoot;
+    (async () => {
+      try {
+        const st = await instantiate(A + "GeneralStore_VillageLife.glb", T); storeRoot.add(st.scene);
+      } catch (e) { console.warn("[store] building failed", e); }
+      try {
+        const k = await instantiate(A + "Village_Store_Kiosk.glb", T);
+        k.scene.traverse((o) => {
+          if (o.isMesh && o.material && o.material.name === "Mat_Screen") {
+            o.material = new T.MeshBasicMaterial({ map: signTexture(T, [{ t: "FARM & ANIMAL", size: 40 }, { t: "SUPPLY STORE", size: 40 }, { t: "اضغط E للفتح", size: 34, color: "#8be28b" }], { w: 512, h: 320, bg: "#16202a", border: "#4caf50" }) });
+          }
+        });
+        k.scene.position.set(L.kiosk.lx, 0.19, L.kiosk.lz); k.scene.rotation.y = L.kiosk.yaw || 0; storeRoot.add(k.scene);
+      } catch (e) { console.warn("[store] kiosk failed", e); }
+      try {
+        const n = await instantiate(A + "Villager_Male_Shopkeeper.glb", T);
+        n.scene.position.set(L.npc.lx, 0, L.npc.lz); n.scene.rotation.y = L.npc.yaw || 0; storeRoot.add(n.scene);
+        PG.npc = n.scene;
+      } catch (e) { console.warn("[store] npc failed", e); }
+      try { buildPen(T, storeRoot); buildProductPad(T, storeRoot); } catch (e) { console.warn("[store] pen failed", e); }
+      if (PG.data && PG.data.pickup) PG.syncAnimals(PG.data.pickup.animals);
+    })();
+  };
+
+  /* ===================== واجهة الجهاز اللوحي ===================== */
+  const CATS = [
+    { id: "animals", name: "الحيوانات" },
+    { id: "tools", name: "الأدوات" },
+    { id: "seeds", name: "البذور" },
+    { id: "supplies", name: "مستلزمات المزرعة" },
+  ];
+  const TOOL_IDS = new Set(["axe", "pickaxe", "shovel", "plow", "shears", "butcher_knife", "milk_bucket_small", "milk_bucket_large"]);
+  const catOfItem = (id, meta) => (TOOL_IDS.has(id) ? "tools" : /^seed_|^sapling_/.test(id) ? "seeds" : "supplies");
+  const ANIMAL_ICON = { cow: "🐄", bull: "🐂", goat_doe: "🐐", goat_buck: "🐐", ewe: "🐑", ram: "🐏", hen: "🐔", rooster: "🐓" };
+  const fmt = (n) => new Intl.NumberFormat("ar-EG").format(Math.round(n));
+  function quote(base, v, qty, side) {
+    let t = 0, a = v;
+    for (let i = 0; i < qty; i++) { const l = Math.min(1.6, Math.max(0.6, 1 + a * 0.01)); t += side === "buy" ? Math.max(1, Math.round(base * l)) : Math.max(1, Math.floor(base * l * 0.5)); a += side === "buy" ? 1 : -1; }
+    return t;
+  }
+  const UI = { el: null, tab: "buy", cat: "animals", cart: new Map(), sel: new Map(), status: "", open: false };
+  const h = (tag, props, ...kids) => {
+    const e = document.createElement(tag);
+    for (const [k, v] of Object.entries(props || {})) { if (k === "class") e.className = v; else if (k.startsWith("on")) e.addEventListener(k.slice(2), v); else if (v !== false && v != null) e.setAttribute(k, v); }
+    for (const c of kids.flat()) if (c != null) e.append(c.nodeType ? c : document.createTextNode(c));
+    return e;
+  };
+  const CSS = `
+  #pgst{position:fixed;inset:0;z-index:9000;background:rgba(0,0,0,.55);display:none;font-family:Tahoma,Arial,sans-serif;direction:rtl;color:#fff;-webkit-user-select:none;user-select:none}
+  #pgst.on{display:flex;align-items:center;justify-content:center}
+  #pgst .win{width:min(1024px,100vw);height:min(640px,100vh);background:#1e1f22;display:flex;flex-direction:column;border-radius:10px;overflow:hidden;box-shadow:0 10px 40px #000a}
+  #pgst .top{height:56px;flex:none;background:#17181a;display:flex;align-items:center;justify-content:space-between;padding:0 16px;gap:10px}
+  #pgst .top h1{font-size:22px;margin:0;white-space:nowrap}
+  #pgst .bal{background:#34363a;border-radius:8px;padding:8px 26px;color:#f5c518;font-weight:700;font-size:17px;white-space:nowrap}
+  #pgst .x{background:#c62828;color:#fff;border:0;border-radius:6px;width:52px;height:36px;font-size:20px;font-weight:700;cursor:pointer}
+  #pgst .body{flex:1;min-height:0;display:flex}
+  #pgst .side{width:200px;flex:none;background:#1b1c1e;padding:14px 10px;display:flex;flex-direction:column;gap:10px;overflow:auto}
+  #pgst .cat{background:#34363a;border:0;border-radius:6px;color:#fff;padding:14px 8px;font-size:15px;font-weight:700;cursor:pointer;font-family:inherit}
+  #pgst .cat.on{background:#4caf50}
+  #pgst .main{flex:1;min-width:0;display:flex;flex-direction:column;background:#232427}
+  #pgst .tabs{display:flex;gap:12px;padding:12px 16px;flex:none}
+  #pgst .tab{background:#34363a;border:0;border-radius:6px;color:#fff;padding:10px 26px;font-size:16px;font-weight:700;cursor:pointer;font-family:inherit}
+  #pgst .tab.on{background:#4caf50}
+  #pgst .grid{flex:1;overflow:auto;padding:4px 16px 16px;display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:14px;align-content:start}
+  #pgst .card{background:#2d2f33;border-radius:8px;padding:10px;display:flex;flex-direction:column;gap:6px}
+  #pgst .img{height:84px;border-radius:6px;background:#43464b;display:flex;align-items:center;justify-content:center;font-size:44px}
+  #pgst .nm{font-weight:700;font-size:15px}
+  #pgst .ds{font-size:11.5px;color:#b9bcc2;min-height:30px;line-height:1.35}
+  #pgst .pr{color:#f5c518;font-weight:700;font-size:15px}
+  #pgst .btn{background:#4caf50;color:#fff;border:0;border-radius:6px;padding:9px 6px;font-weight:700;font-size:14px;cursor:pointer;font-family:inherit}
+  #pgst .btn:disabled{background:#555;color:#999;cursor:default}
+  #pgst .cart{width:262px;flex:none;background:#1b1c1e;padding:12px;display:flex;flex-direction:column;gap:8px;overflow:hidden}
+  #pgst .cart h2{margin:0 0 4px;font-size:17px}
+  #pgst .lines{flex:1;overflow:auto;display:flex;flex-direction:column;gap:8px}
+  #pgst .ln{background:#2d2f33;border-radius:6px;padding:8px;display:flex;gap:8px;align-items:center}
+  #pgst .ln .t{width:38px;height:38px;border-radius:5px;background:#43464b;display:flex;align-items:center;justify-content:center;font-size:22px;flex:none}
+  #pgst .ln .i{flex:1;min-width:0}.ln .i b{display:block;font-size:13px}.ln .i span{color:#f5c518;font-size:12.5px}
+  #pgst .q{display:flex;align-items:center;gap:6px;flex:none}
+  #pgst .q button{background:#111;color:#fff;border:0;border-radius:4px;width:26px;height:26px;font-size:16px;cursor:pointer}
+  #pgst .tot{border-top:1px solid #444;padding-top:10px;display:flex;justify-content:space-between;font-weight:700;font-size:17px}
+  #pgst .tot span{color:#f5c518}
+  #pgst .msg{flex:none;padding:7px 16px;font-size:13.5px;background:#2b2d31;color:#cfe8cf;min-height:20px}
+  #pgst .msg.bad{color:#ffb4b4}
+  #pgst .row{background:#2d2f33;border-radius:8px;padding:10px;display:flex;gap:10px;align-items:center;grid-column:1/-1}
+  #pgst .row .i{flex:1}.row .i b{display:block}.row .i small{color:#b9bcc2}
+  #pgst .empty{grid-column:1/-1;text-align:center;color:#9a9da3;padding:40px 10px;line-height:1.8}
+  #pgst .sbar{display:flex;align-items:center;gap:10px;padding:0 16px 10px;flex:none}
+  @media (max-width:720px){
+    #pgst .win{width:100vw;height:100vh;border-radius:0}
+    #pgst .body{flex-direction:column}
+    #pgst .side{width:auto;flex-direction:row;padding:8px;overflow-x:auto}
+    #pgst .cat{white-space:nowrap;padding:10px 12px}
+    #pgst .cart{width:auto;flex-direction:row;align-items:center;padding:8px 12px;gap:10px}
+    #pgst .cart h2,#pgst .cart .lines{display:none}
+    #pgst .cart .tot{border:0;padding:0;flex:1;font-size:15px;flex-direction:column;gap:2px}
+    #pgst .cart .btn{flex:1;padding:12px!important;font-size:15px!important}
+    #pgst .main{min-height:0}
+    #pgst .tabs{overflow-x:auto;gap:8px;padding:8px 10px}
+    #pgst .tab{padding:10px 16px;white-space:nowrap;font-size:15px}
+    #pgst .top h1{font-size:16px}#pgst .bal{padding:6px 12px;font-size:14px}
+    #pgst .grid{grid-template-columns:repeat(auto-fill,minmax(130px,1fr))}
+  }`;
+  function metaOf(id) { return (PG.data && PG.data.meta && PG.data.meta[id]) || { name: id, icon: "📦", desc: "", base: 1 }; }
+  function lineInfo(key) {
+    if (key.startsWith("a:")) { const type = key.slice(2), a = PG.data.buy.animals.find((x) => x.type === type); return a ? { name: a.name, icon: ANIMAL_ICON[type], unit: a.price, total: (q) => a.price * q } : null; }
+    const id = key.slice(2), it = PG.data.buy.items.find((x) => x.id === id), m = metaOf(id);
+    return it ? { name: m.name, icon: m.icon, unit: it.price, total: (q) => quote(m.base, it.v, q, "buy") } : null;
+  }
+  const cartTotal = () => { let t = 0; for (const [k, q] of UI.cart) { const li = lineInfo(k); if (li) t += li.total(q); } return t; };
+  function addToCart(key, d) {
+    const q = (UI.cart.get(key) || 0) + d;
+    if (q <= 0) UI.cart.delete(key); else UI.cart.set(key, Math.min(q, key.startsWith("a:") ? 12 : 99));
+    render();
+  }
+  const rid = () => "r" + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+  const send = (o) => PG.conn && PG.conn.send(o);
+
+  function renderBuy() {
+    const g = h("div", { class: "grid" }), d = PG.data;
+    if (UI.cat === "animals") {
+      for (const a of d.buy.animals) g.append(h("div", { class: "card" },
+        h("div", { class: "img" }, ANIMAL_ICON[a.type]), h("div", { class: "nm" }, a.name), h("div", { class: "ds" }, a.info),
+        h("div", { class: "pr" }, fmt(a.price) + " دينار"), h("button", { class: "btn", onclick: () => addToCart("a:" + a.type, 1) }, "أضف إلى السلة")));
+    } else {
+      for (const it of d.buy.items) {
+        if (catOfItem(it.id) !== UI.cat) continue; const m = metaOf(it.id);
+        g.append(h("div", { class: "card" }, h("div", { class: "img" }, m.icon), h("div", { class: "nm" }, m.name), h("div", { class: "ds" }, m.desc),
+          h("div", { class: "pr" }, fmt(it.price) + " دينار"), h("button", { class: "btn", onclick: () => addToCart("i:" + it.id, 1) }, "أضف إلى السلة")));
+      }
+    }
+    return g;
+  }
+  function cartLines(withControls = true) {
+    const box = h("div", { class: "lines" });
+    if (!UI.cart.size) box.append(h("div", { class: "empty" }, "السلة فارغة"));
+    for (const [k, q] of UI.cart) {
+      const li = lineInfo(k); if (!li) continue;
+      box.append(h("div", { class: "ln" }, h("div", { class: "t" }, li.icon), h("div", { class: "i" }, h("b", {}, li.name), h("span", {}, fmt(li.total(q)) + " دينار")),
+        h("div", { class: "q" }, h("button", { onclick: () => addToCart(k, 1) }, "+"), h("b", {}, String(q)), h("button", { onclick: () => addToCart(k, -1) }, "-"))));
+    }
+    return box;
+  }
+  function checkout() {
+    if (!UI.cart.size) return;
+    const lines = [...UI.cart].map(([k, q]) => k.startsWith("a:") ? { kind: "animal", type: k.slice(2), qty: q } : { kind: "item", id: k.slice(2), qty: q });
+    send({ t: "store.checkout", rid: rid(), lines });
+  }
+  function renderSell() {
+    const g = h("div", { class: "grid" }), d = PG.data;
+    if (!d.sell.length) { g.append(h("div", { class: "empty" }, "منطقة البيع فارغة.", h("br"), "ضع المنتجات (حليب، صوف، بيض، لحوم) داخل منصة SELL AREA بجانب المتجر لتظهر هنا.")); return g; }
+    for (const s of d.sell) {
+      const m = metaOf(s.id), cur = UI.sel.get(s.id) || 0;
+      const q = Math.min(cur, s.qty);
+      g.append(h("div", { class: "row" }, h("div", { class: "t", style: "font-size:34px" }, m.icon),
+        h("div", { class: "i" }, h("b", {}, m.name), h("small", {}, `الكمية ${fmt(s.qty)} · سعر الوحدة ${fmt(s.unit)} · الإجمالي ${fmt(s.total)} دينار`)),
+        h("div", { class: "q" }, h("button", { onclick: () => { UI.sel.set(s.id, Math.min(s.qty, q + 1)); render(); } }, "+"), h("b", {}, String(q)), h("button", { onclick: () => { UI.sel.set(s.id, Math.max(0, q - 1)); render(); } }, "-")),
+        h("button", { class: "btn", onclick: () => { UI.sel.set(s.id, q === s.qty ? 0 : s.qty); render(); } }, q === s.qty ? "إلغاء التحديد" : "تحديد الكل"),
+        h("button", { class: "btn", style: "background:#555", onclick: () => send({ t: "store.sellRemove", item: s.id, qty: s.qty }) }, "إزالة")));
+    }
+    return g;
+  }
+  function sellTotal() { let t = 0; for (const s of PG.data.sell) { const q = Math.min(UI.sel.get(s.id) || 0, s.qty); if (q) t += quote(metaOf(s.id).base, s.v, q, "sell"); } return t; }
+  function doSell() {
+    const selection = PG.data.sell.map((s) => ({ id: s.id, qty: Math.min(UI.sel.get(s.id) || 0, s.qty) })).filter((x) => x.qty > 0);
+    if (!selection.length) return;
+    send({ t: "store.sellConfirm", rid: rid(), selection }); UI.sel.clear();
+  }
+  function renderPickup() {
+    const g = h("div", { class: "grid" }), d = PG.data;
+    if (!d.pickup.items.length && !d.pickup.animals.length) g.append(h("div", { class: "empty" }, "لا توجد منتجات أو حيوانات غير مستلمة."));
+    for (const it of d.pickup.items) {
+      const m = metaOf(it.id);
+      g.append(h("div", { class: "row" }, h("div", { style: "font-size:34px" }, m.icon), h("div", { class: "i" }, h("b", {}, m.name), h("small", {}, `المتاح ${fmt(it.available)} · المستلم ${fmt(it.claimed)} · المتبقي ${fmt(it.remaining)}`)),
+        h("button", { class: "btn", onclick: () => send({ t: "store.claim", item: it.id, qty: it.remaining }) }, "استلام"),
+        h("button", { class: "btn", onclick: () => send({ t: "store.claim", item: it.id, qty: 1 }) }, "استلام 1")));
+    }
+    for (const a of d.pickup.animals) {
+      const an = d.buy.animals.find((x) => x.type === a.type);
+      g.append(h("div", { class: "row" }, h("div", { style: "font-size:34px" }, ANIMAL_ICON[a.type]), h("div", { class: "i" }, h("b", {}, an ? an.name : a.type), h("small", {}, "في منطقة استلام الحيوانات خارج المتجر — اسحبها إلى مزرعتك"))));
+    }
+    return g;
+  }
+  function render() {
+    if (!UI.el || !PG.data) return;
+    const d = PG.data, w = UI.el.querySelector(".win"); w.textContent = "";
+    const tab = (id, name) => h("button", { class: "tab" + (UI.tab === id ? " on" : ""), onclick: () => { UI.tab = id; render(); } }, name);
+    const main = h("div", { class: "main" }, h("div", { class: "tabs" }, tab("buy", "شراء"), tab("sell", "بيع"), tab("cart", `السلة${UI.cart.size ? " (" + UI.cart.size + ")" : ""}`), tab("pickup", `الاستلام${d.pickup.items.length + d.pickup.animals.length ? " ●" : ""}`)));
+    if (UI.tab === "buy") main.append(renderBuy());
+    else if (UI.tab === "sell") { main.append(renderSell()); const tot = d.sell.length ? sellTotal() : 0; main.append(h("div", { class: "sbar" }, h("button", { class: "btn", disabled: !tot, onclick: doSell }, "Sell — تأكيد البيع"), h("b", { style: "color:#f5c518" }, tot ? `ستحصل على ${fmt(tot)} دينار` : "حدّد منتجاً للبيع"))); }
+    else if (UI.tab === "cart") { const box = h("div", { class: "grid", style: "display:block" }, cartLines()); main.append(box); }
+    else main.append(renderPickup());
+    const cart = h("div", { class: "cart" }, h("h2", {}, "سلة المشتريات"), cartLines(), h("div", { class: "tot" }, "الإجمالي", h("span", {}, fmt(cartTotal()) + " دينار")),
+      h("button", { class: "btn", style: "padding:14px;font-size:17px", disabled: !UI.cart.size || cartTotal() > PG.money, onclick: checkout }, cartTotal() > PG.money ? "الرصيد غير كافٍ" : "تأكيد الشراء"));
+    const side = h("div", { class: "side" }, CATS.map((c) => h("button", { class: "cat" + (UI.cat === c.id && UI.tab === "buy" ? " on" : ""), onclick: () => { UI.cat = c.id; UI.tab = "buy"; render(); } }, c.name)));
+    w.append(h("div", { class: "top" }, h("h1", {}, "متجر القرية"), h("div", { class: "bal" }, "الرصيد: " + fmt(PG.money) + " دينار"), h("button", { class: "x", onclick: () => PG.close() }, "X")),
+      h("div", { class: "body" }, side, main, cart), h("div", { class: "msg" + (UI.bad ? " bad" : "") }, UI.status));
+  }
+  const keyBlock = (e) => { if (!UI.open) return; if (e.key === "Escape") { PG.close(); } e.stopImmediatePropagation(); e.stopPropagation(); };
+  PG.open = function (conn) {
+    PG.conn = conn;
+    if (!UI.el) {
+      document.head.append(h("style", {}, CSS));
+      UI.el = h("div", { id: "pgst" }, h("div", { class: "win" })); document.body.append(UI.el);
+      window.addEventListener("keydown", keyBlock, true); window.addEventListener("keyup", keyBlock, true);
+    }
+    UI.open = true; UI.el.classList.add("on"); UI.status = "";
+    if (document.pointerLockElement && document.exitPointerLock) document.exitPointerLock();
+    send({ t: "store.open" }); render();
+  };
+  PG.close = function () { UI.open = false; if (UI.el) UI.el.classList.remove("on"); };
+  PG.onState = function (l) { PG.money = l.money; PG.inv = l.inv; if (UI.open) render(); };
+  PG.onStore = function (l) {
+    PG.data = l; PG.syncAnimals(l.pickup.animals);
+    for (const k of [...UI.cart.keys()]) if (!lineInfo(k)) UI.cart.delete(k);
+    if (UI.open) render();
+  };
+  PG.onResult = function (l) {
+    if (!UI.open) return;
+    UI.status = l.message || ""; UI.bad = !l.ok;
+    if (l.ok && /تمت عملية الشراء/.test(l.message)) UI.cart.clear();
+    render();
+  };
+  PG.isOpen = () => UI.open;
+})();

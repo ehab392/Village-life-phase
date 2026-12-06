@@ -1,0 +1,126 @@
+// اختبار تكامل حقيقي: يشغّل server.mjs (تخزين الذاكرة)، يسجّل لاعباً، يمشي إلى المتجر، ثم يجرّب الشراء/الحفظ/البيع عبر WebSocket.
+import { spawn } from "node:child_process";
+import assert from "node:assert/strict";
+const port = 18100 + Math.floor(Math.random() * 500);
+const srv = spawn("node", ["server.mjs"], { cwd: new URL("..", import.meta.url).pathname, env: { ...process.env, PORT: String(port), DATABASE_URL: "" } });
+let slog = ""; srv.stdout.on("data", (d) => (slog += d)); srv.stderr.on("data", (d) => (slog += d));
+await new Promise((r) => setTimeout(r, 2500));
+const base = `http://127.0.0.1:${port}`;
+const api = async (p, body, tok, method = "POST") => {
+  const r = await fetch(base + p, { method, headers: { "content-type": "application/json", ...(tok ? { authorization: "Bearer " + tok } : {}) }, body: body ? JSON.stringify(body) : undefined });
+  return { s: r.status, j: await r.json().catch(() => null) };
+};
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const appearance = { shirt: "#aa3333", pants: "#223344", skin: "#e0b090" };
+const reg = await api("/api/register", { email: "a@test.com", password: "Passw0rd!xyz", name: "Tester", appearance });
+assert.equal(reg.s, 201, "register " + JSON.stringify(reg.j));
+const tok = reg.j.token ?? reg.j.session?.token;
+const wr = await api("/api/worlds", { name: "world-one", privacy: "invite" }, tok);
+assert.equal(wr.s, 201, "world " + JSON.stringify(wr.j));
+const worldId = wr.j.world.id;
+
+class Client {
+  constructor() { this.msgs = []; this.waiters = []; this.state = null; this.store = null; this.results = []; this.corrections = 0; }
+  async connect() {
+    this.ws = new WebSocket(`ws://127.0.0.1:${port}/ws`);
+    this.ws.onmessage = (e) => { const m = JSON.parse(e.data); this.msgs.push(m);
+      if (m.t === "welcome") this.you = m.you; if (m.t === "state") this.state = m; if (m.t === "store") this.store = m;
+      if (m.t === "result") this.results.push(m); if (m.t === "correct") { this.corrections++; this.you.x = m.x; this.you.z = m.z; } };
+    await new Promise((r) => (this.ws.onopen = r));
+    this.ws.send(JSON.stringify({ t: "hello", token: tok, worldId }));
+    for (let i = 0; i < 50 && !this.you; i++) await sleep(100);
+    assert.ok(this.you, "welcome not received: " + JSON.stringify(this.msgs.slice(-2)));
+  }
+  send(o) { this.ws.send(JSON.stringify(o)); }
+  async walkTo(tx, tz) {
+    let { x, y, z } = this.you;
+    for (let i = 0; i < 200; i++) {
+      const dx = tx - x, dz = tz - z, d = Math.hypot(dx, dz); if (d < 4) break;
+      const step = Math.min(d, 1.2); x += (dx / d) * step; z += (dz / d) * step;
+      this.send({ t: "move", x, y, z, yaw: 0, s: "walk" }); await sleep(110);
+      if (this.corrections > 3) throw new Error("blocked while walking at " + x.toFixed(1) + "," + z.toFixed(1));
+    }
+    this.you.x = x; this.you.z = z; await sleep(200);
+  }
+  async op(o) { const n = this.results.length; this.send(o); for (let i = 0; i < 40 && this.results.length === n && o.t !== "store.open"; i++) await sleep(50); await sleep(100); return this.results[this.results.length - 1]; }
+}
+let pass = 0, fails = 0;
+const test = async (name, fn) => { try { await fn(); pass++; console.log("  ✓", name); } catch (e) { fails++; console.log("  ✗", name, "\n    ", e.message); } };
+const c = new Client(); await c.connect();
+console.log("spawn", c.you.x.toFixed(1), c.you.z.toFixed(1), "money", c.you.money);
+
+await test("بعيداً عن المتجر: الخادم يرفض الشراء ولا يخصم مالاً", async () => {
+  const r = await c.op({ t: "store.buy", item: "shears", qty: 1, rid: "far1" });
+  assert.equal(r.ok, false); assert.equal(r.code, "far"); assert.equal(c.state, null);
+});
+await test("المشي إلى المتجر", async () => { await c.walkTo(79, -113.5); });
+await test("فتح الجهاز اللوحي يرسل الأقسام الثلاثة", async () => {
+  c.send({ t: "store.open" }); await sleep(400);
+  assert.ok(c.store, "no store msg"); assert.equal(c.store.name, "FARM & ANIMAL SUPPLY STORE");
+  assert.equal(c.store.buy.animals.length, 8); assert.ok(c.store.buy.items.some((i) => i.id === "feed_bag")); assert.deepEqual(c.store.sell, []);
+});
+let money0;
+await test("شراء مقص: يضاف للحقيبة ويُخصم المبلغ", async () => {
+  money0 = c.state.money; const r = await c.op({ t: "store.buy", item: "shears", qty: 1, rid: "b1" });
+  assert.ok(r.ok, r.message); assert.equal(c.state.inv.shears, 1); assert.ok(c.state.money < money0);
+});
+await test("إعادة إرسال نفس الطلب لا تخصم مرتين", async () => {
+  const m = c.state.money; const r = await c.op({ t: "store.buy", item: "shears", qty: 1, rid: "b1" });
+  assert.equal(r.code, "dup"); assert.equal(c.state.money, m); assert.equal(c.state.inv.shears, 1);
+});
+await test("شراء بقرة: تظهر في منطقة الاستلام بعد الدفع فقط", async () => {
+  const m = c.state.money; const r = await c.op({ t: "store.buyAnimal", type: "cow", rid: "a1" });
+  assert.ok(r.ok, r.message); assert.equal(c.state.money, m - 1200);
+  assert.equal(c.store.pickup.animals.length, 1); assert.equal(c.store.pickup.animals[0].type, "cow");
+});
+await test("رصيد غير كافٍ: لا حيوان ولا خصم", async () => {
+  let n = 0; while (c.state.money >= 1500 && n++ < 10) await c.op({ t: "store.buyAnimal", type: "bull", rid: "bb" + n });
+  const m = c.state.money, before = c.store.pickup.animals.length;
+  const r = await c.op({ t: "store.buyAnimal", type: "bull", rid: "poor" }); assert.equal(r.code, c.state.money >= 1500 ? "pickup_full" : "money"); assert.equal(c.state.money, m); assert.equal(c.store.pickup.animals.length, before);
+});
+await test("عنصر لا يبيعه المتجر / كمية سيئة تُرفض", async () => {
+  assert.equal((await c.op({ t: "store.buy", item: "wood", qty: 1, rid: "w1" })).code, "not_sold");
+  assert.equal((await c.op({ t: "store.buy", item: "shears", qty: -5, rid: "w2" })).code, "bad_request");
+  assert.equal((await c.op({ t: "store.buy", item: "shears", qty: 1.5, rid: "w3" })).code, "bad_request");
+});
+await test("منطقة البيع: لا يمكن وضع ما لا يملكه اللاعب", async () => {
+  assert.equal((await c.op({ t: "store.sellPut", item: "egg", qty: 1 })).code, "far");
+  assert.equal((await c.op({ t: "store.sellConfirm", selection: [{ id: "egg", qty: 1 }], rid: "s0" })).code, "missing");
+});
+
+await test("السلة عبر الخادم: أدوات + حيوان بطلب واحد", async () => {
+  const m = c.state.money; const r = await c.op({ t: "store.checkout", rid: "co1", lines: [{ kind: "item", id: "feed_bag", qty: 3 }, { kind: "animal", type: "hen", qty: 1 }] });
+  assert.ok(r.ok, r.message); assert.equal(c.state.inv.feed_bag, 3); assert.ok(c.state.money < m);
+  const m2 = c.state.money; const r2 = await c.op({ t: "store.checkout", rid: "co1", lines: [{ kind: "item", id: "feed_bag", qty: 3 }] });
+  assert.equal(r2.code, "dup"); assert.equal(c.state.money, m2);
+});
+await test("منطقة البيع: لا يُقبل الوضع من خارجها (بعيد عن المنصة)", async () => {
+  const r = await c.op({ t: "store.sellPut", item: "egg", qty: 1 }); assert.equal(r.code, "far");
+});
+await test("تصادم المبنى: الخادم لا يسمح بدخول جسم المبنى", async () => {
+  const before = c.corrections; let { x, y, z } = c.you;
+  for (let i = 0; i < 30; i++) { x -= 0.9; c.send({ t: "move", x, y, z: -116.8, yaw: 0, s: "walk" }); await sleep(100); }
+  assert.ok(c.corrections > before, "no collision correction");
+  c.you.x = 79; c.you.z = -113.5; c.corrections = 0;
+});
+// إعادة الاتصال: الحيوانات والمشتريات تبقى (الحفظ)
+const snapshot = { animals: c.store.pickup.animals.map((a) => a.id).sort(), money: c.state.money, shears: c.state.inv.shears };
+c.ws.close(); await sleep(800);
+const c2 = new Client(); await c2.connect();
+await test("بعد الخروج وإعادة الدخول: المال والمقص والحيوانات كما هي بلا تكرار", async () => {
+  assert.equal(c2.you.money, snapshot.money); assert.equal(c2.you.inv.shears, snapshot.shears);
+  await c2.walkTo(79, -113.5); c2.send({ t: "store.open" }); await sleep(400);
+  assert.deepEqual(c2.store.pickup.animals.map((a) => a.id).sort(), snapshot.animals);
+});
+await test("إعادة تحميل طلب شراء قديم (نفس rid) بعد إعادة الدخول لا ينفَّذ", async () => {
+  const m = c2.state?.money ?? c2.you.money; const r = await c2.op({ t: "store.buyAnimal", type: "cow", rid: "a1" });
+  assert.equal(r.code, "dup"); assert.equal(c2.store.pickup.animals.length, snapshot.animals.length);
+});
+await test("المتجر القديم (shop.open/buy) ما زال يعمل كما كان", async () => {
+  let shop; const n = c2.msgs.length; c2.send({ t: "shop.open", shop: "farm" }); await sleep(400);
+  shop = c2.msgs.slice(n).find((m) => m.t === "shop"); assert.ok(shop, "no shop msg");
+  assert.ok(shop.sells.some((s) => s.id === "axe")); assert.ok(!shop.sells.some((s) => s.id === "feed_bag"), "legacy listing must not expose new ids");
+  const r = await c2.op({ t: "buy", shop: "farm", item: "seed_wheat", qty: 5 }); assert.ok(r.ok, r.message);
+});
+c2.ws.close(); srv.kill();
+console.log(`\n${pass} passed, ${fails} failed`); process.exit(fails ? 1 : 0);

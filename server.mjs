@@ -7,6 +7,7 @@ import { existsSync } from "node:fs";
 
 // server/src/auth.ts
 import { randomBytes, randomUUID, scrypt, createHash, timingSafeEqual } from "node:crypto";
+import { createStoreSystem, STORE_SHOP_ID, loadLayout, worldOf, buildColliders, sellZoneRect, inRect } from "./store_system.mjs";
 var SESSION_MS = 30 * 24 * 3600 * 1e3;
 var EMAIL_RE = /^[^\s@]{1,64}@[^\s@]{1,190}\.[^\s@]{2,}$/;
 var NAME_RE = /^[\p{L}\p{N}_ ]{3,16}$/u;
@@ -395,7 +396,7 @@ function PG_height(list,x,z,h){
     if(d>=PAD_MARGIN)continue;
     return lerp(h,p.padH,1-smoothstep(0,PAD_MARGIN,d));
   }
-  return h;
+  return storePadHeight(x,z,h);
 }
 function PG_size(o){
   return o.area?new Intl.NumberFormat("ar-EG").format(Math.round(o.area/10)*10)+" م²":o.w+"×"+o.d+" م";
@@ -452,6 +453,7 @@ function resolveCollisions(p) {
   for (let iter = 0; iter < 2; iter++) {
     for (const h of houses) pushOutOfOrientedBox(p, h, PLAYER_RADIUS);
     for (const s of SHOPS) pushOutOfBox(p, s.x, s.z, (s.rot === 0 ? s.w : s.d) / 2, (s.rot === 0 ? s.d : s.w) / 2, PLAYER_RADIUS);
+    for (const b of STORE_COLLIDERS ?? []) pushOutOfBox(p, b.x, b.z, b.hw, b.hd, PLAYER_RADIUS);
     pushOutOfCircle(p, WELL.x, WELL.z, WELL.radius);
     for (const pl of plotList()) {
       const g = PG_prep(pl);
@@ -548,6 +550,30 @@ function listing(shop, inv, market) {
     buys: Object.keys(inv).filter((id) => shop.buys.includes(ITEMS[id].kind)).map((id) => ({ id, price: market.sellPrice(id), v: market.pressureOf(id) }))
   };
 }
+
+// store_system.mjs: FARM & ANIMAL SUPPLY STORE (يستخدم نفس ITEMS والمخزون والسوق)
+var STORE = createStoreSystem({ ITEMS, def, canAdd, addItem, removeItem, MAX_MONEY, randomUUID });
+var STORE_LAYOUT = loadLayout(join3(dirname(fileURLToPath(import.meta.url)), "store_layout.json"));
+(function placeStore() {
+  // المتجر القديم (9×7) يُزال: نقطة التفاعل = الكشك، ومربع تصادمه = مجسم الكشك. بقية التصادمات (المبنى والـNPC) في STORE_COLLIDERS.
+  const farm = SHOPS.find((x) => x.id === STORE_SHOP_ID), k = worldOf(STORE_LAYOUT, STORE_LAYOUT.kiosk.lx, STORE_LAYOUT.kiosk.lz);
+  const kc = buildColliders(STORE_LAYOUT).find((c) => c.name === "kiosk");
+  Object.assign(farm, { x: k.x, z: k.z, w: kc.hw * 2, d: kc.hd * 2, rot: 0 });
+})();
+var STORE_COLLIDERS = buildColliders(STORE_LAYOUT, ["kiosk"]);
+var STORE_SELL_RECT = sellZoneRect(STORE_LAYOUT);
+var STORE_PAD = (() => {
+  const a = worldOf(STORE_LAYOUT, STORE_LAYOUT.yard.x0, STORE_LAYOUT.yard.z0), b = worldOf(STORE_LAYOUT, STORE_LAYOUT.yard.x1, STORE_LAYOUT.yard.z1);
+  return { x0: Math.min(a.x, b.x), x1: Math.max(a.x, b.x), z0: Math.min(a.z, b.z), z1: Math.max(a.z, b.z), blend: STORE_LAYOUT.yard.blend, padH: STORE_LAYOUT.padH };
+})();
+function storePadHeight(x, z, h) {
+  const P = STORE_PAD; if (!P) return h;
+  const dx = Math.max(P.x0 - x, 0, x - P.x1), dz = Math.max(P.z0 - z, 0, z - P.z1), d = Math.hypot(dx, dz);
+  if (d >= P.blend) return h;
+  const t = d / P.blend, k = t * t * (3 - 2 * t);
+  return h + (P.padH - h) * (1 - k);
+}
+var STORE_SHOP = STORE.applyToShops(SHOPS);
 
 // server/src/game/validate.ts
 var MAX_SPEED = 8.5;
@@ -770,7 +796,7 @@ var GameServer = class {
     p.lastRefill = now;
     if (p.tokens < 1) return;
     p.tokens -= 1;
-    if (msg.t === "shop.open" || msg.t === "buy" || msg.t === "sell" || msg.t === "plot.buy" || msg.t === "plot.sell") {
+    if (msg.t === "shop.open" || msg.t === "buy" || msg.t === "sell" || msg.t === "plot.buy" || msg.t === "plot.sell" || typeof msg.t === "string" && msg.t.startsWith("store.")) {
       p.chain = p.chain.then(() => this.economyOp(room, p, msg)).catch((e) => console.error("economy error", e));
       return;
     }
@@ -808,6 +834,7 @@ var GameServer = class {
   async economyOp(room, p, msg) {
     if (p.conn.closed) return;
     if (msg.t === "plot.buy" || msg.t === "plot.sell") return this.plotOp(room, p, msg);
+    if (msg.t.startsWith("store.")) return this.storeOp(room, p, msg);
     const shop = typeof msg.shop === "string" ? shopById(msg.shop) : void 0;
     if (!shop) return this.result(p, false, "\u0627\u0644\u0645\u062A\u062C\u0631 \u063A\u064A\u0631 \u0645\u0648\u062C\u0648\u062F", "no_shop");
     if (Math.hypot(p.x - shop.x, p.z - shop.z) > SHOP_RANGE) return this.result(p, false, "\u0627\u0628\u062A\u0639\u062F\u062A \u0639\u0646 \u0627\u0644\u0645\u062A\u062C\u0631", "far");
@@ -825,6 +852,23 @@ var GameServer = class {
     this.result(p, true, r.message);
     this.state(p);
     p.conn.send(JSON.stringify({ t: "shop", shop: shop.id, name: shop.name, ...listing(shop, p.inv, room.market) }));
+  }
+  async storeOp(room, p, msg) {
+    const shop = STORE_SHOP;
+    const sellPhysical = msg.t === "store.sellPut" || msg.t === "store.sellRemove";
+    if (sellPhysical ? !inRect(STORE_SELL_RECT, p.x, p.z) : Math.hypot(p.x - shop.x, p.z - shop.z) > SHOP_RANGE) return this.result(p, false, sellPhysical ? "\u0627\u0630\u0647\u0628 \u0625\u0644\u0649 \u0645\u0646\u0637\u0642\u0629 \u0627\u0644\u0628\u064A\u0639" : "\u0627\u0628\u062A\u0639\u062F\u062A \u0639\u0646 \u0627\u0644\u0645\u062A\u062C\u0631", "far");
+    const w = { money: p.money, inv: { ...p.inv }, farm: structuredClone(STORE.farmOf(p.extra)) };
+    const r = STORE.handle(msg, w, shop, room.market);
+    if (!r.ok) return this.result(p, false, r.message, r.code);
+    p.money = w.money;
+    p.inv = w.inv;
+    p.extra.farm = w.farm;
+    if (!r.silent) {
+      await this.savePlayer(room, p);
+      this.result(p, true, r.message);
+    }
+    this.state(p);
+    p.conn.send(JSON.stringify({ t: "store", shop: shop.id, name: shop.name, ...STORE.listing(shop, w, room.market) }));
   }
   async plotOp(room, p, msg) {
     const id = typeof msg.id === "string" ? msg.id : "";

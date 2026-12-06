@@ -1,0 +1,320 @@
+// store_system.mjs — FARM & ANIMAL SUPPLY STORE (المرحلة 1: منطق الخادم)
+// وحدة مستقلة: تأخذ تبعيات الاقتصاد الحالي (ITEMS/المخزون/السوق) بدل إنشاء نظام موازٍ.
+// كل الحالة تُحفظ في p.extra.farm فتُحفظ مع بيانات اللاعب الحالية دون تغيير قاعدة البيانات.
+
+
+import { readFileSync } from "node:fs";
+
+// ---------- تخطيط المتجر في العالم (ملف مشترك بين الخادم والعميل: store_layout.json) ----------
+export function loadLayout(path) {
+  const L = JSON.parse(readFileSync(path, "utf8"));
+  const q = Math.round(L.root.yaw / (Math.PI / 2));
+  if (Math.abs(L.root.yaw - q * (Math.PI / 2)) > 1e-6) throw new Error("store yaw must be a multiple of 90 degrees");
+  L._q = ((q % 4) + 4) % 4;
+  return L;
+}
+// تحويل إحداثيات محلية إلى العالم (نفس رياضيات three.js لـ rotation.y)
+export function worldOf(L, lx, lz) {
+  const th = L.root.yaw, c = Math.round(Math.cos(th)), s = Math.round(Math.sin(th));
+  return { x: L.root.x + lx * c + lz * s, z: L.root.z - lx * s + lz * c };
+}
+// مربعات تصادم محاذية للمحاور (الدوران مضاعفات 90°) بصيغة {x,z,hw,hd}
+export function buildColliders(L, skip = []) {
+  const swap = L._q % 2 === 1;
+  return L.colliders.filter((c) => !skip.includes(c.name)).map((c) => {
+    const p = worldOf(L, c.lx, c.lz);
+    return { name: c.name, x: p.x, z: p.z, hw: (swap ? c.d : c.w) / 2, hd: (swap ? c.w : c.d) / 2 };
+  });
+}
+export function sellZoneRect(L) {
+  const a = worldOf(L, L.sellZone.x0, L.sellZone.z0), b = worldOf(L, L.sellZone.x1, L.sellZone.z1), pad = L.sellZone.pad ?? 0;
+  return { x0: Math.min(a.x, b.x) - pad, x1: Math.max(a.x, b.x) + pad, z0: Math.min(a.z, b.z) - pad, z1: Math.max(a.z, b.z) + pad };
+}
+export const inRect = (r, x, z) => x >= r.x0 && x <= r.x1 && z >= r.z0 && z <= r.z1;
+
+export const STORE_SHOP_ID = "farm"; // نبقي المعرّف القديم لتوافق العميل والحفظ
+export const STORE_NAME = "FARM & ANIMAL SUPPLY STORE";
+
+export const ANIMALS = {
+  cow:     { name: "بقرة",         sex: "f", price: 1200, species: "cow",   info: "تُحلب وتنتج الحليب، وتحتاج ثوراً للتكاثر." },
+  bull:    { name: "ثور",          sex: "m", price: 1500, species: "cow",   info: "للتكاثر مع الأبقار ولإنتاج اللحم، ولا يُحلب." },
+  goat_doe:{ name: "أنثى الماعز",  sex: "f", price: 400,  species: "goat",  info: "تُحلب وتنتج كمية حليب أقل من البقرة." },
+  goat_buck:{name: "ذكر الماعز",   sex: "m", price: 550,  species: "goat",  info: "للتكاثر مع إناث الماعز." },
+  ewe:     { name: "نعجة",         sex: "f", price: 450,  species: "sheep", info: "تُقصّ وتنتج الصوف." },
+  ram:     { name: "كبش",          sex: "m", price: 600,  species: "sheep", info: "للتكاثر مع النعاج." },
+  hen:     { name: "دجاجة",        sex: "f", price: 60,   species: "chicken", info: "تضع البيض بصورة دورية." },
+  rooster: { name: "ديك",          sex: "m", price: 80,   species: "chicken", info: "يزيد احتمال البيض المخصب." },
+};
+
+// عناصر المتجر الجديدة + منتجات سيحتاجها نظام البيع (تُسجَّل الآن كي لا تحتاج ترحيل بيانات لاحقاً)
+const NEW_ITEMS = [
+  // [id, الاسم, kind, السعر الأساسي, حجم الكومة, أيقونة, الوصف]
+  ["shears",          "مقص صوف",        "tool",    90, 1,   "✂️", "لقص صوف الخراف البالغة."],
+  ["butcher_knife",   "سكين تجهيز",     "tool",    70, 1,   "🔪", "لتجهيز الحيوانات والحصول على لحم بجودة أعلى."],
+  ["milk_bucket_small","دلو حلب صغير",  "tool",    40, 1,   "🪣", "لحلب الأبقار والماعز."],
+  ["milk_bucket_large","دلو حليب كبير", "tool",   120, 1,   "🪣", "لتجميع الحليب وتخزينه ونقله."],
+  ["water_tank",      "حافظة ماء كبيرة","placeable",250, 1,  "🛢️", "توضع في المزرعة وتُعبّأ بالماء لتشرب منها الحيوانات."],
+  ["feed_bag",        "كيس علف",        "feed",    35, 20,  "🌾", "علف للحيوانات: يُوضع على الأرض فتأكل منه."],
+  // منتجات (ستُنتجها المراحل 5-7)
+  ["milk_cow",        "حليب بقر",       "product", 12, 100, "🥛", "حليب بقر طازج."],
+  ["milk_goat",       "حليب ماعز",      "product", 14, 100, "🥛", "حليب ماعز طازج."],
+  ["wool",            "صوف",            "product", 25, 100, "🧶", "صوف خروف."],
+  ["egg",             "بيضة",           "product", 4,  100, "🥚", "بيضة دجاج."],
+  ["meat_beef_knife", "لحم بقر (سكين)", "product", 60, 50,  "🥩", "لحم بقر بجودة عالية."],
+  ["meat_beef_gun",   "لحم بقر (سلاح)", "product", 35, 50,  "🥩", "لحم بقر بجودة أقل."],
+  ["meat_goat_knife", "لحم ماعز (سكين)","product", 45, 50,  "🥩", "لحم ماعز بجودة عالية."],
+  ["meat_goat_gun",   "لحم ماعز (سلاح)","product", 26, 50,  "🥩", "لحم ماعز بجودة أقل."],
+  ["meat_sheep_knife","لحم خروف (سكين)","product", 50, 50,  "🥩", "لحم خروف بجودة عالية."],
+  ["meat_sheep_gun",  "لحم خروف (سلاح)","product", 29, 50,  "🥩", "لحم خروف بجودة أقل."],
+  ["meat_chicken_knife","لحم دجاج (سكين)","product",18, 50, "🍗", "لحم دجاج بجودة عالية."],
+  ["meat_chicken_gun","لحم دجاج (سلاح)","product", 10, 50,  "🍗", "لحم دجاج بجودة أقل."],
+];
+
+const STORE_SELLS_EXTRA = ["shears", "butcher_knife", "milk_bucket_small", "milk_bucket_large", "water_tank", "feed_bag"];
+const STORE_BUYS_EXTRA = ["product"];
+const SELLABLE_KINDS = new Set(["product"]); // ما يوضع في SELL AREA
+
+export const LIMITS = {
+  pickupAnimalSlots: 12,   // سعة ANIMAL PICKUP AREA
+  maxAnimals: 200,
+  maxPickupUnits: 5000,
+  maxSellAreaUnits: 5000,
+  ridMemory: 64,
+};
+
+const fail = (code, message) => ({ ok: false, code, message });
+const isInt = (n) => Number.isInteger(n) && n > 0;
+
+export function createStoreSystem(d) {
+  const { ITEMS, def, canAdd, addItem, removeItem, MAX_MONEY, randomUUID, clock = Date.now } = d;
+
+  // ---------- تسجيل العناصر وتعديل المتجر ----------
+  function registerItems() {
+    for (const row of NEW_ITEMS) {
+      const [id, o] = def(...row);
+      if (!ITEMS[id]) ITEMS[id] = o;
+    }
+  }
+  // لا نغيّر قائمة بيع المتجر القديم (العميل الحالي يملك نسخة من ITEMS ولا يعرف العناصر الجديدة)،
+  // بل ننشئ عرضاً للمتجر المدمج يستخدمه الجهاز اللوحي فقط، ونغيّر اسم المتجر القديم.
+  function applyToShops(SHOPS) {
+    const shop = SHOPS.find((s) => s.id === STORE_SHOP_ID);
+    if (!shop) throw new Error("store shop not found");
+    shop.name = STORE_NAME;
+    return {
+      ...shop,
+      sells: [...shop.sells, ...STORE_SELLS_EXTRA.filter((id) => !shop.sells.includes(id))],
+      buys: [...shop.buys, ...STORE_BUYS_EXTRA.filter((k) => !shop.buys.includes(k))],
+    };
+  }
+
+  // ---------- حالة اللاعب ----------
+  function sanitizeFarm(raw) {
+    const out = { items: {}, animals: [], sellArea: {}, rids: [] };
+    if (!raw || typeof raw !== "object") return out;
+    if (raw.items && typeof raw.items === "object") {
+      for (const [id, v] of Object.entries(raw.items)) {
+        if (!ITEMS[id] || !v || !isInt(v.bought) || !Number.isInteger(v.claimed)) continue;
+        if (v.claimed < 0 || v.claimed >= v.bought) continue;
+        out.items[id] = { bought: v.bought, claimed: v.claimed };
+      }
+    }
+    if (raw.sellArea && typeof raw.sellArea === "object") {
+      for (const [id, n] of Object.entries(raw.sellArea)) if (ITEMS[id] && isInt(n)) out.sellArea[id] = n;
+    }
+    if (Array.isArray(raw.animals)) {
+      const seen = new Set();
+      for (const a of raw.animals.slice(0, LIMITS.maxAnimals)) {
+        if (!a || typeof a.id !== "string" || a.id.length > 64 || seen.has(a.id) || !ANIMALS[a.type]) continue;
+        seen.add(a.id);
+        out.animals.push({ ...a, sex: ANIMALS[a.type].sex, where: a.where === "farm" ? "farm" : "pickup" });
+      }
+    }
+    if (Array.isArray(raw.rids)) out.rids = raw.rids.filter((r) => typeof r === "string").slice(-LIMITS.ridMemory);
+    return out;
+  }
+  const farmOf = (extra) => (extra.farm = sanitizeFarm(extra.farm));
+  const remaining = (e) => e.bought - e.claimed;
+  const pickupUnits = (f) => Object.values(f.items).reduce((s, e) => s + remaining(e), 0);
+  const sellAreaUnits = (f) => Object.values(f.sellArea).reduce((s, n) => s + n, 0);
+
+  function maxFit(inv, id, qty) {
+    let lo = 0, hi = qty;
+    while (lo < hi) {
+      const mid = Math.ceil((lo + hi) / 2);
+      if (canAdd(inv, id, mid)) lo = mid; else hi = mid - 1;
+    }
+    return lo;
+  }
+  function seenRid(f, rid) {
+    if (typeof rid !== "string" || !rid || rid.length > 64) return false;
+    if (f.rids.includes(rid)) return true;
+    f.rids.push(rid);
+    if (f.rids.length > LIMITS.ridMemory) f.rids.shift();
+    return false;
+  }
+
+  // ---------- الشراء ----------
+  // w = { money, inv, farm }  (نسخة عمل؛ الخادم يطبّقها فقط عند النجاح)
+  function buyItem(w, shop, itemId, qty, market, rid) {
+    if (typeof itemId !== "string" || !ITEMS[itemId] || !isInt(qty) || qty > 999) return fail("bad_request", "طلب غير صحيح");
+    if (!shop.sells.includes(itemId)) return fail("not_sold", "هذا المتجر لا يبيع هذا العنصر");
+    if (seenRid(w.farm, rid)) return fail("dup", "تمت معالجة هذا الطلب مسبقاً");
+    const total = market.quote(itemId, qty, "buy");
+    if (w.money < total) return fail("money", "رصيدك غير كافٍ");
+    const fit = maxFit(w.inv, itemId, qty), over = qty - fit;
+    if (over > 0 && pickupUnits(w.farm) + over > LIMITS.maxPickupUnits) return fail("pickup_full", "مساحة الاستلام ممتلئة");
+    if (fit > 0) addItem(w.inv, itemId, fit);
+    if (over > 0) {
+      const e = w.farm.items[itemId] ?? (w.farm.items[itemId] = { bought: 0, claimed: 0 });
+      e.bought += over;
+    }
+    w.money -= total;
+    market.record(itemId, qty);
+    const name = ITEMS[itemId].name;
+    const msg = over > 0
+      ? `اشتريت ${qty} × ${name} بـ ${total} دينار — ${fit} في الحقيبة و${over} في مساحة الاستلام`
+      : `اشتريت ${qty} × ${name} بـ ${total} دينار`;
+    return { ok: true, total, toBag: fit, toPickup: over, message: msg };
+  }
+
+  function buyAnimal(w, type, rid) {
+    const a = ANIMALS[type];
+    if (!a) return fail("bad_request", "نوع الحيوان غير معروف");
+    if (seenRid(w.farm, rid)) return fail("dup", "تمت معالجة هذا الطلب مسبقاً");
+    if (w.money < a.price) return fail("money", "رصيدك غير كافٍ");
+    const inPickup = w.farm.animals.filter((x) => x.where === "pickup");
+    if (inPickup.length >= LIMITS.pickupAnimalSlots) return fail("pickup_full", "منطقة استلام الحيوانات ممتلئة");
+    if (w.farm.animals.length >= LIMITS.maxAnimals) return fail("animals_full", "وصلت للحد الأقصى من الحيوانات");
+    const used = new Set(inPickup.map((x) => x.slot));
+    let slot = 0; while (used.has(slot)) slot++;
+    const rec = { id: randomUUID(), type, sex: a.sex, where: "pickup", slot, boughtAt: clock() };
+    w.farm.animals.push(rec);
+    w.money -= a.price;
+    return { ok: true, total: a.price, animal: rec, message: `اشتريت ${a.name} بـ ${a.price} دينار — ستجدها في منطقة استلام الحيوانات` };
+  }
+
+
+  // ---------- السلة: شراء عدة عناصر وحيوانات في طلب واحد (كل شيء أو لا شيء) ----------
+  function checkout(w, shop, lines, market, rid) {
+    if (!Array.isArray(lines) || lines.length < 1 || lines.length > 30) return fail("bad_request", "السلة فارغة أو غير صحيحة");
+    const items = {}, animals = {};
+    for (const l of lines) {
+      if (!l || !isInt(l.qty)) return fail("bad_request", "طلب غير صحيح");
+      if (l.kind === "animal") { if (!ANIMALS[l.type]) return fail("bad_request", "نوع الحيوان غير معروف"); animals[l.type] = (animals[l.type] ?? 0) + l.qty; }
+      else if (l.kind === "item") { if (typeof l.id !== "string" || !ITEMS[l.id]) return fail("bad_request", "عنصر غير معروف"); items[l.id] = (items[l.id] ?? 0) + l.qty; }
+      else return fail("bad_request", "طلب غير صحيح");
+    }
+    if (Object.values(animals).reduce((a, n) => a + n, 0) > LIMITS.pickupAnimalSlots) return fail("pickup_full", "عدد الحيوانات أكبر من سعة منطقة الاستلام");
+    const work = { money: w.money, inv: { ...w.inv }, farm: structuredClone(w.farm) };
+    if (seenRid(work.farm, rid)) return fail("dup", "تمت معالجة هذا الطلب مسبقاً");
+    const recorded = [], deferred = { quote: (a, b, c) => market.quote(a, b, c), record: (id, q) => recorded.push([id, q]) };
+    let total = 0;
+    for (const [id, qty] of Object.entries(items)) {
+      const r = buyItem(work, shop, id, qty, deferred, null);
+      if (!r.ok) return fail(r.code, `${ITEMS[id].name}: ${r.message}`);
+      total += r.total;
+    }
+    for (const [type, qty] of Object.entries(animals)) {
+      for (let i = 0; i < qty; i++) { const r = buyAnimal(work, type, null); if (!r.ok) return fail(r.code, `${ANIMALS[type].name}: ${r.message}`); total += r.total; }
+    }
+    w.money = work.money; w.inv = work.inv; w.farm = work.farm;
+    for (const [id, q] of recorded) market.record(id, q);
+    return { ok: true, total, message: `تمت عملية الشراء بمبلغ ${total} دينار` };
+  }
+
+  // ---------- استلام المنتجات المشتراة ----------
+  function claimItem(w, itemId, qty) {
+    const e = w.farm.items[itemId];
+    if (!e || !isInt(qty)) return fail("bad_request", "طلب غير صحيح");
+    const n = Math.min(qty, remaining(e), maxFit(w.inv, itemId, Math.min(qty, remaining(e))));
+    if (n < 1) return fail("full", "الحقيبة ممتلئة");
+    addItem(w.inv, itemId, n);
+    e.claimed += n;
+    if (remaining(e) === 0) delete w.farm.items[itemId];
+    return { ok: true, claimed: n, message: n < qty ? `استلمت ${n} فقط (الحقيبة لا تتسع للباقي)` : `استلمت ${n} × ${ITEMS[itemId].name}` };
+  }
+
+  // ---------- SELL AREA ----------
+  function sellPut(w, itemId, qty) {
+    if (typeof itemId !== "string" || !ITEMS[itemId] || !isInt(qty)) return fail("bad_request", "طلب غير صحيح");
+    if (!SELLABLE_KINDS.has(ITEMS[itemId].kind)) return fail("not_sellable", "لا يمكن وضع هذا العنصر في منطقة البيع");
+    if ((w.inv[itemId] ?? 0) < qty) return fail("missing", "لا تملك هذه الكمية");
+    if (sellAreaUnits(w.farm) + qty > LIMITS.maxSellAreaUnits) return fail("area_full", "منطقة البيع ممتلئة");
+    removeItem(w.inv, itemId, qty);
+    w.farm.sellArea[itemId] = (w.farm.sellArea[itemId] ?? 0) + qty;
+    return { ok: true, message: `وضعت ${qty} × ${ITEMS[itemId].name} في منطقة البيع` };
+  }
+  function sellRemove(w, itemId, qty) {
+    const have = w.farm.sellArea[itemId] ?? 0;
+    if (!isInt(qty) || have < 1) return fail("bad_request", "طلب غير صحيح");
+    const n = Math.min(qty, have, maxFit(w.inv, itemId, Math.min(qty, have)));
+    if (n < 1) return fail("full", "الحقيبة ممتلئة");
+    addItem(w.inv, itemId, n);
+    w.farm.sellArea[itemId] = have - n;
+    if (w.farm.sellArea[itemId] === 0) delete w.farm.sellArea[itemId];
+    return { ok: true, message: `أعدت ${n} × ${ITEMS[itemId].name} إلى الحقيبة` };
+  }
+  // selection: [{id, qty}] — لا يُباع إلا ما حدّده اللاعب
+  function sellConfirm(w, selection, market, rid) {
+    if (!Array.isArray(selection) || selection.length < 1 || selection.length > 50) return fail("bad_request", "لم تحدد منتجات للبيع");
+    const want = {};
+    for (const s of selection) {
+      if (!s || typeof s.id !== "string" || !isInt(s.qty)) return fail("bad_request", "طلب غير صحيح");
+      want[s.id] = (want[s.id] ?? 0) + s.qty;
+    }
+    for (const [id, n] of Object.entries(want)) {
+      if (!ITEMS[id] || (w.farm.sellArea[id] ?? 0) < n) return fail("missing", "كمية غير موجودة في منطقة البيع");
+    }
+    if (seenRid(w.farm, rid)) return fail("dup", "تمت معالجة هذا الطلب مسبقاً");
+    let total = 0;
+    for (const [id, n] of Object.entries(want)) total += market.quote(id, n, "sell");
+    if (w.money + total > MAX_MONEY) return fail("max_money", "تجاوزت الحد الأقصى للرصيد");
+    for (const [id, n] of Object.entries(want)) {
+      w.farm.sellArea[id] -= n;
+      if (w.farm.sellArea[id] === 0) delete w.farm.sellArea[id];
+      market.record(id, -n);
+    }
+    w.money += total;
+    return { ok: true, total, message: `بعت المنتجات المحددة وحصلت على ${total} دينار` };
+  }
+
+  // ---------- الجهاز اللوحي: قوائم الأقسام الثلاثة ----------
+  function listing(shop, w, market) {
+    const f = w.farm, meta = {};
+    const m = (id) => { const it = ITEMS[id]; if (it && !meta[id]) meta[id] = { name: it.name, icon: it.icon, kind: it.kind, desc: it.desc, base: it.base }; return id; };
+    return {
+      meta,
+      buy: {
+        items: shop.sells.map((id) => ({ id: m(id), price: market.buyPrice(id), v: market.pressureOf(id) })),
+        animals: Object.entries(ANIMALS).map(([type, a]) => ({ type, name: a.name, price: a.price, info: a.info, sex: a.sex })),
+      },
+      sell: Object.entries(f.sellArea).map(([id, qty]) => ({
+        id: m(id), qty, unit: market.sellPrice(id), total: market.quote(id, qty, "sell"), v: market.pressureOf(id),
+      })),
+      pickup: {
+        items: Object.entries(f.items).map(([id, e]) => ({ id: m(id), available: e.bought, claimed: e.claimed, remaining: remaining(e) })),
+        animals: f.animals.filter((a) => a.where === "pickup").map((a) => ({ id: a.id, type: a.type, sex: a.sex, slot: a.slot })),
+      },
+    };
+  }
+
+  // ---------- موزّع الرسائل ----------
+  function handle(msg, w, shop, market) {
+    const rid = msg.rid;
+    switch (msg.t) {
+      case "store.open": return { ok: true, silent: true };
+      case "store.buy": return buyItem(w, shop, msg.item, msg.qty, market, rid);
+      case "store.checkout": return checkout(w, shop, msg.lines, market, rid);
+      case "store.buyAnimal": return buyAnimal(w, msg.type, rid);
+      case "store.claim": return claimItem(w, msg.item, msg.qty);
+      case "store.sellPut": return sellPut(w, msg.item, msg.qty);
+      case "store.sellRemove": return sellRemove(w, msg.item, msg.qty);
+      case "store.sellConfirm": return sellConfirm(w, msg.selection, market, rid);
+      default: return fail("bad_request", "طلب غير معروف");
+    }
+  }
+
+  registerItems();
+  return { checkout, registerItems, applyToShops, sanitizeFarm, farmOf, listing, handle, buyItem, buyAnimal, claimItem, sellPut, sellRemove, sellConfirm };
+}
