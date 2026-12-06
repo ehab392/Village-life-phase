@@ -228,6 +228,16 @@
   // أول إطار: نحصل على اتصال اللعبة ونطلب قائمة الاستلام (الحيوانات المشتراة تظهر في الحظيرة دون فتح الجهاز)
   PG.hook = function (conn) { if (PG.conn === conn) return; PG.conn = conn; try { conn.send({ t: "store.sync" }); } catch (e) { PG.conn = null; } };
 
+
+  // ---------- الكاميرا لا تخترق جدران المتجر وسقفه (تبقى داخل الغرفة عندما يدخل اللاعب) ----------
+  PG.camBlocked = function (x, y, z) {
+    const dx = x - L.root.x, dz = z - L.root.z, lx = dx * YC - dz * YS, lz = dx * YS + dz * YC, rel = y - L.rootY, R = L.room;
+    if (lx < R.x0 - 0.3 || lx > R.x1 + 0.3 || lz < R.z0 - 0.3 || lz > R.z1 + 0.3) return false;
+    if (lx >= R.x0 && lx <= R.x1 && lz >= R.z0 && lz <= R.z1 && rel > R.roofY0 && rel < R.roofY1) return true;
+    for (const c of L.camWalls) if (rel >= c.y0 && rel <= c.y1 && Math.abs(lx - c.lx) <= c.w / 2 + 0.22 && Math.abs(lz - c.lz) <= c.d / 2 + 0.22) return true;
+    return false;
+  };
+
   // ---------- بناء عالم المتجر ----------
   PG.attach = function (group, T, heightFn) {
     TH = T;

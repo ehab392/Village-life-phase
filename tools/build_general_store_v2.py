@@ -188,8 +188,8 @@ WT, RIDGE = 3.5, 5.3          # wall top, ridge height
 SL = (RIDGE - WT) / 3.0       # roof slope
 top = lambda z: RIDGE + 0.12 - SL * abs(z)
 FL = 0.02                     # interior floor top (flush with the yard asphalt)
-DOOR = (-2.9, -1.5, 2.3)      # x0, x1, height of the doorway in the front wall
-WINDOWS = [(-3.7, 1.0), (0.0, 1.3), (2.6, 1.3)]   # (centre x, width); y 0.95..2.25
+DOOR = (-3.0, -1.0, 2.3)      # x0, x1, height of the doorway in the front wall
+WINDOWS = [(-3.75, 0.9), (0.4, 1.3), (2.8, 1.3)]   # (centre x, width); y 0.95..2.25
 WY0, WY1 = 0.95, 2.25
 
 def wall(mat, axis, a0, a1, y0, y1, c0, c1, holes=()):
@@ -252,7 +252,7 @@ for cx, w in WINDOWS:
 B.box("paint_blue", DOOR[0] - .08, DOOR[0], 0, DOOR[2] + .08, 2.72, 3.08)
 B.box("paint_blue", DOOR[1], DOOR[1] + .08, 0, DOOR[2] + .08, 2.72, 3.08)
 B.box("paint_blue", DOOR[0] - .08, DOOR[1] + .08, DOOR[2], DOOR[2] + .1, 2.72, 3.08)
-B.box("notice_red", -1.35, -0.85, 1.4, 2.1, 3.0, 3.04)
+B.box("notice_red", -0.9, -0.4, 1.4, 2.1, 3.0, 3.04)
 # sign on porch roof
 for x in (-1.2, 1.2):
     B.box("metal", x - .05, x + .05, 3.0, 3.2, 5.3, 5.38)

@@ -1,6 +1,7 @@
 // اختبار تكامل حقيقي: يشغّل server.mjs (تخزين الذاكرة)، يسجّل لاعباً، يمشي إلى المتجر، ثم يجرّب الشراء/الحفظ/البيع عبر WebSocket.
 import { spawn } from "node:child_process";
 import assert from "node:assert/strict";
+import { loadLayout, buildColliders } from "../store_system.mjs";
 const port = 18100 + Math.floor(Math.random() * 500);
 const srv = spawn("node", ["server.mjs"], { cwd: new URL("..", import.meta.url).pathname, env: { ...process.env, PORT: String(port), DATABASE_URL: "" } });
 let slog = ""; srv.stdout.on("data", (d) => (slog += d)); srv.stderr.on("data", (d) => (slog += d));
@@ -47,6 +48,26 @@ class Client {
   async walkPath(pts) { for (const [x, z] of pts) await this.walkTo(x, z, 0.6); }
   async op(o) { const n = this.results.length; this.send(o); for (let i = 0; i < 40 && this.results.length === n && o.t !== "store.open"; i++) await sleep(50); await sleep(100); return this.results[this.results.length - 1]; }
 }
+
+// محاكاة لاعب حقيقي: خطوات 60Hz مع نفس خوارزمية دفع التصادم في العميل، وإرسال الموضع كل 100ms (حركة سريعة 8.5 م/ث)
+const LAY = loadLayout(new URL("../store_layout.json", import.meta.url).pathname);
+const BOXES = buildColliders(LAY);
+const push = (p, b, r = 0.45) => { const dx = p.x - b.x, dz = p.z - b.z, ox = b.hw + r - Math.abs(dx), oz = b.hd + r - Math.abs(dz); if (ox <= 0 || oz <= 0) return; if (ox < oz) p.x += (dx < 0 ? -1 : 1) * ox; else p.z += (dz < 0 ? -1 : 1) * oz; };
+async function simWalk(cl, pts, speed) {
+  const p = { x: cl.you.x, z: cl.you.z }, y = cl.you.y;
+  for (const [tx, tz] of pts) {
+    for (let guard = 0; guard < 400; guard++) {
+      if (Math.hypot(tx - p.x, tz - p.z) < 0.35) break;
+      for (let k = 0; k < 6; k++) { // 6 خطوات × 1/60 ث = 100ms
+        const d = Math.hypot(tx - p.x, tz - p.z); if (d < 0.05) break;
+        const st = Math.min(d, speed / 60); p.x += (tx - p.x) / d * st; p.z += (tz - p.z) / d * st;
+        for (let it = 0; it < 2; it++) for (const b of BOXES) push(p, b);
+      }
+      cl.send({ t: "move", x: p.x, y, z: p.z, yaw: 0, s: "run" }); await sleep(100);
+    }
+  }
+  cl.you.x = p.x; cl.you.z = p.z;
+}
 let pass = 0, fails = 0;
 const test = async (name, fn) => { try { await fn(); pass++; console.log("  ✓", name); } catch (e) { fails++; console.log("  ✗", name, "\n    ", e.message); } };
 const c = new Client(); await c.connect();
@@ -56,7 +77,17 @@ await test("بعيداً عن المتجر: الخادم يرفض الشراء �
   const r = await c.op({ t: "store.buy", item: "shears", qty: 1, rid: "far1" });
   assert.equal(r.ok, false); assert.equal(r.code, "far"); assert.equal(c.state, null);
 });
-await test("الدخول من باب المتجر الحقيقي (فتحة الباب سالكة) والوصول إلى الجهاز", async () => { await c.walkPath([W(-2.2, 7), W(-2.2, 1.8), W(0.8, 2.0)]); assert.ok(Math.hypot(c.you.x - W(0.8, 0.8)[0], c.you.z - W(0.8, 0.8)[1]) < 2.8, "not near kiosk"); });
+await test("الدخول من باب المتجر الحقيقي (فتحة الباب سالكة) والوصول إلى الجهاز", async () => { await c.walkPath([W(-2.0, 7), W(-2.0, 1.8), W(0.8, 2.0)]); assert.ok(Math.hypot(c.you.x - W(0.8, 0.8)[0], c.you.z - W(0.8, 0.8)[1]) < 2.8, "not near kiosk"); });
+await test("ضغط الدخول والخروج من الباب 12 مرة بزوايا وإزاحات مختلفة وبسرعة الركض: صفر تصحيحات وبلا طرد", async () => {
+  const before = c.corrections; let seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  for (let i = 0; i < 12; i++) {
+    const off = (rnd() - 0.5) * 0.9, side = (rnd() - 0.5) * 6;
+    await simWalk(c, [W(-2.0 + off, 2.0), W(-2.0 + off, 6 + rnd() * 3), W(-2.0 + side, 8)], i % 2 ? 8.5 : 5.5);       // الخروج ثم الابتعاد
+    await simWalk(c, [W(-2.0 + side / 3, 4.5), W(-2.0 + off, 2.2), W(0.8, 2.3)], i % 2 ? 8.5 : 5.5);                  // الدخول بزاوية
+  }
+  assert.equal(c.corrections - before, 0, "server rejected client-like moves: " + (c.corrections - before));
+  assert.ok(!c.msgs.some((m) => m.t === "kicked"), "kicked");
+});
 await test("فتح الجهاز اللوحي يرسل الأقسام الثلاثة", async () => {
   c.send({ t: "store.open" }); await sleep(400);
   assert.ok(c.store, "no store msg"); assert.equal(c.store.name, "FARM & ANIMAL SUPPLY STORE");
@@ -108,9 +139,9 @@ await test("تصادم المبنى: لا يمكن اختراق الجدار ا�
 });
 await test("المتجر يرفض الاستخدام إذا ابتعد اللاعب عن الجهاز (4 م)", async () => {
   // نخرج من الباب إلى الساحة ثم نحاول الشراء من بعيد
-  await c.walkPath([W(-2.2, 1.8), W(-2.2, 12)]);
+  await c.walkPath([W(-2.0, 1.8), W(-2.0, 12)]);
   const r = await c.op({ t: "store.buy", item: "shears", qty: 1, rid: "far2" }); assert.equal(r.code, "far");
-  await c.walkPath([W(-2.2, 7), W(-2.2, 1.8), W(0.8, 2.0)]);
+  await c.walkPath([W(-2.0, 7), W(-2.0, 1.8), W(0.8, 2.0)]);
 });
 // إعادة الاتصال: الحيوانات والمشتريات تبقى (الحفظ)
 const snapshot = { animals: c.store.pickup.animals.map((a) => a.id).sort(), money: c.state.money, shears: c.state.inv.shears };

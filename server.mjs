@@ -589,11 +589,11 @@ function segHitsBox(x0, z0, x1, z1, cx, cz, hw, hd) {
 }
 function storeSweepBlocked(prev, next) {
   if (!STORE_COLLIDERS || !Number.isFinite(prev.x) || !Number.isFinite(prev.z)) return false;
-  const R = PLAYER_RADIUS, farm = SHOPS.find((x) => x.id === STORE_SHOP_ID);
+  const farm = SHOPS.find((x) => x.id === STORE_SHOP_ID);
   const boxes = farm ? [...STORE_COLLIDERS, { x: farm.x, z: farm.z, hw: farm.w / 2, hd: farm.d / 2 }] : STORE_COLLIDERS;
   for (const b of boxes) {
-    const hw = b.hw + R, hd = b.hd + R;
-    if (Math.abs(prev.x - b.x) < hw - 0.02 && Math.abs(prev.z - b.z) < hd - 0.02) continue; // البداية داخل الصندوق أصلاً: نسمح بالخروج
+    const hw = b.hw + 0.05, hd = b.hd + 0.05; // جسم الجدار فقط (لا نمنع الاقتراب، فقط العبور)
+    if (Math.abs(prev.x - b.x) < hw && Math.abs(prev.z - b.z) < hd) continue; // البداية داخل الصندوق أصلاً: نسمح بالخروج
     if (segHitsBox(prev.x, prev.z, next.x, next.z, b.x, b.z, hw, hd)) return true;
   }
   return false;
