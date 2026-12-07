@@ -32,7 +32,7 @@
   const glbCache = new Map();
   function fetchGLB(url) {
     if (!glbCache.has(url)) glbCache.set(url, (async () => {
-      const r = await fetch(url + "?v=5"); // نسخة الملف: تمنع بقاء نسخة قديمة في ذاكرة المتصفح
+      const r = await fetch(url + "?v=6"); // نسخة الملف: تمنع بقاء نسخة قديمة في ذاكرة المتصفح
       if (!r.ok) throw new Error(url + " " + r.status);
       const buf = await r.arrayBuffer(), dv = new DataView(buf);
       if (dv.getUint32(0, true) !== 0x46546c67) throw new Error("not a glb: " + url);
@@ -158,8 +158,9 @@
   // ---------- حظيرة استلام الحيوانات ----------
   function buildPen(T, root) {
     const P = L.animalPen, g = new T.Group(), post = new T.BoxGeometry(0.14, 1.25, 0.14), railX = (len) => new T.BoxGeometry(len, 0.08, 0.06), mat = new T.MeshLambertMaterial({ color: 0x7a5a3a });
-    const ground = new T.Mesh(new T.PlaneGeometry(P.x1 - P.x0, P.z1 - P.z0), new T.MeshLambertMaterial({ color: 0x8a7550 }));
-    ground.rotation.x = -Math.PI / 2; ground.position.set((P.x0 + P.x1) / 2, 0.03, (P.z0 + P.z1) / 2); g.add(ground);
+    const gmat = new T.MeshLambertMaterial({ color: 0x8a7550, polygonOffset: true, polygonOffsetFactor: -6, polygonOffsetUnits: -12 });
+    const ground = new T.Mesh(new T.PlaneGeometry(P.x1 - P.x0, P.z1 - P.z0), gmat);
+    ground.rotation.x = -Math.PI / 2; ground.position.set((P.x0 + P.x1) / 2, 0.06, (P.z0 + P.z1) / 2); g.add(ground);
     const gate = { z0: 0.5, z1: 3.9 }; // فتحة البوابة في الجهة الداخلية للساحة
     const side = (ax, bx, az, bz, skipGate) => {
       const len = Math.hypot(bx - ax, bz - az), n = Math.max(1, Math.round(len / 2.8)), step = len / n, dx = (bx - ax) / len, dz = (bz - az) / len;
@@ -176,37 +177,65 @@
     for (const z of [0.7, 3.7]) { const p = new T.Mesh(new T.BoxGeometry(0.16, 2.6, 0.16), mat); p.position.set(P.x0 - 0.1, 1.3, z); g.add(p); }
     root.add(g);
   }
-  function buildProductPad(T, root) {
-    const P = L.productPad, g = new T.Group();
-    const pad = new T.Mesh(new T.PlaneGeometry(P.w, P.d), new T.MeshBasicMaterial({ map: signTexture(T, [{ t: "PRODUCT PICKUP", size: 34 }, { t: "استلام المنتجات", size: 34, color: "#f2c14e" }], { w: 512, h: 256, bg: "#2a2a2a", border: "#f2c14e" }) }));
-    pad.rotation.x = -Math.PI / 2; pad.position.set(P.lx, 0.04, P.lz); g.add(pad); root.add(g);
-  }
-
   // ---------- الحيوانات المعروضة في منطقة الاستلام ----------
   const ANIMAL_FILE = { cow: "cow", bull: "bull", goat_doe: "goat_doe", goat_buck: "goat_buck", ewe: "ewe", ram: "ewe", hen: "hen", rooster: "rooster" };
   const ANIMAL_SCALE = { ram: 1.1 };
-  const animals = new Map(); // id -> { root, mixer }
+  // سلوك محيطي بصري فقط (المرحلة 2 تضيف الذكاء الحقيقي): حركات هادئة متنوعة ومشي قصير داخل الحظيرة
+  const AMB = {
+    cow:       { idle: [/^idle$/i, /^eat_grass/i, /^tail_swish/i, /^chew/i], walk: /^walk/i, speed: 0.55, radius: 0.8 },
+    bull:      { idle: [/^idle/i, /^eat_grass/i, /^tail_swish/i, /^head_shake/i], walk: /^walk/i, speed: 0.55, radius: 0.8 },
+    ewe:       { idle: [/^idle$/i, /^head_look/i, /^ear_flick/i, /^eat_grass/i, /^tail_wag/i], walk: /^walk/i, speed: 0.5, radius: 0.9 },
+    goat_doe:  { idle: [/^idle/i, /^look_head/i, /^graze/i, /^scratch/i], walk: /^walk/i, speed: 0.55, radius: 0.9 },
+    goat_buck: { idle: [/^idle/i, /^head_look/i, /^ear_flick/i, /^eat_grass/i, /^tail_wag/i], walk: /^walk/i, speed: 0.55, radius: 0.9 },
+    hen:       { idle: [/^idle/i, /^head_look/i, /^peck/i], walk: /^walk/i, speed: 0.4, radius: 1.2 },
+    rooster:   { idle: [/^idle/i, /^lookaround/i, /^peck/i], walk: /^walk/i, speed: 0.4, radius: 1.2 },
+  };
+  const animals = new Map(); // id -> { wrap, mixer, ... }
   let storeRoot = null, TH = null;
   function slotPos(slot) {
     const P = L.animalPen, col = P.cols[slot % P.cols.length], row = Math.floor(slot / P.cols.length);
     return { x: col, z: P.z_first + row * P.z_step };
   }
+  function ambientPick(o, now) {
+    const P = L.animalPen, A_ = o.amb, rnd = Math.random;
+    if (o.walkAct && rnd() < 0.4) {                       // مشي إلى نقطة قريبة داخل الحظيرة
+      const ang = rnd() * Math.PI * 2, r = A_.radius * (0.4 + 0.6 * rnd());
+      o.tx = Math.min(P.x1 - 0.9, Math.max(P.x0 + 0.9, o.home.x + Math.cos(ang) * r)); o.tz = Math.min(P.z1 - 0.9, Math.max(P.z0 + 0.9, o.home.z + Math.sin(ang) * r));
+      o.mode = "walk"; o.until = now + 8000; fade(o, o.walkAct);
+    } else {
+      const list = o.idleActs.filter((a) => a !== o.cur); const act = (list.length ? list : o.idleActs)[Math.floor(rnd() * (list.length || o.idleActs.length))];
+      o.mode = "idle"; o.until = now + Math.min(7000, Math.max(3000, act.getClip().duration * 1000 * (1 + rnd()))); fade(o, act);
+    }
+  }
+  function fade(o, act) { if (o.cur === act) return; act.reset().setEffectiveWeight(1).fadeIn(0.35).play(); if (o.cur) o.cur.fadeOut(0.35); o.cur = act; }
+  function ambientTick(o, dt, now) {
+    if (now > o.until) ambientPick(o, now);
+    if (o.mode !== "walk") return;
+    const dx = o.tx - o.x, dz = o.tz - o.z, d = Math.hypot(dx, dz);
+    if (d < 0.12) { o.until = 0; return; }
+    let dy = Math.atan2(dx, dz) - o.yaw; dy = Math.atan2(Math.sin(dy), Math.cos(dy));
+    o.yaw += Math.max(-2 * dt, Math.min(2 * dt, dy));
+    const sp = o.amb.speed * Math.max(0, 1 - Math.abs(dy) / 1.2);
+    o.x += Math.sin(o.yaw) * sp * dt; o.z += Math.cos(o.yaw) * sp * dt;
+    o.wrap.position.set(o.x, 0.06, o.z); o.wrap.rotation.y = o.yaw;
+  }
   PG.syncAnimals = async function (list) {
     if (!storeRoot || !TH) return;
     const want = new Map(list.map((a) => [a.id, a]));
-    for (const [id, o] of animals) if (!want.has(id)) { storeRoot.remove(o.root); animals.delete(id); }
+    for (const [id, o] of animals) if (!want.has(id)) { storeRoot.remove(o.wrap); animals.delete(id); }
     for (const a of list) {
       if (animals.has(a.id)) continue;
-      const slot = { root: null, mixer: null }; animals.set(a.id, slot);
+      const slot = { wrap: null, mixer: null }; animals.set(a.id, slot);
       try {
-        const m = await instantiate(A + "animals/" + ANIMAL_FILE[a.type] + ".glb", TH);
+        const file = ANIMAL_FILE[a.type], m = await instantiate(A + "animals/" + file + ".glb", TH);
         if (!animals.has(a.id)) continue; // أُزيل أثناء التحميل
         const sp = slotPos(a.slot), wrap = new TH.Group();
-        wrap.position.set(sp.x, 0.03, sp.z); wrap.rotation.y = 0; wrap.scale.setScalar(ANIMAL_SCALE[a.type] || 1);
-        wrap.add(m.scene); storeRoot.add(wrap); slot.root = wrap;
-        const clip = m.clips.find((c) => /^idle/i.test(c.name)) || m.clips[0];
-        if (clip) { slot.mixer = new TH.AnimationMixer(m.scene); slot.mixer.clipAction(clip).play(); slot.mixer.update(Math.random() * clip.duration); }
-        wrap.userData = { animalId: a.id, type: a.type };
+        wrap.position.set(sp.x, 0.06, sp.z); wrap.scale.setScalar(ANIMAL_SCALE[a.type] || 1); wrap.add(m.scene); storeRoot.add(wrap);
+        const amb = AMB[file], mixer = new TH.AnimationMixer(m.scene), act = (re) => { const c = m.clips.find((c) => re.test(c.name)); return c ? mixer.clipAction(c) : null; };
+        const idleActs = amb.idle.map(act).filter(Boolean), walkAct = act(amb.walk);
+        Object.assign(slot, { wrap, mixer, amb, idleActs: idleActs.length ? idleActs : [mixer.clipAction(m.clips[0])], walkAct, home: sp, x: sp.x, z: sp.z, yaw: (Math.random() - 0.5) * 2, mode: "idle", until: 0, cur: null });
+        wrap.rotation.y = slot.yaw; wrap.userData = { animalId: a.id, type: a.type };
+        ambientPick(slot, performance.now()); mixer.update(Math.random() * 2);
       } catch (e) { console.warn("[store] animal model failed", a.type, e); animals.delete(a.id); }
     }
   };
@@ -214,11 +243,12 @@
   (function loop(now) {
     requestAnimationFrame(loop);
     const dt = Math.min(0.1, (now - last) / 1000); last = now;
-    if (!animals.size || !PG.pos) return;
-    if (Math.hypot(PG.pos.x - L.root.x, PG.pos.z - L.root.z) > 90) return;
-    for (const o of animals.values()) if (o.mixer) o.mixer.update(dt);
+    if (!PG.pos) return;
+    const far = Math.hypot(PG.pos.x - L.root.x, PG.pos.z - L.root.z);
+    if (PG.props) PG.props.visible = far < 60;                  // بضائع الداخل لا تُرسم من بعيد
+    if (!animals.size || far > 90) return;
+    for (const o of animals.values()) if (o.mixer) { o.mixer.update(dt); if (o.amb) ambientTick(o, dt, now); }
   })(last);
-
 
   // ---------- تسجيل العناصر الجديدة في جداول العميل (الحقيبة تنهار إن وجدت معرّفاً لا تعرفه) ----------
   PG.registerItems = function (oe, Rt, Uo) {
@@ -238,6 +268,57 @@
     return false;
   };
 
+
+  // ---------- رفوف ومنتجات الداخل (من store_props.glb) مدموجة حسب الخامة: عدد قليل من نداءات الرسم ----------
+  async function buildProps(T, root) {
+    const g = await instantiate(A + "store_props.glb", T), tpl = new Map();
+    g.scene.children.forEach((grp) => { const ms = []; grp.traverse((o) => { if (o.isMesh) ms.push(o); }); tpl.set(grp.name, ms); });
+    const buckets = new Map();
+    for (const p of L.props) {
+      const ms = tpl.get(p.n); if (!ms) { console.warn("[store] missing prop", p.n); continue; }
+      const c = Math.cos(p.yaw), sn = Math.sin(p.yaw);
+      for (const m of ms) {
+        const at = m.geometry.attributes, pos = at.position.array, nor = at.normal.array, uv = at.uv && at.uv.array, idx = m.geometry.index.array;
+        let b = buckets.get(m.material); if (!b) buckets.set(m.material, (b = { mat: m.material, pos: [], nor: [], uv: [], idx: [], n: 0 }));
+        for (let i = 0; i < pos.length; i += 3) {
+          const x = pos[i], y = pos[i + 1], z = pos[i + 2], nx = nor[i], nz = nor[i + 2];
+          b.pos.push(x * c + z * sn + p.lx, y + p.y, -x * sn + z * c + p.lz); b.nor.push(nx * c + nz * sn, nor[i + 1], -nx * sn + nz * c);
+        }
+        if (uv) for (let i = 0; i < uv.length; i++) b.uv.push(uv[i]);
+        for (let i = 0; i < idx.length; i++) b.idx.push(idx[i] + b.n);
+        b.n += pos.length / 3;
+      }
+    }
+    const grp = new T.Group();
+    for (const b of buckets.values()) {
+      const geo = new T.BufferGeometry();
+      geo.setAttribute("position", new T.Float32BufferAttribute(b.pos, 3)); geo.setAttribute("normal", new T.Float32BufferAttribute(b.nor, 3));
+      if (b.uv.length) geo.setAttribute("uv", new T.Float32BufferAttribute(b.uv, 2));
+      geo.setIndex(b.n > 65535 ? new T.Uint32BufferAttribute(b.idx, 1) : new T.Uint16BufferAttribute(b.idx, 1)); geo.computeBoundingSphere();
+      grp.add(new T.Mesh(geo, b.mat));
+    }
+    root.add(grp); PG.props = grp; PG.propStats = { instances: L.props.length, drawCalls: buckets.size };
+  }
+
+  // ---------- لمس الشاشة لفتح الجهاز (نقرة قصيرة على الكشك، بلا زر) ----------
+  let tapStart = null;
+  function toast(msg) {
+    let e = document.getElementById("pgst-toast");
+    if (!e) { e = document.createElement("div"); e.id = "pgst-toast"; e.style.cssText = "position:fixed;left:50%;top:18%;transform:translateX(-50%);background:#000b;color:#fff;padding:10px 18px;border-radius:8px;z-index:9100;font:15px Tahoma,Arial;direction:rtl;pointer-events:none"; document.body.append(e); }
+    e.textContent = msg; e.style.display = "block"; clearTimeout(e._t); e._t = setTimeout(() => (e.style.display = "none"), 1800);
+  }
+  window.addEventListener("pointerdown", (e) => { tapStart = e.target && e.target.tagName === "CANVAS" ? { x: e.clientX, y: e.clientY, t: performance.now() } : null; });
+  window.addEventListener("pointerup", (e) => {
+    const s0 = tapStart; tapStart = null;
+    if (!s0 || UI.open || !PG.kioskObj || !PG.camera || !TH || !PG.conn) return;
+    if (Math.hypot(e.clientX - s0.x, e.clientY - s0.y) > 12 || performance.now() - s0.t > 450) return;      // سحب الكاميرا ليس نقرة
+    const r = e.target.getBoundingClientRect(), ndc = { x: ((e.clientX - r.left) / r.width) * 2 - 1, y: -((e.clientY - r.top) / r.height) * 2 + 1 };
+    const ray = new TH.Raycaster(); ray.setFromCamera(ndc, PG.camera);
+    if (!ray.intersectObject(PG.kioskObj, true).length) return;
+    if (!PG.pos || Math.hypot(PG.pos.x - PG.kioskWorld.x, PG.pos.z - PG.kioskWorld.z) > 4.5) { toast("اقترب من الجهاز لتستخدمه"); return; }
+    PG.open(PG.conn);
+  });
+
   // ---------- بناء عالم المتجر ----------
   PG.attach = function (group, T, heightFn) {
     TH = T;
@@ -247,23 +328,26 @@
     PG.root = storeRoot;
     (async () => {
       try {
-        const st = await instantiate(A + "GeneralStore_VillageLife_v2.glb", T); storeRoot.add(st.scene);
+        const st = await instantiate(A + "GeneralStore_VillageLife_v3.glb", T); storeRoot.add(st.scene);
       } catch (e) { console.warn("[store] building failed", e); }
       try {
         const k = await instantiate(A + "Village_Store_Kiosk.glb", T);
         k.scene.traverse((o) => {
           if (o.isMesh && o.material && o.material.name === "Mat_Screen") {
-            o.material = new T.MeshBasicMaterial({ map: signTexture(T, [{ t: "FARM & ANIMAL", size: 40 }, { t: "SUPPLY STORE", size: 40 }, { t: "اضغط E للفتح", size: 34, color: "#8be28b" }], { w: 512, h: 320, bg: "#16202a", border: "#4caf50" }) });
+            o.material = new T.MeshBasicMaterial({ map: signTexture(T, [{ t: "FARM & ANIMAL SUPPLY STORE", size: 30 }, { t: "المس الشاشة", size: 64, color: "#8be28b" }, { t: "للشراء والبيع والاستلام", size: 30 }], { w: 640, h: 400, bg: "#16202a", border: "#4caf50" }) });
           }
+          if (o.name === "Kiosk_ScreenAssembly") { o.scale.setScalar(L.kioskScreen.scale); o.position.y = L.kioskScreen.y; }
         });
         k.scene.position.set(L.kiosk.lx, 0.21, L.kiosk.lz); k.scene.rotation.y = L.kiosk.yaw || 0; storeRoot.add(k.scene);
+        PG.kioskObj = k.scene; PG.kioskWorld = worldOf(L.kiosk.lx, L.kiosk.lz);
       } catch (e) { console.warn("[store] kiosk failed", e); }
       try {
         const n = await instantiate(A + "Villager_Male_Shopkeeper.glb", T);
         n.scene.position.set(L.npc.lx, 0.02, L.npc.lz); n.scene.rotation.y = L.npc.yaw || 0; storeRoot.add(n.scene);
         PG.npc = n.scene;
       } catch (e) { console.warn("[store] npc failed", e); }
-      try { buildPen(T, storeRoot); buildProductPad(T, storeRoot); } catch (e) { console.warn("[store] pen failed", e); }
+      try { await buildProps(T, storeRoot); } catch (e) { console.warn("[store] props failed", e); }
+      try { buildPen(T, storeRoot); } catch (e) { console.warn("[store] pen failed", e); }
       if (PG.data && PG.data.pickup) PG.syncAnimals(PG.data.pickup.animals);
     })();
   };

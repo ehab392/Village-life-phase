@@ -8,6 +8,7 @@ let slog = ""; srv.stdout.on("data", (d) => (slog += d)); srv.stderr.on("data", 
 await new Promise((r) => setTimeout(r, 2500));
 const L = JSON.parse((await import("node:fs")).readFileSync(new URL("../store_layout.json", import.meta.url), "utf8"));
 const W = (lx, lz) => [L.root.x + lz, L.root.z - lx]; // yaw = 90°
+const DOOR = L.door.lx, K = L.kiosk, KN = [K.lx - 0.6, 0.2];  // مركز الباب، الجهاز، ونقطة أمام الجهاز
 const base = `http://127.0.0.1:${port}`;
 const api = async (p, body, tok, method = "POST") => {
   const r = await fetch(base + p, { method, headers: { "content-type": "application/json", ...(tok ? { authorization: "Bearer " + tok } : {}) }, body: body ? JSON.stringify(body) : undefined });
@@ -77,13 +78,13 @@ await test("بعيداً عن المتجر: الخادم يرفض الشراء �
   const r = await c.op({ t: "store.buy", item: "shears", qty: 1, rid: "far1" });
   assert.equal(r.ok, false); assert.equal(r.code, "far"); assert.equal(c.state, null);
 });
-await test("الدخول من باب المتجر الحقيقي (فتحة الباب سالكة) والوصول إلى الجهاز", async () => { await c.walkPath([W(-2.0, 7), W(-2.0, 1.8), W(0.8, 2.0)]); assert.ok(Math.hypot(c.you.x - W(0.8, 0.8)[0], c.you.z - W(0.8, 0.8)[1]) < 2.8, "not near kiosk"); });
+await test("الدخول من باب المتجر الحقيقي (فتحة الباب سالكة) والوصول إلى الجهاز", async () => { await c.walkPath([W(DOOR, 9), W(DOOR, 3.4), W(DOOR, 0.6), W(...KN)]); assert.ok(Math.hypot(c.you.x - W(K.lx, K.lz)[0], c.you.z - W(K.lx, K.lz)[1]) < 4, "not near kiosk"); });
 await test("ضغط الدخول والخروج من الباب 12 مرة بزوايا وإزاحات مختلفة وبسرعة الركض: صفر تصحيحات وبلا طرد", async () => {
   const before = c.corrections; let seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
   for (let i = 0; i < 12; i++) {
     const off = (rnd() - 0.5) * 0.9, side = (rnd() - 0.5) * 6;
-    await simWalk(c, [W(-2.0 + off, 2.0), W(-2.0 + off, 6 + rnd() * 3), W(-2.0 + side, 8)], i % 2 ? 8.5 : 5.5);       // الخروج ثم الابتعاد
-    await simWalk(c, [W(-2.0 + side / 3, 4.5), W(-2.0 + off, 2.2), W(0.8, 2.3)], i % 2 ? 8.5 : 5.5);                  // الدخول بزاوية
+    await simWalk(c, [W(DOOR + off, 2.0), W(DOOR + off, 6 + rnd() * 3), W(DOOR + side, 8)], i % 2 ? 8.5 : 5.5);       // الخروج ثم الابتعاد
+    await simWalk(c, [W(DOOR + side / 3, 4.5), W(DOOR + off, 2.2), W(DOOR, 0.8)], i % 2 ? 8.5 : 5.5);                  // الدخول بزاوية
   }
   assert.equal(c.corrections - before, 0, "server rejected client-like moves: " + (c.corrections - before));
   assert.ok(!c.msgs.some((m) => m.t === "kicked"), "kicked");
@@ -131,17 +132,18 @@ await test("السلة عبر الخادم: أدوات + حيوان بطلب و�
 await test("منطقة البيع: لا يُقبل الوضع من خارجها (بعيد عن المنصة)", async () => {
   const r = await c.op({ t: "store.sellPut", item: "egg", qty: 1 }); assert.equal(r.code, "far");
 });
-await test("تصادم المبنى: لا يمكن اختراق الجدار الأمامي ولا السور الجانبي للحظيرة", async () => {
-  const before = c.corrections; let { x, y, z } = c.you; const [wx, wz] = W(0.8, 4.2); // خارج الجدار الأمامي من الجهة الأخرى
-  for (let i = 0; i < 25; i++) { x += 0.9; c.send({ t: "move", x, y, z, yaw: 0, s: "walk" }); await sleep(100); }
+await test("تصادم المبنى: لا يمكن اختراق الجدار الأمامي بجانب الباب", async () => {
+  await c.walkPath([W(DOOR - 5.0, 0.0), W(DOOR - 5.0, 1.0)]);   // داخل القاعة، يسار الجندول، أمام الجدار الأمامي
+  const before = c.corrections; let { x, y, z } = c.you;
+  for (let i = 0; i < 25; i++) { x += 0.9; c.send({ t: "move", x, y, z, yaw: 0, s: "walk" }); await sleep(100); }   // +x في العالم = نحو الواجهة
   assert.ok(c.corrections > before, "no collision correction at the front wall");
   c.corrections = 0;
 });
 await test("المتجر يرفض الاستخدام إذا ابتعد اللاعب عن الجهاز (4 م)", async () => {
   // نخرج من الباب إلى الساحة ثم نحاول الشراء من بعيد
-  await c.walkPath([W(-2.0, 1.8), W(-2.0, 12)]);
+  await c.walkPath([W(DOOR - 5.0, 0.0), W(DOOR, 0.6), W(DOOR, 3.4), W(DOOR, 14)]);
   const r = await c.op({ t: "store.buy", item: "shears", qty: 1, rid: "far2" }); assert.equal(r.code, "far");
-  await c.walkPath([W(-2.0, 7), W(-2.0, 1.8), W(0.8, 2.0)]);
+  await c.walkPath([W(DOOR, 9), W(DOOR, 3.4), W(DOOR, 0.6), W(...KN)]);
 });
 // إعادة الاتصال: الحيوانات والمشتريات تبقى (الحفظ)
 const snapshot = { animals: c.store.pickup.animals.map((a) => a.id).sort(), money: c.state.money, shears: c.state.inv.shears };
@@ -149,7 +151,7 @@ c.ws.close(); await sleep(800);
 const c2 = new Client(); await c2.connect();
 await test("بعد الخروج وإعادة الدخول: المال والمقص والحيوانات كما هي بلا تكرار", async () => {
   assert.equal(c2.you.money, snapshot.money); assert.equal(c2.you.inv.shears, snapshot.shears);
-  assert.ok(Math.hypot(c2.you.x - W(0.8, 0.8)[0], c2.you.z - W(0.8, 0.8)[1]) < 4, 'player did not rejoin where he left (inside the store)'); await c2.walkPath([W(0.8, 2.0)]); c2.send({ t: "store.open" }); await sleep(400);
+  assert.ok(Math.hypot(c2.you.x - W(K.lx, K.lz)[0], c2.you.z - W(K.lx, K.lz)[1]) < 4, 'player did not rejoin where he left (inside the store)'); await c2.walkPath([W(...KN)]); c2.send({ t: "store.open" }); await sleep(400);
   assert.deepEqual(c2.store.pickup.animals.map((a) => a.id).sort(), snapshot.animals);
 });
 await test("إعادة تحميل طلب شراء قديم (نفس rid) بعد إعادة الدخول لا ينفَّذ", async () => {

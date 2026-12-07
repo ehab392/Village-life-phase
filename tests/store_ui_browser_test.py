@@ -29,7 +29,7 @@ with sync_playwright() as p:
     pg.set_content('<html><body style="margin:0;background:#556"></body></html>')
     pg.add_script_tag(path=P+'/store_layout.js'); pg.add_script_tag(path=P+'/store_client.js'); pg.evaluate(HARNESS)
     you=pg.evaluate(f"__connect('{tok}','{wid}',{port})"); print('joined',you['money'] if you else None)
-    pg.evaluate("(async()=>{const L=PG_STORE_LAYOUT;const W=(lx,lz)=>[L.root.x+lz,L.root.z-lx];for(const [a,b] of [W(-2.0,7),W(-2.0,1.8),W(0.8,2.0)])await __walk(a,b,0.6)})()")
+    pg.evaluate("(async()=>{const L=PG_STORE_LAYOUT;const W=(lx,lz)=>[L.root.x+lz,L.root.z-lx];const D=L.door.lx,K=L.kiosk;for(const [a,b] of [W(D,9),W(D,3.4),W(D,0.6),W(K.lx-0.6,0.2)])await __walk(a,b,0.6)})()")
     pg.evaluate("PG_Store.hook(__conn)"); pg.wait_for_timeout(500)
     print('store list received on join without opening the tablet:', pg.evaluate("!!PG_Store.data"))
     print('client item tables get the new ids:', pg.evaluate("(()=>{const oe={},Rt={},Uo={};PG_Store.registerItems(oe,Rt,Uo);return !!(oe.shears&&oe.feed_bag&&oe.milk_cow&&Rt.feed&&Rt.product&&Rt.placeable&&Uo.product)})()"))

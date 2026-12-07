@@ -21,13 +21,14 @@ const T = { Group, Bone, Mesh, SkinnedMesh, Skeleton, BufferAttribute: BA, Buffe
   AnimationClip: class { constructor(n, d, t) { this.name = n; this.tracks = t; this.duration = Math.max(0, ...t.map((x) => x.times[x.times.length - 1] || 0)); } }, RepeatWrapping: 1000, DoubleSide: 2, FrontSide: 0, InterpolateLinear: 2301, InterpolateDiscrete: 2300 };
 globalThis.window = { PG_STORE_LAYOUT: JSON.parse(readFileSync(root + "store_layout.json", "utf8")) };
 window.PG_STORE_LAYOUT.derived = { colliders: [], kiosk: {} };
+window.addEventListener = () => {};
 globalThis.document = { createElement: () => ({ getContext: () => ({}) }), head: { append() {} }, body: { append() {} } };
 globalThis.requestAnimationFrame = () => {}; globalThis.createImageBitmap = async () => ({}); globalThis.Blob = class { };
 globalThis.fetch = async (url) => { try { const b = readFileSync(root + url.split("?")[0]); return { ok: true, arrayBuffer: async () => b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength) }; } catch { return { ok: false, status: 404 }; } };
 await import("../store_client.js");
 const inst = window.PG_Store._instantiate;
 let pass = 0, fails = 0;
-const files = ["GeneralStore_VillageLife_v2.glb", "Village_Store_Kiosk.glb", "Villager_Male_Shopkeeper.glb", ...readdirSync(root + "store_assets/animals").map((f) => "animals/" + f)];
+const files = ["GeneralStore_VillageLife_v3.glb", "store_props.glb", "Village_Store_Kiosk.glb", "Villager_Male_Shopkeeper.glb", ...readdirSync(root + "store_assets/animals").map((f) => "animals/" + f)];
 for (const f of files) {
   try {
     const r = await inst("store_assets/" + f, T);
