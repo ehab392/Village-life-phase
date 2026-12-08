@@ -877,6 +877,11 @@ var GameServer = class {
   }
   async storeOp(room, p, msg) {
     const shop = STORE_SHOP;
+    if (msg.t === "store.debugGrant") { // للاختبارات فقط: لا يعمل إلا مع STORE_DEBUG=1
+      if (process.env.STORE_DEBUG !== "1") return this.result(p, false, "\u063A\u064A\u0631 \u0645\u062A\u0627\u062D", "bad_request");
+      if (typeof msg.item === "string" && ITEMS[msg.item] && Number.isInteger(msg.qty) && msg.qty > 0 && msg.qty <= 999 && addItem(p.inv, msg.item, msg.qty)) { await this.savePlayer(room, p); this.state(p); }
+      return;
+    }
     const sellPhysical = msg.t === "store.sellPut" || msg.t === "store.sellRemove";
     if (msg.t === "store.sync") {
       const ws = { money: p.money, inv: { ...p.inv }, farm: structuredClone(STORE.farmOf(p.extra)) };

@@ -19,8 +19,8 @@ class Mat { constructor(o) { Object.assign(this, o); } }
 class Track { constructor(n, t, v) { this.name = n; this.times = t; this.values = v; } }
 const T = { Group, Bone, Mesh, SkinnedMesh, Skeleton, BufferAttribute: BA, BufferGeometry: BG, Color, MeshLambertMaterial: Mat, MeshBasicMaterial: Mat, Texture: class { }, Matrix4: M4, QuaternionKeyframeTrack: Track, VectorKeyframeTrack: Track,
   AnimationClip: class { constructor(n, d, t) { this.name = n; this.tracks = t; this.duration = Math.max(0, ...t.map((x) => x.times[x.times.length - 1] || 0)); } }, RepeatWrapping: 1000, DoubleSide: 2, FrontSide: 0, InterpolateLinear: 2301, InterpolateDiscrete: 2300 };
-globalThis.window = { PG_STORE_LAYOUT: JSON.parse(readFileSync(root + "store_layout.json", "utf8")) };
-window.PG_STORE_LAYOUT.derived = { colliders: [], kiosk: {} };
+globalThis.window = {};
+(0, eval)(readFileSync(root + "store_layout.js", "utf8"));   // نفس ملف العميل الحقيقي المولَّد
 window.addEventListener = () => {};
 globalThis.document = { createElement: () => ({ getContext: () => ({}) }), head: { append() {} }, body: { append() {} } };
 globalThis.requestAnimationFrame = () => {}; globalThis.createImageBitmap = async () => ({}); globalThis.Blob = class { };

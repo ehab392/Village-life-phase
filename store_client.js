@@ -32,7 +32,7 @@
   const glbCache = new Map();
   function fetchGLB(url) {
     if (!glbCache.has(url)) glbCache.set(url, (async () => {
-      const r = await fetch(url + "?v=7"); // نسخة الملف: تمنع بقاء نسخة قديمة في ذاكرة المتصفح
+      const r = await fetch(url + "?v=8"); // نسخة الملف: تمنع بقاء نسخة قديمة في ذاكرة المتصفح
       if (!r.ok) throw new Error(url + " " + r.status);
       const buf = await r.arrayBuffer(), dv = new DataView(buf);
       if (dv.getUint32(0, true) !== 0x46546c67) throw new Error("not a glb: " + url);
@@ -558,17 +558,84 @@
     send({ t: "store.open" }); render();
   };
   PG.close = function () { UI.open = false; if (UI.el) UI.el.classList.remove("on"); };
-  PG.onState = function (l) { PG.money = l.money; PG.inv = l.inv; if (UI.open) render(); };
+  PG.onState = function (l) { PG.money = l.money; PG.inv = l.inv; if (UI.open) render(); if (SP && SP.open) sellRender(); };
   PG.onStore = function (l) {
-    PG.data = l; PG.syncAnimals(l.pickup.animals);
+    PG.data = l; PG.syncAnimals(l.pickup.animals); try { PG.syncSell(l.sell); } catch (e) { console.warn("[store] sell objects", e); }
     for (const k of [...UI.cart.keys()]) if (!lineInfo(k)) UI.cart.delete(k);
     if (UI.open) render();
+    if (SP && SP.open) sellRender();
   };
   PG.onResult = function (l) {
+    if (SP && SP.open) { SP.msg = l.message || ""; sellRender(); }
     if (!UI.open) return;
     UI.status = l.message || ""; UI.bad = !l.ok;
     if (l.ok && /تمت عملية الشراء/.test(l.message)) UI.cart.clear();
     render();
   };
+
+  // ---------- منطقة البيع: مجسمات المنتجات الموضوعة في العالم + لوحة وضع المنتجات ----------
+  const SZ = L.sellZone, sellObjs = new Map();   // id -> { grp }
+  const ITEM_META = Object.fromEntries(L.items.map(([id, name, kind, base, stack, icon]) => [id, { name, kind, icon }]));
+  const KIND_COLOR = { product: 0xc9a14a };
+  function emojiSprite(T, icon, qty) {
+    const c = document.createElement("canvas"); c.width = 256; c.height = 128; const x = c.getContext("2d");
+    x.fillStyle = "rgba(0,0,0,.55)"; x.fillRect(0, 0, 256, 128); x.font = "64px sans-serif"; x.textAlign = "center"; x.textBaseline = "middle"; x.fillText(icon, 70, 66);
+    x.fillStyle = "#fff"; x.font = "bold 54px Tahoma, Arial"; x.fillText("×" + qty, 180, 68);
+    const sp = new T.Sprite(new T.SpriteMaterial({ map: new T.CanvasTexture(c) })); sp.scale.set(1.6, 0.8, 1); return sp;
+  }
+  PG.syncSell = function (list) {
+    if (!storeRoot || !TH) return;
+    const seen = new Set(list.map((e) => e.id));
+    for (const [id, o] of sellObjs) if (!seen.has(id)) { storeRoot.remove(o.grp); sellObjs.delete(id); }
+    list.forEach((e, i) => {
+      const old = sellObjs.get(e.id); if (old && old.qty === e.qty) return; if (old) storeRoot.remove(old.grp);
+      const grp = new TH.Group(), col = i % 4, row = Math.floor(i / 4), m = ITEM_META[e.id] || { icon: "📦", kind: "product" };
+      grp.position.set(SZ.x0 + 1.6 + col * 2.8, 0.02, SZ.z0 + 1.4 + row * 2.4);
+      const crate = new TH.Mesh(new TH.BoxGeometry(0.8, 0.5, 0.8), new TH.MeshLambertMaterial({ color: KIND_COLOR[m.kind] || 0xc9a14a })); crate.position.y = 0.25; grp.add(crate);
+      const sp = emojiSprite(TH, m.icon, e.qty); sp.position.y = 1.15; grp.add(sp); storeRoot.add(grp); sellObjs.set(e.id, { grp, qty: e.qty });
+    });
+  };
+  const sellRect = L.derived.sellRect;
+  const inSellZone = () => !!(PG.pos && PG.pos.x >= sellRect.x0 && PG.pos.x <= sellRect.x1 && PG.pos.z >= sellRect.z0 && PG.pos.z <= sellRect.z1);
+  PG.inSellZone = inSellZone;
+  const SELLCSS = `
+  #pgst-put{position:fixed;left:50%;bottom:110px;transform:translateX(-50%);z-index:8000;background:#4caf50;color:#fff;border:0;border-radius:10px;padding:12px 22px;font:700 16px Tahoma,Arial;direction:rtl;display:none;box-shadow:0 4px 14px #0008}
+  #pgst-sell{position:fixed;inset:0;z-index:9000;background:rgba(0,0,0,.55);display:none;align-items:center;justify-content:center;font-family:Tahoma,Arial;direction:rtl;color:#fff}
+  #pgst-sell.on{display:flex}
+  #pgst-sell .box{width:min(520px,96vw);max-height:90vh;overflow:auto;background:#1e1f22;border-radius:10px;padding:16px;display:flex;flex-direction:column;gap:10px}
+  #pgst-sell h2{margin:0;font-size:19px;display:flex;justify-content:space-between;align-items:center}
+  #pgst-sell .r{background:#2d2f33;border-radius:8px;padding:10px;display:flex;gap:10px;align-items:center}
+  #pgst-sell .r .i{flex:1}#pgst-sell small{color:#b9bcc2}
+  #pgst-sell button{background:#4caf50;color:#fff;border:0;border-radius:6px;padding:8px 12px;font:700 14px Tahoma,Arial;cursor:pointer}
+  #pgst-sell .q button{background:#111;width:28px;height:28px;padding:0}
+  #pgst-sell .q{display:flex;align-items:center;gap:6px}
+  #pgst-sell .m{color:#cfe8cf;font-size:13px;min-height:18px}`;
+  const SP = { open: false, el: null, btn: null, qty: {}, msg: "" };
+  function sellRender() {
+    if (!SP.el) return; const box = SP.el.querySelector(".box"); box.textContent = ""; const inv = PG.inv || {}, area = (PG.data && PG.data.sell) || [];
+    const mine = Object.keys(inv).filter((id) => (ITEM_META[id] || {}).kind === "product");
+    box.append(h("h2", {}, "وضع المنتجات في منطقة البيع", h("button", { style: "background:#c62828", onclick: () => PG.closeSell() }, "X")));
+    if (!mine.length) box.append(h("div", { class: "r" }, "لا تملك منتجات (حليب، صوف، بيض، لحوم) في حقيبتك."));
+    for (const id of mine) {
+      const m = ITEM_META[id], have = inv[id], n = Math.min(SP.qty[id] || have, have);
+      box.append(h("div", { class: "r" }, h("div", { style: "font-size:30px" }, m.icon), h("div", { class: "i" }, h("b", {}, m.name), h("br"), h("small", {}, "في الحقيبة: " + fmt(have))),
+        h("div", { class: "q" }, h("button", { onclick: () => { SP.qty[id] = Math.min(have, n + 1); sellRender(); } }, "+"), h("b", {}, String(n)), h("button", { onclick: () => { SP.qty[id] = Math.max(1, n - 1); sellRender(); } }, "-")),
+        h("button", { onclick: () => send({ t: "store.sellPut", item: id, qty: n }) }, "ضع")));
+    }
+    if (area.length) box.append(h("b", {}, "الموجود الآن في منطقة البيع"));
+    for (const e of area) { const m = ITEM_META[e.id] || { name: e.id, icon: "📦" }; box.append(h("div", { class: "r" }, h("div", { style: "font-size:26px" }, m.icon), h("div", { class: "i" }, h("b", {}, m.name), h("br"), h("small", {}, "الكمية " + fmt(e.qty))), h("button", { style: "background:#555", onclick: () => send({ t: "store.sellRemove", item: e.id, qty: e.qty }) }, "إرجاع"))); }
+    box.append(h("div", { class: "m" }, SP.msg), h("small", {}, "لإتمام البيع افتح الجهاز اللوحي داخل المتجر ثم اختر المنتجات من قسم «بيع»."));
+  }
+  PG.openSell = function () {
+    if (!SP.el) { document.head.append(h("style", {}, SELLCSS)); SP.el = h("div", { id: "pgst-sell" }, h("div", { class: "box" })); document.body.append(SP.el); }
+    SP.open = true; SP.el.classList.add("on"); SP.msg = ""; send({ t: "store.sync" }); sellRender();
+  };
+  PG.closeSell = function () { SP.open = false; if (SP.el) SP.el.classList.remove("on"); };
+  setInterval(() => {
+    if (!SP.btn) { if (!document.body) return; SP.btn = h("button", { id: "pgst-put", onclick: () => PG.openSell() }, "وضع منتجات في منطقة البيع"); document.body.append(SP.btn); }
+    const show = !UI.open && !SP.open && inSellZone(); SP.btn.style.display = show ? "block" : "none";
+    if (SP.open && !inSellZone()) PG.closeSell();
+  }, 400);
+
   PG.isOpen = () => UI.open;
 })();
