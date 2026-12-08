@@ -5,7 +5,9 @@ P = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 with sync_playwright() as p:
     b = p.chromium.launch(); pg = b.new_page(viewport={'width': 1000, 'height': 600}); logs = []
     pg.on('pageerror', lambda e: logs.append(str(e)[:200]))
-    pg.set_content('<body style="margin:0"><canvas id="c" width="1000" height="600" style="width:1000px;height:600px"></canvas></body>')
+    pg.set_content('<body style="margin:0"><canvas id="c" width="1000" height="600" style="position:absolute;left:0;top:0;width:1000px;height:600px"></canvas><div id="touch" style="position:absolute;left:0;top:0;width:1000px;height:600px"></div></body>')
+    # طبقة لمس شفافة فوق اللوحة مثل لعبتك، تمنع انتشار الحدث (stopPropagation)
+    pg.evaluate("['pointerdown','pointerup','click'].forEach(t=>document.getElementById('touch').addEventListener(t,e=>e.stopPropagation()))")
     pg.add_script_tag(path=P + '/store_layout.js'); pg.add_script_tag(path=P + '/store_client.js')
     pg.evaluate("""() => {
       class O { constructor(){this.position={set(){},x:0,y:0,z:0};this.rotation={};this.scale={};this.children=[]} add(){} remove(){} }
@@ -21,4 +23,5 @@ with sync_playwright() as p:
     tap(100, 100); print('tap elsewhere does not open:', not pg.evaluate("PG_Store.isOpen()"))
     tap(500, 300, dx=60); print('dragging (camera look) does not open:', not pg.evaluate("PG_Store.isOpen()"))
     pg.evaluate("PG_Store.pos={x:130,z:100}"); tap(500, 300); print('too far: not opened + hint shown:', not pg.evaluate("PG_Store.isOpen()"), '|', pg.evaluate("document.getElementById('pgst-toast')&&document.getElementById('pgst-toast').textContent"))
+    print('canvas text flipped for glTF screens only:', pg.evaluate("(()=>{class CT{constructor(){this.flipY=true}};const T={CanvasTexture:CT};const a=PG_Store._signTexture(T,[{t:'x'}],{gltfUV:true}),b=PG_Store._signTexture(T,[{t:'x'}],{});return a.flipY===false&&b.flipY===true})()"))
     print('errors:', logs or 'none'); b.close()

@@ -56,6 +56,10 @@ for z0, mids in [(-2.2, "milk_churn"), (0.1, "water_jerrycan")]:
 # ---- منصة العرض الأمامية اليمنى
 put("display_platform", 5.2, 2.7, 0); box("display", 5.2, 2.7, 2.0, 1.6)
 put("wheelbarrow", 4.7, 2.7, 0, 0, 0.11, 0); line("watering_can", 2, 0.7, 5.7, 2.2, 0, 0.11); put("crate", 5.8, 3.2, 0, 0, 0.11, 0); put("crate", 5.8, 3.2, 0, 0, 0.59, 0); put("seed_bag_wheat", 5.7, 2.75, 0, 0, 0.11, 0)
+# ---- سياج حظيرة استلام الحيوانات (إحداثيات الساحة، بلا إزاحة المبنى) مع بوابة مفتوحة على الجهة الداخلية
+raw = lambda name, lx, lz, w, d: colliders.append({"name": name, "lx": lx, "lz": lz, "w": w, "d": d})
+raw("pen_right", 13.7, 1.75, 0.3, 20.5); raw("pen_top", 10.6, 12.0, 6.2, 0.3); raw("pen_bottom", 10.6, -8.5, 6.2, 0.3)
+raw("pen_left_a", 7.5, -4.0, 0.3, 9.0); raw("pen_left_b", 7.5, 7.95, 0.3, 8.1)
 # ---- الجهاز والـNPC والباب
 kiosk = {"lx": round(3.4 + BX, 3), "lz": -1.0, "yaw": 0.0}; box("kiosk", 3.4, -1.0, 0.6, 0.5)
 npc = {"lx": round(0 + BX, 3), "lz": -3.2, "yaw": 0.0}; box("npc", 0, -3.2, 0.6, 0.6)

@@ -32,7 +32,7 @@
   const glbCache = new Map();
   function fetchGLB(url) {
     if (!glbCache.has(url)) glbCache.set(url, (async () => {
-      const r = await fetch(url + "?v=6"); // نسخة الملف: تمنع بقاء نسخة قديمة في ذاكرة المتصفح
+      const r = await fetch(url + "?v=7"); // نسخة الملف: تمنع بقاء نسخة قديمة في ذاكرة المتصفح
       if (!r.ok) throw new Error(url + " " + r.status);
       const buf = await r.arrayBuffer(), dv = new DataView(buf);
       if (dv.getUint32(0, true) !== 0x46546c67) throw new Error("not a glb: " + url);
@@ -149,8 +149,9 @@
     x.strokeStyle = opt.border || "#f2c14e"; x.lineWidth = 8; x.strokeRect(6, 6, w - 12, h - 12);
     x.fillStyle = opt.fg || "#ffffff"; x.textAlign = "center"; x.textBaseline = "middle";
     lines.forEach((ln, i) => { x.font = `bold ${ln.size || 44}px Tahoma, Arial, sans-serif`; x.fillStyle = ln.color || opt.fg || "#fff"; x.fillText(ln.t, w / 2, h * ((i + 1) / (lines.length + 1))); });
-    const t = new T.CanvasTexture(c); return t;
+    const t = new T.CanvasTexture(c); if (opt.gltfUV) t.flipY = false; return t;   // مجسمات glTF تستخدم أصل UV من الأعلى
   }
+  PG._signTexture = signTexture; // للاختبارات
   function boardMesh(T, tex, w, h, double) {
     return new T.Mesh(new T.PlaneGeometry(w, h), new T.MeshBasicMaterial({ map: tex, side: double ? T.DoubleSide : T.FrontSide }));
   }
@@ -307,17 +308,36 @@
     if (!e) { e = document.createElement("div"); e.id = "pgst-toast"; e.style.cssText = "position:fixed;left:50%;top:18%;transform:translateX(-50%);background:#000b;color:#fff;padding:10px 18px;border-radius:8px;z-index:9100;font:15px Tahoma,Arial;direction:rtl;pointer-events:none"; document.body.append(e); }
     e.textContent = msg; e.style.display = "block"; clearTimeout(e._t); e._t = setTimeout(() => (e.style.display = "none"), 1800);
   }
-  window.addEventListener("pointerdown", (e) => { tapStart = e.target && e.target.tagName === "CANVAS" ? { x: e.clientX, y: e.clientY, t: performance.now() } : null; });
+  // نلتقط الأحداث في طور الالتقاط على window فلا يمنعها أي عنصر في اللعبة (طبقات اللمس، stopPropagation)، ونحدد لوحة اللعبة بأنها أكبر canvas
+  const gameCanvas = () => PG.canvas || (PG.canvas = [...document.querySelectorAll("canvas")].sort((a, b) => b.width * b.height - a.width * a.height)[0]);
+  const isUi = (el) => !!(el && el.closest && el.closest("button, a, input, select, textarea, label, #pgst, [role=button]"));
+  const why = (m) => { if (/[?&]storedebug=1/.test(location.search)) toast("[store] " + m); };
+  let lastTap = 0;
+  function tryOpenAt(cx, cy) {
+    if (UI.open) return;
+    if (!PG.kioskObj) return why("الكشك لم يُحمَّل بعد");
+    if (!PG.camera || !TH) return why("الكاميرا غير جاهزة");
+    if (!PG.conn) return why("لا اتصال");
+    const cv = gameCanvas(); if (!cv) return why("لا canvas");
+    const r = cv.getBoundingClientRect(), ndc = { x: ((cx - r.left) / r.width) * 2 - 1, y: -((cy - r.top) / r.height) * 2 + 1 };
+    const ray = new TH.Raycaster(); ray.setFromCamera(ndc, PG.camera);
+    if (PG.kioskObj.updateMatrixWorld) PG.kioskObj.updateMatrixWorld(true);
+    if (!ray.intersectObject(PG.kioskObj, true).length) return why("اللمسة ليست على الجهاز");
+    if (!PG.pos || Math.hypot(PG.pos.x - PG.kioskWorld.x, PG.pos.z - PG.kioskWorld.z) > 4.5) { toast("اقترب من الجهاز لتستخدمه"); return; }
+    lastTap = performance.now(); PG.open(PG.conn);
+  }
+  let downPos = null;
+  window.addEventListener("pointerdown", (e) => { downPos = { x: e.clientX, y: e.clientY, t: performance.now() }; tapStart = isUi(e.target) ? null : downPos; }, true);
   window.addEventListener("pointerup", (e) => {
     const s0 = tapStart; tapStart = null;
-    if (!s0 || UI.open || !PG.kioskObj || !PG.camera || !TH || !PG.conn) return;
-    if (Math.hypot(e.clientX - s0.x, e.clientY - s0.y) > 12 || performance.now() - s0.t > 450) return;      // سحب الكاميرا ليس نقرة
-    const r = e.target.getBoundingClientRect(), ndc = { x: ((e.clientX - r.left) / r.width) * 2 - 1, y: -((e.clientY - r.top) / r.height) * 2 + 1 };
-    const ray = new TH.Raycaster(); ray.setFromCamera(ndc, PG.camera);
-    if (!ray.intersectObject(PG.kioskObj, true).length) return;
-    if (!PG.pos || Math.hypot(PG.pos.x - PG.kioskWorld.x, PG.pos.z - PG.kioskWorld.z) > 4.5) { toast("اقترب من الجهاز لتستخدمه"); return; }
-    PG.open(PG.conn);
-  });
+    if (!s0 || Math.hypot(e.clientX - s0.x, e.clientY - s0.y) > 14 || performance.now() - s0.t > 500) return;     // سحب الكاميرا ليس نقرة
+    tryOpenAt(e.clientX, e.clientY);
+  }, true);
+  window.addEventListener("click", (e) => {
+    const d = downPos; if (!d || isUi(e.target) || performance.now() - lastTap < 400) return;
+    if (Math.hypot(e.clientX - d.x, e.clientY - d.y) > 14 || performance.now() - d.t > 700) return;     // السحب ليس نقرة
+    tryOpenAt(e.clientX, e.clientY);
+  }, true);   // احتياط إن لم تصل pointerup
 
   // ---------- بناء عالم المتجر ----------
   PG.attach = function (group, T, heightFn) {
@@ -334,7 +354,7 @@
         const k = await instantiate(A + "Village_Store_Kiosk.glb", T);
         k.scene.traverse((o) => {
           if (o.isMesh && o.material && o.material.name === "Mat_Screen") {
-            o.material = new T.MeshBasicMaterial({ map: signTexture(T, [{ t: "FARM & ANIMAL SUPPLY STORE", size: 30 }, { t: "المس الشاشة", size: 64, color: "#8be28b" }, { t: "للشراء والبيع والاستلام", size: 30 }], { w: 640, h: 400, bg: "#16202a", border: "#4caf50" }) });
+            o.material = new T.MeshBasicMaterial({ map: signTexture(T, [{ t: "FARM & ANIMAL SUPPLY STORE", size: 30 }, { t: "المس الشاشة", size: 64, color: "#8be28b" }, { t: "للشراء والبيع والاستلام", size: 30 }], { w: 640, h: 400, bg: "#16202a", border: "#4caf50", gltfUV: true }) });
           }
           if (o.name === "Kiosk_ScreenAssembly") { o.scale.setScalar(L.kioskScreen.scale); o.position.y = L.kioskScreen.y; }
         });

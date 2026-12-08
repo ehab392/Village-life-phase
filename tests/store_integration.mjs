@@ -164,5 +164,18 @@ await test("المتجر القديم (shop.open/buy) ما زال يعمل كم�
   assert.ok(shop.sells.some((s) => s.id === "axe")); assert.ok(!shop.sells.some((s) => s.id === "feed_bag"), "legacy listing must not expose new ids");
   const r = await c2.op({ t: "buy", shop: "farm", item: "seed_wheat", qty: 5 }); assert.ok(r.ok, r.message);
 });
+await test("بوابة الحظيرة مفتوحة: يدخلها اللاعب بلا تصحيح", async () => {
+  await c2.walkPath([W(DOOR, 0.6), W(DOOR, 3.4), W(DOOR, 14), W(6, 14), W(6, 2.2)]); c2.corrections = 0;
+  await simWalk(c2, [W(10, 2.2)], 5.5);
+  assert.equal(c2.corrections, 0, "gate blocked");
+});
+await test("سياج الحظيرة: الخادم لا يسمح بعبوره (الجهة اليسرى والجهة الخلفية)", async () => {
+  await c2.walkPath([W(10, 2.2), W(6, 2.2), W(6, -4)]); let before = c2.corrections; let { x, y, z } = c2.you;
+  for (let i = 0; i < 8; i++) { z -= 0.9; c2.send({ t: "move", x, y, z, yaw: 0, s: "walk" }); await sleep(100); }       // +lx = نحو الحظيرة عبر السياج
+  assert.ok(c2.corrections > before, "walked through the left fence"); c2.corrections = 0;
+  await c2.walkPath([W(6, -4), W(6, 2.2), W(10, 2.2), W(10, -6.5)]); before = c2.corrections; ({ x, y, z } = c2.you);
+  for (let i = 0; i < 6; i++) { x -= 0.9; c2.send({ t: "move", x, y, z, yaw: 0, s: "walk" }); await sleep(100); }           // -lz = نحو السياج الخلفي
+  assert.ok(c2.corrections > before, "walked through the back fence");
+});
 c2.ws.close(); srv.kill();
 console.log(`\n${pass} passed, ${fails} failed`); process.exit(fails ? 1 : 0);
