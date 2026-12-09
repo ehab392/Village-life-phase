@@ -32,7 +32,7 @@
   const glbCache = new Map();
   function fetchGLB(url) {
     if (!glbCache.has(url)) glbCache.set(url, (async () => {
-      const r = await fetch(url + "?v=8"); // نسخة الملف: تمنع بقاء نسخة قديمة في ذاكرة المتصفح
+      const r = await fetch(url + "?v=9"); // نسخة الملف: تمنع بقاء نسخة قديمة في ذاكرة المتصفح
       if (!r.ok) throw new Error(url + " " + r.status);
       const buf = await r.arrayBuffer(), dv = new DataView(buf);
       if (dv.getUint32(0, true) !== 0x46546c67) throw new Error("not a glb: " + url);
@@ -179,24 +179,40 @@
     root.add(g);
   }
   // ---------- الحيوانات المعروضة في منطقة الاستلام ----------
-  const ANIMAL_FILE = { cow: "cow", bull: "bull", goat_doe: "goat_doe", goat_buck: "goat_buck", ewe: "ewe", ram: "ewe", hen: "hen", rooster: "rooster" };
   const ANIMAL_SCALE = { ram: 1.1 };
-  // سلوك محيطي بصري فقط (المرحلة 2 تضيف الذكاء الحقيقي): حركات هادئة متنوعة ومشي قصير داخل الحظيرة
-  const AMB = {
-    cow:       { idle: [/^idle$/i, /^eat_grass/i, /^tail_swish/i, /^chew/i], walk: /^walk/i, speed: 0.55, radius: 0.8 },
-    bull:      { idle: [/^idle/i, /^eat_grass/i, /^tail_swish/i, /^head_shake/i], walk: /^walk/i, speed: 0.55, radius: 0.8 },
-    ewe:       { idle: [/^idle$/i, /^head_look/i, /^ear_flick/i, /^eat_grass/i, /^tail_wag/i], walk: /^walk/i, speed: 0.5, radius: 0.9 },
-    goat_doe:  { idle: [/^idle/i, /^look_head/i, /^graze/i, /^scratch/i], walk: /^walk/i, speed: 0.55, radius: 0.9 },
-    goat_buck: { idle: [/^idle/i, /^head_look/i, /^ear_flick/i, /^eat_grass/i, /^tail_wag/i], walk: /^walk/i, speed: 0.55, radius: 0.9 },
-    hen:       { idle: [/^idle/i, /^head_look/i, /^peck/i], walk: /^walk/i, speed: 0.4, radius: 1.2 },
-    rooster:   { idle: [/^idle/i, /^lookaround/i, /^peck/i], walk: /^walk/i, speed: 0.4, radius: 1.2 },
-  };
-  const animals = new Map(); // id -> { wrap, mixer, ... }
+  const SPECIES = { cow: "cow", bull: "cow", goat_doe: "goat", goat_buck: "goat", ewe: "sheep", ram: "sheep", hen: "chicken", rooster: "chicken", chick: "chicken" };
+  const ADULT_FILE = { cow: "cow", bull: "bull", goat_doe: "goat_doe", goat_buck: "goat_buck", ewe: "ewe", ram: "ewe", hen: "hen", rooster: "rooster" };
+  const BABY_FILE = { cow: "calf", goat: "kid", sheep: "lamb" };
+  // سلوك محيطي بصري فقط (الذكاء الحقيقي في مراحل لاحقة): حركات هادئة متنوعة ومشي قصير داخل الحظيرة
+  const AMB_COW = { idle: [/^idle$/i, /^eat_grass/i, /^tail_swish/i, /^chew/i], walk: /^walk/i, speed: 0.55, radius: 0.8 };
+  const AMB_SHEEP = { idle: [/^idle$/i, /^head_look/i, /^ear_flick/i, /^eat_grass/i, /^tail_wag/i], walk: /^walk/i, speed: 0.5, radius: 0.9 };
+  const AMB_GOAT = { idle: [/^idle/i, /^head_look/i, /^ear_flick/i, /^eat_grass/i, /^tail_wag/i, /^look_head/i, /^graze/i, /^scratch/i], walk: /^walk/i, speed: 0.55, radius: 0.9 };
+  const AMB_BIRD = { idle: [/^idle/i, /^head_look/i, /^peck/i, /^lookaround/i, /^peep/i], walk: /^walk/i, speed: 0.4, radius: 1.2 };
+  const AMB = { cow: AMB_COW, bull: { ...AMB_COW, idle: [/^idle/i, /^eat_grass/i, /^tail_swish/i, /^head_shake/i] }, calf: AMB_COW, ewe: AMB_SHEEP, lamb: AMB_SHEEP, goat_doe: AMB_GOAT, goat_buck: AMB_GOAT, kid: AMB_GOAT, hen: AMB_BIRD, rooster: AMB_BIRD, chick1: AMB_BIRD, chick2: AMB_BIRD, chick3: AMB_BIRD };
+  PG._AMB = AMB; // للاختبارات
+  const animals = new Map(); // id -> { wrap, mixer, meta, recv, file, ... }
   let storeRoot = null, TH = null;
   function slotPos(slot) {
     const P = L.animalPen, col = P.cols[slot % P.cols.length], row = Math.floor(slot / P.cols.length);
     return { x: col, z: P.z_first + row * P.z_step };
   }
+  // المجسم والحجم حسب مرحلة النمو (يُحسب من العمر المتوقع بين التحديثات فينمو الحيوان تدريجياً أمام اللاعب)
+  const lerp = (a, b, t) => a + (b - a) * Math.max(0, Math.min(1, t));
+  function visualOf(m, ageMs) {
+    const F = L.animalCfg.stageFractions, frac = Math.max(0, ageMs) / m.mat, sp = SPECIES[m.type];
+    const adultFile = ADULT_FILE[m.type] || ADULT_FILE[{ cow: "cow", goat: "goat_doe", sheep: "ewe", chicken: "hen" }[sp]];
+    let file, scale;
+    if (sp === "chicken") {
+      if (frac < F.young) { file = frac < F.early ? "chick1" : "chick2"; scale = lerp(0.85, 1.0, (frac % F.early) / F.early); }
+      else if (frac < F.puberty) { file = "chick3"; scale = lerp(1.0, 1.12, (frac - F.young) / (F.puberty - F.young)); }
+      else { file = m.type === "chick" ? "chick3" : adultFile; scale = 1; }
+    } else if (frac < F.young) { file = BABY_FILE[sp]; scale = lerp(0.6, 1.0, frac / F.young); }
+    else if (frac < F.puberty) { file = adultFile; scale = lerp(0.72, 1.0, (frac - F.young) / (F.puberty - F.young)); }
+    else { file = adultFile; scale = 1; }
+    return { file, scale: scale * (ANIMAL_SCALE[m.type] || 1) };
+  }
+  PG._visualOf = visualOf; // للاختبارات
+  const liveAge = (o, now) => o.meta.age + (now - o.recv);
   function ambientPick(o, now) {
     const P = L.animalPen, A_ = o.amb, rnd = Math.random;
     if (o.walkAct && rnd() < 0.4) {                       // مشي إلى نقطة قريبة داخل الحظيرة
@@ -220,24 +236,48 @@
     o.x += Math.sin(o.yaw) * sp * dt; o.z += Math.cos(o.yaw) * sp * dt;
     o.wrap.position.set(o.x, 0.06, o.z); o.wrap.rotation.y = o.yaw;
   }
+  async function spawnAnimal(o, m, vis) {
+    const model = await instantiate(A + "animals/" + vis.file + ".glb", TH);
+    if (animals.get(m.id) !== o) return;                       // أُزيل أو استُبدل أثناء التحميل
+    const wrap = new TH.Group(), sp = slotPos(m.slot);
+    wrap.position.set(o.x ?? sp.x, 0.06, o.z ?? sp.z); wrap.rotation.y = o.yaw ?? (Math.random() - 0.5) * 2; wrap.scale.setScalar(vis.scale); wrap.add(model.scene); storeRoot.add(wrap);
+    const amb = AMB[vis.file], mixer = new TH.AnimationMixer(model.scene), act = (re) => { const c = model.clips.find((c) => re.test(c.name)); return c ? mixer.clipAction(c) : null; };
+    const idleActs = amb.idle.map(act).filter(Boolean);
+    Object.assign(o, { wrap, mixer, amb, idleActs: idleActs.length ? idleActs : [mixer.clipAction(model.clips[0])], walkAct: act(amb.walk), home: sp, x: o.x ?? sp.x, z: o.z ?? sp.z, yaw: o.yaw ?? wrap.rotation.y, mode: "idle", until: 0, cur: null, file: vis.file });
+    wrap.userData = { animalId: m.id, type: m.type }; ambientPick(o, performance.now()); mixer.update(Math.random() * 2);
+  }
   PG.syncAnimals = async function (list) {
     if (!storeRoot || !TH) return;
-    const want = new Map(list.map((a) => [a.id, a]));
-    for (const [id, o] of animals) if (!want.has(id)) { storeRoot.remove(o.wrap); animals.delete(id); }
-    for (const a of list) {
-      if (animals.has(a.id)) continue;
-      const slot = { wrap: null, mixer: null }; animals.set(a.id, slot);
-      try {
-        const file = ANIMAL_FILE[a.type], m = await instantiate(A + "animals/" + file + ".glb", TH);
-        if (!animals.has(a.id)) continue; // أُزيل أثناء التحميل
-        const sp = slotPos(a.slot), wrap = new TH.Group();
-        wrap.position.set(sp.x, 0.06, sp.z); wrap.scale.setScalar(ANIMAL_SCALE[a.type] || 1); wrap.add(m.scene); storeRoot.add(wrap);
-        const amb = AMB[file], mixer = new TH.AnimationMixer(m.scene), act = (re) => { const c = m.clips.find((c) => re.test(c.name)); return c ? mixer.clipAction(c) : null; };
-        const idleActs = amb.idle.map(act).filter(Boolean), walkAct = act(amb.walk);
-        Object.assign(slot, { wrap, mixer, amb, idleActs: idleActs.length ? idleActs : [mixer.clipAction(m.clips[0])], walkAct, home: sp, x: sp.x, z: sp.z, yaw: (Math.random() - 0.5) * 2, mode: "idle", until: 0, cur: null });
-        wrap.rotation.y = slot.yaw; wrap.userData = { animalId: a.id, type: a.type };
-        ambientPick(slot, performance.now()); mixer.update(Math.random() * 2);
-      } catch (e) { console.warn("[store] animal model failed", a.type, e); animals.delete(a.id); }
+    const now = performance.now(), want = new Map(list.map((a) => [a.id, a]));
+    for (const [id, o] of animals) if (!want.has(id)) { if (o.wrap) storeRoot.remove(o.wrap); animals.delete(id); }
+    for (const m of list) {
+      const vis = visualOf(m, m.age), old = animals.get(m.id);
+      if (old) {
+        old.meta = m; old.recv = now;
+        if (old.file && old.file !== vis.file) {                // تغيّر المجسم (مرحلة جديدة): نبدّله ونحتفظ بالموضع
+          const keep = { x: old.x, z: old.z, yaw: old.yaw }; if (old.wrap) storeRoot.remove(old.wrap); animals.delete(m.id);
+          const o = { meta: m, recv: now, ...keep }; animals.set(m.id, o);
+          try { await spawnAnimal(o, m, vis); } catch (e) { console.warn("[store] animal model failed", vis.file, e); animals.delete(m.id); }
+        }
+        continue;
+      }
+      const o = { meta: m, recv: now }; animals.set(m.id, o);
+      try { await spawnAnimal(o, m, vis); } catch (e) { console.warn("[store] animal model failed", vis.file, e); animals.delete(m.id); }
+    }
+  };
+  // ---------- البيض في الحظيرة (يُلمس لجمعه) ----------
+  const eggs = new Map(); let eggTpl = null;
+  PG.eggObjs = () => [...eggs.values()].map((e) => e.hit);
+  PG.syncEggs = async function (list) {
+    if (!storeRoot || !TH) return;
+    const want = new Set(list.map((e) => e.id));
+    for (const [id, o] of eggs) if (!want.has(id)) { storeRoot.remove(o.grp); eggs.delete(id); }
+    if (list.some((e) => !eggs.has(e.id)) && !eggTpl) { try { eggTpl = (await instantiate(A + "animals/egg.glb", TH)).scene; } catch (e) { console.warn("[store] egg model failed", e); return; } }
+    for (const e of list) {
+      if (eggs.has(e.id) || !eggTpl) continue;
+      const grp = new TH.Group(), egg = eggTpl.clone(true); egg.scale.setScalar(1.6); grp.add(egg);
+      const hit = new TH.Mesh(new TH.SphereGeometry(0.4, 8, 6), new TH.MeshBasicMaterial({ visible: false })); hit.position.y = 0.1; hit.userData.eggId = e.id; grp.add(hit);   // هدف لمس أكبر من البيضة
+      grp.position.set(e.x, 0.06, e.z); storeRoot.add(grp); eggs.set(e.id, { grp, hit });
     }
   };
   let last = performance.now();
@@ -248,7 +288,7 @@
     const far = Math.hypot(PG.pos.x - L.root.x, PG.pos.z - L.root.z);
     if (PG.props) PG.props.visible = far < 60;                  // بضائع الداخل لا تُرسم من بعيد
     if (!animals.size || far > 90) return;
-    for (const o of animals.values()) if (o.mixer) { o.mixer.update(dt); if (o.amb) ambientTick(o, dt, now); }
+    for (const o of animals.values()) if (o.mixer) { o.mixer.update(dt); if (o.amb) ambientTick(o, dt, now); const v = visualOf(o.meta, liveAge(o, now)); o.wrap.scale.setScalar(v.scale); }
   })(last);
 
   // ---------- تسجيل العناصر الجديدة في جداول العميل (الحقيبة تنهار إن وجدت معرّفاً لا تعرفه) ----------
@@ -315,6 +355,14 @@
   let lastTap = 0;
   function tryOpenAt(cx, cy) {
     if (UI.open) return;
+    if (PG.eggObjs && PG.eggObjs().length && PG.camera && TH && PG.conn && !UI.open) {
+      const cv0 = gameCanvas();
+      if (cv0) {
+        const r0 = cv0.getBoundingClientRect(), n0 = { x: ((cx - r0.left) / r0.width) * 2 - 1, y: -((cy - r0.top) / r0.height) * 2 + 1 }, ray0 = new TH.Raycaster(); ray0.setFromCamera(n0, PG.camera);
+        const hit = ray0.intersectObjects(PG.eggObjs(), false)[0];
+        if (hit) { lastTap = performance.now(); PG.conn.send({ t: "store.collectEgg", egg: hit.object.userData.eggId }); return; }
+      }
+    }
     if (!PG.kioskObj) return why("الكشك لم يُحمَّل بعد");
     if (!PG.camera || !TH) return why("الكاميرا غير جاهزة");
     if (!PG.conn) return why("لا اتصال");
@@ -381,7 +429,7 @@
   ];
   const TOOL_IDS = new Set(["axe", "pickaxe", "shovel", "plow", "shears", "butcher_knife", "milk_bucket_small", "milk_bucket_large"]);
   const catOfItem = (id, meta) => (TOOL_IDS.has(id) ? "tools" : /^seed_|^sapling_/.test(id) ? "seeds" : "supplies");
-  const ANIMAL_ICON = { cow: "🐄", bull: "🐂", goat_doe: "🐐", goat_buck: "🐐", ewe: "🐑", ram: "🐏", hen: "🐔", rooster: "🐓" };
+  const ANIMAL_ICON = { cow: "🐄", bull: "🐂", goat_doe: "🐐", goat_buck: "🐐", ewe: "🐑", ram: "🐏", hen: "🐔", rooster: "🐓", chick: "🐤" };
   const fmt = (n) => new Intl.NumberFormat("ar-EG").format(Math.round(n));
   function quote(base, v, qty, side) {
     let t = 0, a = v;
@@ -524,9 +572,13 @@
         h("button", { class: "btn", onclick: () => send({ t: "store.claim", item: it.id, qty: it.remaining }) }, "استلام"),
         h("button", { class: "btn", onclick: () => send({ t: "store.claim", item: it.id, qty: 1 }) }, "استلام 1")));
     }
+    const STAGE_AR = { newborn: "مولود", early: "نمو مبكر", young: "صغير", puberty: "بلوغ", adult: "بالغ" };
+    if ((d.pickup.eggs || []).length) g.append(h("div", { class: "row" }, h("div", { style: "font-size:30px" }, "🥚"), h("div", { class: "i" }, h("b", {}, "بيض في الحظيرة: " + d.pickup.eggs.length), h("small", {}, "المس البيضة في الحظيرة (وأنت قريب منها) لتجمعها"))));
     for (const a of d.pickup.animals) {
-      const an = d.buy.animals.find((x) => x.type === a.type);
-      g.append(h("div", { class: "row" }, h("div", { style: "font-size:34px" }, ANIMAL_ICON[a.type]), h("div", { class: "i" }, h("b", {}, an ? an.name : a.type), h("small", {}, "في منطقة استلام الحيوانات خارج المتجر — اسحبها إلى مزرعتك"))));
+      const an = d.buy.animals.find((x) => x.type === a.type), nm = an ? an.name : a.type === "chick" ? "كتكوت" : a.type;
+      const pct = Math.min(100, Math.round((a.frac || 0) * 100)), sex = a.sex === "f" ? "أنثى" : a.sex === "m" ? "ذكر" : "جنسه لم يتحدد بعد";
+      g.append(h("div", { class: "row" }, h("div", { style: "font-size:34px" }, ANIMAL_ICON[a.type] || "🐤"), h("div", { class: "i" }, h("b", {}, nm + (a.pregnant ? " 🤰 حامل" : "")),
+        h("small", {}, `${STAGE_AR[a.stage] || a.stage} · ${sex} · نمو ${pct}% — في الحظيرة خارج المتجر`))));
     }
     return g;
   }
@@ -534,7 +586,7 @@
     if (!UI.el || !PG.data) return;
     const d = PG.data, w = UI.el.querySelector(".win"); w.textContent = "";
     const tab = (id, name) => h("button", { class: "tab" + (UI.tab === id ? " on" : ""), onclick: () => { UI.tab = id; render(); } }, name);
-    const main = h("div", { class: "main" }, h("div", { class: "tabs" }, tab("buy", "شراء"), tab("sell", "بيع"), tab("cart", `السلة${UI.cart.size ? " (" + UI.cart.size + ")" : ""}`), tab("pickup", `الاستلام${d.pickup.items.length + d.pickup.animals.length ? " ●" : ""}`)));
+    const main = h("div", { class: "main" }, h("div", { class: "tabs" }, tab("buy", "شراء"), tab("sell", "بيع"), tab("cart", `السلة${UI.cart.size ? " (" + UI.cart.size + ")" : ""}`), tab("pickup", `الاستلام${d.pickup.items.length + d.pickup.animals.length + (d.pickup.eggs || []).length ? " ●" : ""}`)));
     if (UI.tab === "buy") main.append(renderBuy());
     else if (UI.tab === "sell") { main.append(renderSell()); const tot = d.sell.length ? sellTotal() : 0; main.append(h("div", { class: "sbar" }, h("button", { class: "btn", disabled: !tot, onclick: doSell }, "Sell — تأكيد البيع"), h("b", { style: "color:#f5c518" }, tot ? `ستحصل على ${fmt(tot)} دينار` : "حدّد منتجاً للبيع"))); }
     else if (UI.tab === "cart") { const box = h("div", { class: "grid", style: "display:block" }, cartLines()); main.append(box); }
@@ -560,7 +612,7 @@
   PG.close = function () { UI.open = false; if (UI.el) UI.el.classList.remove("on"); };
   PG.onState = function (l) { PG.money = l.money; PG.inv = l.inv; if (UI.open) render(); if (SP && SP.open) sellRender(); };
   PG.onStore = function (l) {
-    PG.data = l; PG.syncAnimals(l.pickup.animals); try { PG.syncSell(l.sell); } catch (e) { console.warn("[store] sell objects", e); }
+    PG.data = l; PG.syncAnimals(l.pickup.animals); PG.syncEggs(l.pickup.eggs || []); try { PG.syncSell(l.sell); } catch (e) { console.warn("[store] sell objects", e); }
     for (const k of [...UI.cart.keys()]) if (!lineInfo(k)) UI.cart.delete(k);
     if (UI.open) render();
     if (SP && SP.open) sellRender();

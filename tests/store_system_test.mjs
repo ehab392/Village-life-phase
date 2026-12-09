@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { createStoreSystem, ANIMALS, LIMITS } from "../store_system.mjs";
+import { createStoreSystem, ANIMALS, LIMITS, loadAnimalConfig } from "../store_system.mjs";
 
 // نسخة مطابقة لمنطق server.mjs (def/canAdd/addItem/removeItem/Market) لاختبار الوحدة بمعزل عن الشبكة
 const def = (id, name, kind, base, stack, icon, desc) => [id, { id, name, kind, base, stack, icon, desc }];
@@ -22,7 +22,8 @@ class Market {
   sellPrice(id) { return Math.max(1, Math.floor(ITEMS[id].base * this.mult(id) * 0.5)); }
 }
 const SHOPS = [{ id: "farm", name: "x", sells: ["axe", "bucket"], buys: ["tool"] }, { id: "build", name: "y", sells: [], buys: [] }];
-const S = createStoreSystem({ ITEMS, def, canAdd, addItem, removeItem, MAX_MONEY, randomUUID });
+const _root = new URL("..", import.meta.url).pathname, animalCfg = loadAnimalConfig(_root + "animal_config.json", {}), layout = JSON.parse((await import("node:fs")).readFileSync(_root + "store_layout.json", "utf8"));
+const S = createStoreSystem({ ITEMS, def, canAdd, addItem, removeItem, MAX_MONEY, randomUUID, animalCfg, layout });
 const shop = S.applyToShops(SHOPS);
 const legacySells = [...SHOPS[0].sells];
 const mk = (money = 5000, inv = {}, farm) => ({ money, inv, farm: S.sanitizeFarm(farm) });
@@ -121,7 +122,7 @@ test("لاعبان منفصلان: لا تشارك أي حالة (لا استي�
   assert.equal(b.farm.sellArea.egg, undefined); assert.equal(S.sellConfirm(b, [{ id: "egg", qty: 1 }], new Market(), rid()).code, "missing");
 });
 test("بيانات اللاعب القديمة بلا farm تعمل كما هي", () => {
-  const extra = { worldVersion: 2 }; const f = S.farmOf(extra); assert.deepEqual(f, { items: {}, animals: [], sellArea: {}, rids: [] }); assert.equal(extra.farm, f);
+  const extra = { worldVersion: 2 }; const f = S.farmOf(extra); assert.deepEqual(f, { items: {}, animals: [], eggs: [], lastSim: 0, sellArea: {}, rids: [] }); assert.equal(extra.farm, f);
 });
 
 test("السلة: شراء أدوات وحيوانات معاً في عملية واحدة وتُخصم مرة واحدة", () => {
@@ -140,6 +141,25 @@ test("السلة: لا تتكرر بنفس rid، وترفض سلة فارغة أ
   assert.equal(S.checkout(w, shop, lines, m, id).code, "dup"); assert.equal(w.money, money);
   assert.equal(S.checkout(w, shop, [], m, rid()).code, "bad_request"); assert.equal(S.checkout(w, shop, [{ kind: "item", id: "nope", qty: 1 }], m, rid()).code, "bad_request");
   assert.equal(S.checkout(w, shop, [{ kind: "animal", type: "hen", qty: 13 }], m, rid()).code, "pickup_full");
+});
+test("ترحيل بيانات المرحلة 1: الحيوانات المشتراة سابقاً تبقى بمعرّفها ومكانها وتصبح بالغة", () => {
+  const f = S.sanitizeFarm({ animals: [{ id: "old-cow", type: "cow", sex: "f", where: "pickup", slot: 3, boughtAt: 123 }, { id: "old-hen", type: "hen", sex: "f", where: "pickup", slot: 4 }] });
+  assert.deepEqual(f.animals.map((a) => [a.id, a.type, a.slot]), [["old-cow", "cow", 3], ["old-hen", "hen", 4]]);
+  assert.ok(f.animals.every((a) => S.animal.isAdult(a, Date.now())), "legacy animals must be adult");
+});
+test("شراء الحيوان ينشئ سجلاً بالغاً بعمر ومرحلة وحالة، وlisting يصف المرحلة والعمر", () => {
+  const w = mk(), m = new Market(); S.buyAnimal(w, "hen", rid()); const L2 = S.listing(shop, w, m).pickup.animals[0];
+  assert.equal(L2.stage, "adult"); assert.ok(L2.mat > 0 && L2.age >= L2.mat); assert.equal(L2.pregnant, false); assert.ok(w.farm.lastSim > 0);
+});
+test("جمع البيض: يلزم القرب من البيضة، وتدخل الحقيبة، ولا تُجمع مرتين، ولا تُجمع والحقيبة ممتلئة", () => {
+  const P = layout.animalPen, mkw = () => { const w = mk(); w.farm.eggs.push({ id: "e1", hen: "h", where: "pickup", laidAt: 1, fertile: false, hatchAt: 0, x: (P.x0 + P.x1) / 2, z: 0 }); return w; };
+  const yaw = layout.root.yaw, c = Math.round(Math.cos(yaw)), s2 = Math.round(Math.sin(yaw)), wp = (lx, lz) => ({ x: layout.root.x + lx * c + lz * s2, z: layout.root.z - lx * s2 + lz * c });
+  const w = mkw(); const egg = w.farm.eggs[0], p = wp(egg.x, egg.z);
+  w.pos = { x: p.x + 20, z: p.z }; assert.equal(S.handle({ t: "store.collectEgg", egg: "e1" }, w, shop, new Market()).code, "far"); assert.equal(w.farm.eggs.length, 1);
+  w.pos = { x: p.x + 1, z: p.z }; const r = S.handle({ t: "store.collectEgg", egg: "e1" }, w, shop, new Market()); assert.ok(r.ok); assert.equal(w.inv.egg, 1); assert.equal(w.farm.eggs.length, 0);
+  assert.equal(S.handle({ t: "store.collectEgg", egg: "e1" }, w, shop, new Market()).code, "bad_request");
+  const f = mkw(); f.pos = { x: p.x, z: p.z }; for (let i = 0; i < 29; i++) { ITEMS["z" + i] ??= { id: "z" + i, name: "z", kind: "tool", base: 1, stack: 1 }; f.inv["z" + i] = 1; } f.inv.egg = 100;
+  assert.equal(S.handle({ t: "store.collectEgg", egg: "e1" }, f, shop, new Market()).code, "full"); assert.equal(f.farm.eggs.length, 1, "egg lost when bag was full");
 });
 
 let pass = 0;

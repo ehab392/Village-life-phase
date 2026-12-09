@@ -11,7 +11,7 @@ with sync_playwright() as p:
     pg.add_script_tag(path=P + '/store_layout.js'); pg.add_script_tag(path=P + '/store_client.js')
     pg.evaluate("""() => {
       class O { constructor(){this.position={set(){},x:0,y:0,z:0};this.rotation={};this.scale={};this.children=[]} add(){} remove(){} }
-      const T={Group:O,Raycaster:class{setFromCamera(n){this.n=n}intersectObject(){return Math.abs(this.n.x)<0.2&&Math.abs(this.n.y)<0.2?[1]:[]}}};
+      const T={Group:O,Raycaster:class{setFromCamera(n){this.n=n}intersectObject(){return Math.abs(this.n.x)<0.2&&Math.abs(this.n.y)<0.2?[1]:[]}intersectObjects(l){return Math.abs(this.n.x-0.5)<0.1?[{object:l[0]}]:[]}}};
       PG_Store.attach(new O(),T);
       window.__sent=[]; PG_Store.conn={send:(o)=>window.__sent.push(o.t)}; PG_Store.kioskObj={}; PG_Store.camera={};
       PG_Store.kioskWorld={x:100,z:100}; PG_Store.pos={x:101,z:100};
@@ -24,4 +24,7 @@ with sync_playwright() as p:
     tap(500, 300, dx=60); print('dragging (camera look) does not open:', not pg.evaluate("PG_Store.isOpen()"))
     pg.evaluate("PG_Store.pos={x:130,z:100}"); tap(500, 300); print('too far: not opened + hint shown:', not pg.evaluate("PG_Store.isOpen()"), '|', pg.evaluate("document.getElementById('pgst-toast')&&document.getElementById('pgst-toast').textContent"))
     print('canvas text flipped for glTF screens only:', pg.evaluate("(()=>{class CT{constructor(){this.flipY=true}};const T={CanvasTexture:CT};const a=PG_Store._signTexture(T,[{t:'x'}],{gltfUV:true}),b=PG_Store._signTexture(T,[{t:'x'}],{});return a.flipY===false&&b.flipY===true})()"))
+    pg.evaluate("PG_Store.eggObjs=()=>[{userData:{eggId:'egg-1'}}]; window.__sent.length=0")
+    tap(750, 300); print('tap on an egg sends a collect request:', pg.evaluate("JSON.stringify(window.__sent)"))
+    pg.evaluate("window.__sent.length=0; PG_Store.pos={x:101,z:100}"); tap(500, 300); print('kiosk still opens when no egg is hit:', pg.evaluate("PG_Store.isOpen()"))
     print('errors:', logs or 'none'); b.close()

@@ -7,7 +7,7 @@ import { existsSync } from "node:fs";
 
 // server/src/auth.ts
 import { randomBytes, randomUUID, scrypt, createHash, timingSafeEqual } from "node:crypto";
-import { createStoreSystem, STORE_SHOP_ID, loadLayout, worldOf, buildColliders, sellZoneRect, inRect } from "./store_system.mjs";
+import { createStoreSystem, STORE_SHOP_ID, loadAnimalConfig, loadLayout, worldOf, buildColliders, sellZoneRect, inRect } from "./store_system.mjs";
 var SESSION_MS = 30 * 24 * 3600 * 1e3;
 var EMAIL_RE = /^[^\s@]{1,64}@[^\s@]{1,190}\.[^\s@]{2,}$/;
 var NAME_RE = /^[\p{L}\p{N}_ ]{3,16}$/u;
@@ -552,8 +552,9 @@ function listing(shop, inv, market) {
 }
 
 // store_system.mjs: FARM & ANIMAL SUPPLY STORE (يستخدم نفس ITEMS والمخزون والسوق)
-var STORE = createStoreSystem({ ITEMS, def, canAdd, addItem, removeItem, MAX_MONEY, randomUUID });
 var STORE_LAYOUT = loadLayout(join3(dirname(fileURLToPath(import.meta.url)), "store_layout.json"));
+var STORE = createStoreSystem({ ITEMS, def, canAdd, addItem, removeItem, MAX_MONEY, randomUUID,
+  animalCfg: loadAnimalConfig(join3(dirname(fileURLToPath(import.meta.url)), "animal_config.json")), layout: STORE_LAYOUT, rng: () => randomBytes(4).readUInt32LE(0) / 4294967296 });
 (function placeStore() {
   // المتجر القديم (9×7) يُزال: نقطة التفاعل = الكشك، ومربع تصادمه = مجسم الكشك. بقية التصادمات (المبنى والـNPC) في STORE_COLLIDERS.
   const farm = SHOPS.find((x) => x.id === STORE_SHOP_ID), k = worldOf(STORE_LAYOUT, STORE_LAYOUT.kiosk.lx, STORE_LAYOUT.kiosk.lz);
@@ -566,6 +567,18 @@ var STORE_PAD = (() => {
   const a = worldOf(STORE_LAYOUT, STORE_LAYOUT.yard.x0, STORE_LAYOUT.yard.z0), b = worldOf(STORE_LAYOUT, STORE_LAYOUT.yard.x1, STORE_LAYOUT.yard.z1);
   return { x0: Math.min(a.x, b.x), x1: Math.max(a.x, b.x), z0: Math.min(a.z, b.z), z1: Math.max(a.z, b.z), blend: STORE_LAYOUT.yard.blend, flat: STORE_LAYOUT.yard.flat, padH: STORE_LAYOUT.padH };
 })();
+function pushStore(room, p) {
+  try { const w = { money: p.money, inv: { ...p.inv }, farm: STORE.farmOf(p.extra) }; p.conn.send(JSON.stringify({ t: "store", shop: STORE_SHOP.id, name: STORE_SHOP.name, ...STORE.listing(STORE_SHOP, w, room.market) })); } catch {}
+}
+function animalTick(room) {      // محاكاة المزرعة للاعبين المتصلين؛ يُدفع التحديث عند وقوع حدث وكل دقيقة تقريباً
+  room._animTicks = (room._animTicks ?? 0) + 1; const now = Date.now();
+  for (const p of room.players.values()) {
+    if (!p.extra) continue; const ev = STORE.tick(p.extra, now);
+    const changed = ev.some((e) => !e.t.endsWith("_blocked"));
+    if (changed) p.dirty = true;
+    if (changed || room._animTicks % 2 === 0) pushStore(room, p);
+  }
+}
 function storePadHeight(x, z, h) {
   const P = STORE_PAD; if (!P) return h;
   const dx = Math.max(P.x0 - x, 0, x - P.x1), dz = Math.max(P.z0 - z, 0, z - P.z1), d = Math.max(0, Math.hypot(dx, dz) - P.flat);
@@ -657,7 +670,7 @@ var GameServer = class {
   constructor(repo2, auth) {
     this.repo = repo2;
     this.auth = auth;
-    this.timers.push(setInterval(() => this.broadcastSnaps(), SNAP_MS), setInterval(() => void this.saveAll(), SAVE_MS));
+    this.timers.push(setInterval(() => this.broadcastSnaps(), SNAP_MS), setInterval(() => void this.saveAll(), SAVE_MS), setInterval(() => { for (const room of this.rooms.values()) { try { animalTick(room); } catch (e) { console.error("animal tick failed", e); } } }, Number(process.env.ANIMAL_TICK_MS) || 30000));
     for (const t of this.timers) t.unref();
   }
   online(worldId) {
@@ -877,19 +890,16 @@ var GameServer = class {
   }
   async storeOp(room, p, msg) {
     const shop = STORE_SHOP;
+    if (STORE.tick(p.extra, Date.now()).some((e) => !e.t.endsWith("_blocked"))) p.dirty = true;                 // محاكاة الزمن (نمو وتكاثر وبيض) قبل أي عملية
     if (msg.t === "store.debugGrant") { // للاختبارات فقط: لا يعمل إلا مع STORE_DEBUG=1
       if (process.env.STORE_DEBUG !== "1") return this.result(p, false, "\u063A\u064A\u0631 \u0645\u062A\u0627\u062D", "bad_request");
       if (typeof msg.item === "string" && ITEMS[msg.item] && Number.isInteger(msg.qty) && msg.qty > 0 && msg.qty <= 999 && addItem(p.inv, msg.item, msg.qty)) { await this.savePlayer(room, p); this.state(p); }
       return;
     }
     const sellPhysical = msg.t === "store.sellPut" || msg.t === "store.sellRemove";
-    if (msg.t === "store.sync") {
-      const ws = { money: p.money, inv: { ...p.inv }, farm: structuredClone(STORE.farmOf(p.extra)) };
-      p.conn.send(JSON.stringify({ t: "store", shop: shop.id, name: shop.name, ...STORE.listing(shop, ws, room.market) }));
-      return;
-    }
-    if (sellPhysical ? !inRect(STORE_SELL_RECT, p.x, p.z) : Math.hypot(p.x - shop.x, p.z - shop.z) > STORE_LAYOUT.range) return this.result(p, false, sellPhysical ? "\u0627\u0630\u0647\u0628 \u0625\u0644\u0649 \u0645\u0646\u0637\u0642\u0629 \u0627\u0644\u0628\u064A\u0639" : "\u0627\u0628\u062A\u0639\u062F\u062A \u0639\u0646 \u0627\u0644\u0645\u062A\u062C\u0631", "far");
-    const w = { money: p.money, inv: { ...p.inv }, farm: structuredClone(STORE.farmOf(p.extra)) };
+    if (msg.t === "store.sync") { pushStore(room, p); return; }
+    if (sellPhysical ? !inRect(STORE_SELL_RECT, p.x, p.z) : msg.t !== "store.collectEgg" && Math.hypot(p.x - shop.x, p.z - shop.z) > STORE_LAYOUT.range) return this.result(p, false, sellPhysical ? "\u0627\u0630\u0647\u0628 \u0625\u0644\u0649 \u0645\u0646\u0637\u0642\u0629 \u0627\u0644\u0628\u064A\u0639" : "\u0627\u0628\u062A\u0639\u062F\u062A \u0639\u0646 \u0627\u0644\u0645\u062A\u062C\u0631", "far");
+    const w = { money: p.money, inv: { ...p.inv }, farm: structuredClone(STORE.farmOf(p.extra)), pos: { x: p.x, z: p.z } };
     const r = STORE.handle(msg, w, shop, room.market);
     if (!r.ok) return this.result(p, false, r.message, r.code);
     p.money = w.money;

@@ -4,8 +4,14 @@
 
 
 import { readFileSync } from "node:fs";
+import { createAnimalSystem, TYPE_INFO } from "./animal_system.mjs";
 
 // ---------- تخطيط المتجر في العالم (ملف مشترك بين الخادم والعميل: store_layout.json) ----------
+export function loadAnimalConfig(path, env = process.env) {
+  const c = JSON.parse(readFileSync(path, "utf8"));
+  if (env.ANIMAL_DAY_MINUTES) c.dayRealMinutes = Number(env.ANIMAL_DAY_MINUTES);   // للاختبار: يوم لعبة أقصر
+  return c;
+}
 export function loadLayout(path) {
   const L = JSON.parse(readFileSync(path, "utf8"));
   const q = Math.round(L.root.yaw / (Math.PI / 2));
@@ -88,6 +94,7 @@ const isInt = (n) => Number.isInteger(n) && n > 0;
 
 export function createStoreSystem(d) {
   const { ITEMS, def, canAdd, addItem, removeItem, MAX_MONEY, randomUUID, clock = Date.now } = d;
+  const AN = createAnimalSystem({ cfg: d.animalCfg, rng: d.rng ?? Math.random, uuid: randomUUID, layout: d.layout });
 
   // ---------- تسجيل العناصر وتعديل المتجر ----------
   function registerItems() {
@@ -111,7 +118,7 @@ export function createStoreSystem(d) {
 
   // ---------- حالة اللاعب ----------
   function sanitizeFarm(raw) {
-    const out = { items: {}, animals: [], sellArea: {}, rids: [] };
+    const out = { items: {}, animals: [], eggs: [], lastSim: 0, sellArea: {}, rids: [] };
     if (!raw || typeof raw !== "object") return out;
     if (raw.items && typeof raw.items === "object") {
       for (const [id, v] of Object.entries(raw.items)) {
@@ -123,14 +130,16 @@ export function createStoreSystem(d) {
     if (raw.sellArea && typeof raw.sellArea === "object") {
       for (const [id, n] of Object.entries(raw.sellArea)) if (ITEMS[id] && isInt(n)) out.sellArea[id] = n;
     }
+    const now = clock();
     if (Array.isArray(raw.animals)) {
       const seen = new Set();
       for (const a of raw.animals.slice(0, LIMITS.maxAnimals)) {
-        if (!a || typeof a.id !== "string" || a.id.length > 64 || seen.has(a.id) || !ANIMALS[a.type]) continue;
-        seen.add(a.id);
-        out.animals.push({ ...a, sex: ANIMALS[a.type].sex, where: a.where === "farm" ? "farm" : "pickup" });
+        const c = AN.sanitizeAnimal(a, now); if (!c || seen.has(c.id)) continue;
+        seen.add(c.id); out.animals.push(c);
       }
     }
+    if (Array.isArray(raw.eggs)) for (const e of raw.eggs.slice(0, 64)) { const c = AN.sanitizeEgg(e); if (c) out.eggs.push(c); }
+    out.lastSim = Number.isFinite(raw.lastSim) ? raw.lastSim : 0;
     if (Array.isArray(raw.rids)) out.rids = raw.rids.filter((r) => typeof r === "string").slice(-LIMITS.ridMemory);
     return out;
   }
@@ -184,12 +193,11 @@ export function createStoreSystem(d) {
     if (!a) return fail("bad_request", "نوع الحيوان غير معروف");
     if (seenRid(w.farm, rid)) return fail("dup", "تمت معالجة هذا الطلب مسبقاً");
     if (w.money < a.price) return fail("money", "رصيدك غير كافٍ");
-    const inPickup = w.farm.animals.filter((x) => x.where === "pickup");
-    if (inPickup.length >= LIMITS.pickupAnimalSlots) return fail("pickup_full", "منطقة استلام الحيوانات ممتلئة");
+    const slot = AN.freeSlot(w.farm, "pickup");
+    if (slot < 0) return fail("pickup_full", "منطقة استلام الحيوانات ممتلئة");
     if (w.farm.animals.length >= LIMITS.maxAnimals) return fail("animals_full", "وصلت للحد الأقصى من الحيوانات");
-    const used = new Set(inPickup.map((x) => x.slot));
-    let slot = 0; while (used.has(slot)) slot++;
-    const rec = { id: randomUUID(), type, sex: a.sex, where: "pickup", slot, boughtAt: clock() };
+    const now = clock(); if (!w.farm.lastSim) w.farm.lastSim = now;
+    const rec = AN.newAnimal(type, now, { adult: true, where: "pickup", slot }); rec.boughtAt = now;
     w.farm.animals.push(rec);
     w.money -= a.price;
     return { ok: true, total: a.price, animal: rec, message: `اشتريت ${a.name} بـ ${a.price} دينار — ستجدها في منطقة استلام الحيوانات` };
@@ -295,16 +303,30 @@ export function createStoreSystem(d) {
       })),
       pickup: {
         items: Object.entries(f.items).map(([id, e]) => ({ id: m(id), available: e.bought, claimed: e.claimed, remaining: remaining(e) })),
-        animals: f.animals.filter((a) => a.where === "pickup").map((a) => ({ id: a.id, type: a.type, sex: a.sex, slot: a.slot })),
+        animals: f.animals.filter((a) => a.where === "pickup").map((a) => AN.describe(a, clock())),
+        eggs: f.eggs.filter((e) => e.where === "pickup").map((e) => ({ id: e.id, x: e.x, z: e.z })),
       },
     };
   }
+
+  // ---------- جمع البيض (يجب أن يكون اللاعب قرب البيضة) ----------
+  function collectEgg(w, eggId) {
+    const e = w.farm.eggs.find((x) => x.id === eggId); if (!e) return fail("bad_request", "لا توجد بيضة بهذا المعرف");
+    const p = worldOf(d.layout, e.x, e.z);
+    if (!w.pos || Math.hypot(w.pos.x - p.x, w.pos.z - p.z) > 3.5) return fail("far", "اقترب من البيضة");
+    if (!canAdd(w.inv, "egg", 1)) return fail("full", "الحقيبة ممتلئة");
+    addItem(w.inv, "egg", 1); AN.collectEgg(w.farm, eggId);
+    return { ok: true, message: "جمعت بيضة" };
+  }
+  // محاكاة الزمن للمزرعة (تُستدعى عند أي رسالة متجر وعند الدخول وكل فترة)؛ تُعيد الأحداث
+  function tick(extra, now = clock()) { const f = farmOf(extra); return f.animals.length || f.eggs.length ? AN.simulate(f, now) : (f.lastSim = now, []); }
 
   // ---------- موزّع الرسائل ----------
   function handle(msg, w, shop, market) {
     const rid = msg.rid;
     switch (msg.t) {
       case "store.open": return { ok: true, silent: true };
+      case "store.collectEgg": return collectEgg(w, msg.egg);
       case "store.buy": return buyItem(w, shop, msg.item, msg.qty, market, rid);
       case "store.checkout": return checkout(w, shop, msg.lines, market, rid);
       case "store.buyAnimal": return buyAnimal(w, msg.type, rid);
@@ -317,5 +339,5 @@ export function createStoreSystem(d) {
   }
 
   registerItems();
-  return { checkout, registerItems, applyToShops, sanitizeFarm, farmOf, listing, handle, buyItem, buyAnimal, claimItem, sellPut, sellRemove, sellConfirm };
+  return { tick, animal: AN, checkout, registerItems, applyToShops, sanitizeFarm, farmOf, listing, handle, buyItem, buyAnimal, claimItem, sellPut, sellRemove, sellConfirm };
 }

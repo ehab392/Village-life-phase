@@ -1,0 +1,90 @@
+{
+  "_note": "كل أرقام الحيوانات هنا للضبط. الزمن بوحدة 'يوم لعبة'. يوم اللعبة = dayRealMinutes دقيقة حقيقية. (متغيرات بيئة للاختبار: ANIMAL_DAY_MINUTES و ANIMAL_TICK_MS)",
+  "dayRealMinutes": 12,
+  "stepDays": 0.25,
+  "maxCatchUpSteps": 96,
+  "stageFractions": {
+    "newborn": 0.1,
+    "early": 0.33,
+    "young": 0.66,
+    "puberty": 1.0
+  },
+  "needs": {
+    "minHealth": 50,
+    "minHunger": 30,
+    "minThirst": 30
+  },
+  "limits": {
+    "maxEggs": 24,
+    "penSlots": 12,
+    "maxAnimals": 200,
+    "speciesCap": {
+      "chicken": 6
+    }
+  },
+  "species": {
+    "cow": {
+      "F": "cow",
+      "M": "bull",
+      "maturityDays": 60,
+      "gestationDays": 20,
+      "cooldownDays": 12,
+      "conceiveChancePerStep": 0.5,
+      "litter": [
+        [
+          1,
+          1.0
+        ]
+      ]
+    },
+    "goat": {
+      "F": "goat_doe",
+      "M": "goat_buck",
+      "maturityDays": 40,
+      "gestationDays": 14,
+      "cooldownDays": 8,
+      "conceiveChancePerStep": 0.55,
+      "litter": [
+        [
+          1,
+          0.7
+        ],
+        [
+          2,
+          0.3
+        ]
+      ]
+    },
+    "sheep": {
+      "F": "ewe",
+      "M": "ram",
+      "maturityDays": 40,
+      "gestationDays": 14,
+      "cooldownDays": 8,
+      "conceiveChancePerStep": 0.55,
+      "litter": [
+        [
+          1,
+          0.8
+        ],
+        [
+          2,
+          0.2
+        ]
+      ]
+    },
+    "chicken": {
+      "F": "hen",
+      "M": "rooster",
+      "maturityDays": 42,
+      "eggIntervalHours": 8,
+      "eggVariance": 0.15,
+      "fertileChance": 0.7,
+      "incubationDays": 7,
+      "eggSpoilDays": 14,
+      "minHunger": 40,
+      "minThirst": 40
+    }
+  },
+  "_note2": "speciesCap: أقصى عدد دجاج (مع الكتاكيت) يسمح للتفقيس بإضافته في المكان الواحد، كي لا تستحوذ الكتاكيت على الحظيرة فتمنع ولادة بقية الحيوانات"
+}
