@@ -11,7 +11,8 @@ L.derived = {
   npc: worldOf(L, L.npc.lx, L.npc.lz),
 };
 L.items = STORE_ITEMS;
-L.animalCfg = { stageFractions: JSON.parse(readFileSync(new URL("../animal_config.json", import.meta.url), "utf8")).stageFractions };
+const AC = JSON.parse(readFileSync(new URL("../animal_config.json", import.meta.url), "utf8"));
+L.animalCfg = { stageFractions: AC.stageFractions, needs: { minHealth: AC.needs.minHealth, minHunger: AC.needs.minHunger, minThirst: AC.needs.minThirst, eatBelow: AC.needs.eatBelow, drinkBelow: AC.needs.drinkBelow }, objects: AC.objects };
 L.kinds = { placeable: ["قابل للوضع", "#b08b4f"], feed: ["علف", "#8bc34a"], product: ["منتج", "#e0a030"] };
 delete L._q;
 writeFileSync(new URL("../store_layout.js", import.meta.url), "// مولَّد تلقائياً من store_layout.json — لا تعدّله يدوياً (node tools/gen_store_layout.mjs)\nwindow.PG_STORE_LAYOUT=" + JSON.stringify(L) + ";\n");

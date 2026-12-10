@@ -12,7 +12,29 @@
   "needs": {
     "minHealth": 50,
     "minHunger": 30,
-    "minThirst": 30
+    "minThirst": 30,
+    "eatBelow": 70,
+    "drinkBelow": 70,
+    "fillTo": 98,
+    "hungerEmptyDays": 3.0,
+    "thirstEmptyDays": 2.0,
+    "starveHealthPerDay": 15,
+    "dehydrateHealthPerDay": 25,
+    "regenHealthPerDay": 8,
+    "regenMinNeed": 50,
+    "sizeMin": 0.35,
+    "growth": {
+      "fullAt": 50,
+      "minRate": 0.1,
+      "healthFullAt": 60
+    },
+    "typeMul": {
+      "bull": 1.25,
+      "ram": 1.1,
+      "goat_buck": 1.1,
+      "rooster": 1.0
+    },
+    "_note": "الاحتياج اليومي (علف كجم / ماء لتر) للحيوان البالغ، ويتناسب مع الحجم (يبدأ من sizeMin عند الولادة). يجوع الحيوان تدريجياً (hungerEmptyDays/thirstEmptyDays من 100 إلى 0 بلا أكل/شرب) فيأكل ويشرب تلقائياً من العلف والحافظة في مكانه حين ينزل تحت eatBelow/drinkBelow حتى fillTo. الجوع/العطش 0 يُنقص الصحة، والنقص يبطّئ النمو (growth) ويمنع التكاثر ووضع البيض (minHealth/minHunger/minThirst)."
   },
   "limits": {
     "maxEggs": 24,
@@ -35,7 +57,9 @@
           1,
           1.0
         ]
-      ]
+      ],
+      "foodPerDay": 8,
+      "waterPerDay": 6
     },
     "goat": {
       "F": "goat_doe",
@@ -53,7 +77,9 @@
           2,
           0.3
         ]
-      ]
+      ],
+      "foodPerDay": 2,
+      "waterPerDay": 1.5
     },
     "sheep": {
       "F": "ewe",
@@ -71,7 +97,9 @@
           2,
           0.2
         ]
-      ]
+      ],
+      "foodPerDay": 2.5,
+      "waterPerDay": 1.8
     },
     "chicken": {
       "F": "hen",
@@ -83,8 +111,31 @@
       "incubationDays": 7,
       "eggSpoilDays": 14,
       "minHunger": 40,
-      "minThirst": 40
+      "minThirst": 40,
+      "foodPerDay": 0.12,
+      "waterPerDay": 0.12
     }
   },
-  "_note2": "speciesCap: أقصى عدد دجاج (مع الكتاكيت) يسمح للتفقيس بإضافته في المكان الواحد، كي لا تستحوذ الكتاكيت على الحظيرة فتمنع ولادة بقية الحيوانات"
+  "_note2": "speciesCap: أقصى عدد دجاج (مع الكتاكيت) يسمح للتفقيس بإضافته في المكان الواحد، كي لا تستحوذ الكتاكيت على الحظيرة فتمنع ولادة بقية الحيوانات",
+  "objects": {
+    "_note": "كائنات المزرعة الموضوعة في العالم: حافظة الماء (لتر) وكومة العلف (كجم لكل كيس). scale = حجم العرض فقط. limits لكل لاعب.",
+    "water_tank": {
+      "capacity": 20,
+      "scale": 1.5,
+      "model": "farm/water_tank.glb"
+    },
+    "feed": {
+      "capacity": 25,
+      "scale": 1.0,
+      "model": "farm/feed_sack.glb"
+    },
+    "limits": {
+      "maxTanks": 6,
+      "maxFeed": 24
+    },
+    "placeRange": 9,
+    "interactRange": 3.5,
+    "minGap": 1.0,
+    "penInset": 1.0
+  }
 }

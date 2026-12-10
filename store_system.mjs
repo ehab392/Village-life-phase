@@ -5,11 +5,13 @@
 
 import { readFileSync } from "node:fs";
 import { createAnimalSystem, TYPE_INFO } from "./animal_system.mjs";
+import { ITEM_TO_OBJECT } from "./animal_needs.mjs";
 
 // ---------- تخطيط المتجر في العالم (ملف مشترك بين الخادم والعميل: store_layout.json) ----------
 export function loadAnimalConfig(path, env = process.env) {
   const c = JSON.parse(readFileSync(path, "utf8"));
   if (env.ANIMAL_DAY_MINUTES) c.dayRealMinutes = Number(env.ANIMAL_DAY_MINUTES);   // للاختبار: يوم لعبة أقصر
+  if (env.ANIMAL_CONSUME_SCALE) for (const sp of Object.values(c.species)) { sp.foodPerDay *= Number(env.ANIMAL_CONSUME_SCALE); sp.waterPerDay *= Number(env.ANIMAL_CONSUME_SCALE); }   // للاختبار فقط: استهلاك أقل كي لا ينفد المخزون بسرعة مع الأيام المسرَّعة
   return c;
 }
 export function loadLayout(path) {
@@ -118,8 +120,10 @@ export function createStoreSystem(d) {
 
   // ---------- حالة اللاعب ----------
   function sanitizeFarm(raw) {
-    const out = { items: {}, animals: [], eggs: [], lastSim: 0, sellArea: {}, rids: [] };
+    const out = { items: {}, animals: [], eggs: [], objects: [], lastSim: 0, needsSince: 0, sellArea: {}, rids: [] };
+    out.needsSince = clock();                                                  // مزرعة جديدة أو قديمة بلا needsSince: يبدأ حساب الجوع والعطش من الآن فقط
     if (!raw || typeof raw !== "object") return out;
+    if (Number.isFinite(raw.needsSince) && raw.needsSince > 0) out.needsSince = raw.needsSince;
     if (raw.items && typeof raw.items === "object") {
       for (const [id, v] of Object.entries(raw.items)) {
         if (!ITEMS[id] || !v || !isInt(v.bought) || !Number.isInteger(v.claimed)) continue;
@@ -139,6 +143,7 @@ export function createStoreSystem(d) {
       }
     }
     if (Array.isArray(raw.eggs)) for (const e of raw.eggs.slice(0, 64)) { const c = AN.sanitizeEgg(e); if (c) out.eggs.push(c); }
+    if (Array.isArray(raw.objects)) { const seenO = new Set(); for (const o of raw.objects.slice(0, 64)) { const c = AN.needs.sanitizeObject(o); if (c && !seenO.has(c.id)) { seenO.add(c.id); out.objects.push(c); } } }
     out.lastSim = Number.isFinite(raw.lastSim) ? raw.lastSim : 0;
     if (Array.isArray(raw.rids)) out.rids = raw.rids.filter((r) => typeof r === "string").slice(-LIMITS.ridMemory);
     return out;
@@ -306,6 +311,7 @@ export function createStoreSystem(d) {
         animals: f.animals.filter((a) => a.where === "pickup").map((a) => AN.describe(a, clock())),
         eggs: f.eggs.filter((e) => e.where === "pickup").map((e) => ({ id: e.id, x: e.x, z: e.z })),
       },
+      objects: f.objects.map((o) => AN.needs.describeObject(o)),
     };
   }
 
@@ -318,6 +324,44 @@ export function createStoreSystem(d) {
     addItem(w.inv, "egg", 1); AN.collectEgg(w.farm, eggId);
     return { ok: true, message: "جمعت بيضة" };
   }
+  // ---------- المرحلة 3: وضع حافظة الماء وكيس العلف في العالم + تعبئة/رفع الحافظة ----------
+  // w.zoneOf(x,z) => "pickup" | "farm" | null (يقرّره الخادم: داخل حظيرة الاستلام أو داخل أرض يملكها اللاعب)، w.blockedAt(x,z) => هل المكان داخل مبنى/جدار
+  const OB = d.animalCfg.objects, dist2 = (ax, az, bx, bz) => Math.hypot(ax - bx, az - bz);
+  function placeObject(w, itemId, x, z, yaw, rid) {
+    const type = ITEM_TO_OBJECT[itemId];
+    if (!type || !Number.isFinite(x) || !Number.isFinite(z) || Math.abs(x) > 5000 || Math.abs(z) > 5000) return fail("bad_request", "طلب غير صحيح");
+    if (!w.pos || dist2(w.pos.x, w.pos.z, x, z) > OB.placeRange) return fail("far", "المكان بعيد عنك، اقترب أكثر");
+    if ((w.inv[itemId] ?? 0) < 1) return fail("missing", "لا تملك هذا العنصر في حقيبتك");
+    if (seenRid(w.farm, rid)) return fail("dup", "تمت معالجة هذا الطلب مسبقاً");
+    const where = w.zoneOf ? w.zoneOf(x, z) : null;
+    if (!where) return fail("place_zone", "ضعه داخل حظيرة الاستلام أو داخل أرضك فقط");
+    if (w.blockedAt && w.blockedAt(x, z)) return fail("place_blocked", "المكان مشغول بمبنى أو جدار، اختر مكاناً آخر");
+    if (w.farm.objects.some((o) => dist2(o.x, o.z, x, z) < OB.minGap)) return fail("place_blocked", "يوجد شيء آخر في هذا المكان، ابتعد قليلاً");
+    const lim = type === "water_tank" ? OB.limits.maxTanks : OB.limits.maxFeed;
+    if (w.farm.objects.filter((o) => o.type === type).length >= lim) return fail("limit", type === "water_tank" ? "وصلت للحد الأقصى من الحافظات الموضوعة" : "وصلت للحد الأقصى من أكياس العلف الموضوعة");
+    removeItem(w.inv, itemId, 1);
+    const o = AN.needs.newObject(type, { x: +x.toFixed(2), z: +z.toFixed(2), yaw: Number.isFinite(yaw) ? +yaw.toFixed(3) : 0, where });
+    w.farm.objects.push(o);
+    return { ok: true, object: o, message: type === "water_tank" ? "وضعت حافظة الماء — اقترب منها لتعبئتها" : "وضعت العلف على الأرض — ستأكل منه الحيوانات تلقائياً" };
+  }
+  function objectNear(w, id, type) {
+    const o = w.farm.objects.find((x) => x.id === id && x.type === type); if (!o) return [null, fail("bad_request", "العنصر غير موجود")];
+    if (!w.pos || dist2(w.pos.x, w.pos.z, o.x, o.z) > OB.interactRange + 1) return [null, fail("far", "اقترب من الحافظة أولاً")];
+    return [o, null];
+  }
+  function fillTank(w, id) {
+    const [o, err] = objectNear(w, id, "water_tank"); if (err) return err;
+    const cap = AN.needs.capacityOf("water_tank"), add = cap - o.level;
+    if (add < 0.05) return fail("full", "الحافظة ممتلئة");
+    o.level = cap;
+    return { ok: true, added: add, message: `عبّأت الحافظة بالماء (+${Math.round(add)} لتر)` };
+  }
+  function pickupTank(w, id) {
+    const [o, err] = objectNear(w, id, "water_tank"); if (err) return err;
+    if (!canAdd(w.inv, "water_tank", 1)) return fail("full", "الحقيبة ممتلئة");
+    addItem(w.inv, "water_tank", 1); w.farm.objects.splice(w.farm.objects.indexOf(o), 1);
+    return { ok: true, message: "رفعت الحافظة إلى الحقيبة (يُفرَّغ ما فيها من ماء)" };
+  }
   // محاكاة الزمن للمزرعة (تُستدعى عند أي رسالة متجر وعند الدخول وكل فترة)؛ تُعيد الأحداث
   function tick(extra, now = clock()) { const f = farmOf(extra); return f.animals.length || f.eggs.length ? AN.simulate(f, now) : (f.lastSim = now, []); }
 
@@ -327,6 +371,9 @@ export function createStoreSystem(d) {
     switch (msg.t) {
       case "store.open": return { ok: true, silent: true };
       case "store.collectEgg": return collectEgg(w, msg.egg);
+      case "store.place": return placeObject(w, msg.item, Number(msg.x), Number(msg.z), Number(msg.yaw), rid);
+      case "store.fill": return fillTank(w, msg.obj);
+      case "store.objPickup": return pickupTank(w, msg.obj);
       case "store.buy": return buyItem(w, shop, msg.item, msg.qty, market, rid);
       case "store.checkout": return checkout(w, shop, msg.lines, market, rid);
       case "store.buyAnimal": return buyAnimal(w, msg.type, rid);
@@ -339,5 +386,5 @@ export function createStoreSystem(d) {
   }
 
   registerItems();
-  return { tick, animal: AN, checkout, registerItems, applyToShops, sanitizeFarm, farmOf, listing, handle, buyItem, buyAnimal, claimItem, sellPut, sellRemove, sellConfirm };
+  return { tick, animal: AN, placeObject, fillTank, pickupTank, checkout, registerItems, applyToShops, sanitizeFarm, farmOf, listing, handle, buyItem, buyAnimal, claimItem, sellPut, sellRemove, sellConfirm };
 }

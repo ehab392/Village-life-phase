@@ -553,8 +553,9 @@ function listing(shop, inv, market) {
 
 // store_system.mjs: FARM & ANIMAL SUPPLY STORE (يستخدم نفس ITEMS والمخزون والسوق)
 var STORE_LAYOUT = loadLayout(join3(dirname(fileURLToPath(import.meta.url)), "store_layout.json"));
+var ANIMAL_CFG = loadAnimalConfig(join3(dirname(fileURLToPath(import.meta.url)), "animal_config.json"));
 var STORE = createStoreSystem({ ITEMS, def, canAdd, addItem, removeItem, MAX_MONEY, randomUUID,
-  animalCfg: loadAnimalConfig(join3(dirname(fileURLToPath(import.meta.url)), "animal_config.json")), layout: STORE_LAYOUT, rng: () => randomBytes(4).readUInt32LE(0) / 4294967296 });
+  animalCfg: ANIMAL_CFG, layout: STORE_LAYOUT, rng: () => randomBytes(4).readUInt32LE(0) / 4294967296 });
 (function placeStore() {
   // المتجر القديم (9×7) يُزال: نقطة التفاعل = الكشك، ومربع تصادمه = مجسم الكشك. بقية التصادمات (المبنى والـNPC) في STORE_COLLIDERS.
   const farm = SHOPS.find((x) => x.id === STORE_SHOP_ID), k = worldOf(STORE_LAYOUT, STORE_LAYOUT.kiosk.lx, STORE_LAYOUT.kiosk.lz);
@@ -563,6 +564,35 @@ var STORE = createStoreSystem({ ITEMS, def, canAdd, addItem, removeItem, MAX_MON
 })();
 var STORE_COLLIDERS = buildColliders(STORE_LAYOUT, ["kiosk"]);
 var STORE_SELL_RECT = sellZoneRect(STORE_LAYOUT);
+// المرحلة 3: أين يجوز وضع حافظة الماء وكيس العلف؟ داخل حظيرة الاستلام (بهامش عن السياج) أو داخل أرض يملكها اللاعب
+var STORE_PEN_RECT = (() => {
+  const P = STORE_LAYOUT.animalPen, i = ANIMAL_CFG.objects.penInset, a = worldOf(STORE_LAYOUT, P.x0 + i, P.z0 + i), b = worldOf(STORE_LAYOUT, P.x1 - i, P.z1 - i);
+  return { x0: Math.min(a.x, b.x), x1: Math.max(a.x, b.x), z0: Math.min(a.z, b.z), z1: Math.max(a.z, b.z) };
+})();
+var FARM_OBJ_OPS = new Set(["store.collectEgg", "store.place", "store.fill", "store.objPickup"]);   // تعمل قرب الكائن نفسه لا قرب الجهاز
+function farmZoneOf(room, p, x, z) {
+  if (inRect(STORE_PEN_RECT, x, z)) return "pickup";
+  for (const [id, o] of room.plots) {
+    if (o.ownerId !== p.userId) continue;
+    const plot = allPlots().get(id);
+    if (plot && PG_dist(PG_prep(plot), x, z) === 0) return "farm";
+  }
+  return null;
+}
+function farmBlockedAt(room, p, x, z) {   // جدران المتجر وسياجات الأراضي (لا نضع شيئاً داخلها)
+  const M = 0.8;
+  for (const c of STORE_COLLIDERS) if (Math.abs(x - c.x) <= c.hw + M && Math.abs(z - c.z) <= c.hd + M) return true;
+  for (const [id] of room.plots) {
+    const plot = allPlots().get(id); if (!plot) continue;
+    const g = PG_prep(plot);
+    if (x < g.minx - M || x > g.maxx + M || z < g.minz - M || z > g.maxz + M) continue;
+    for (const s of g.segs) {
+      const dx = s.x2 - s.x1, dz = s.z2 - s.z1, l2 = dx * dx + dz * dz; let t = l2 > 0 ? ((x - s.x1) * dx + (z - s.z1) * dz) / l2 : 0; t = Math.max(0, Math.min(1, t));
+      if (Math.hypot(s.x1 + t * dx - x, s.z1 + t * dz - z) < M) return true;
+    }
+  }
+  return false;
+}
 var STORE_PAD = (() => {
   const a = worldOf(STORE_LAYOUT, STORE_LAYOUT.yard.x0, STORE_LAYOUT.yard.z0), b = worldOf(STORE_LAYOUT, STORE_LAYOUT.yard.x1, STORE_LAYOUT.yard.z1);
   return { x0: Math.min(a.x, b.x), x1: Math.max(a.x, b.x), z0: Math.min(a.z, b.z), z1: Math.max(a.z, b.z), blend: STORE_LAYOUT.yard.blend, flat: STORE_LAYOUT.yard.flat, padH: STORE_LAYOUT.padH };
@@ -898,8 +928,8 @@ var GameServer = class {
     }
     const sellPhysical = msg.t === "store.sellPut" || msg.t === "store.sellRemove";
     if (msg.t === "store.sync") { pushStore(room, p); return; }
-    if (sellPhysical ? !inRect(STORE_SELL_RECT, p.x, p.z) : msg.t !== "store.collectEgg" && Math.hypot(p.x - shop.x, p.z - shop.z) > STORE_LAYOUT.range) return this.result(p, false, sellPhysical ? "\u0627\u0630\u0647\u0628 \u0625\u0644\u0649 \u0645\u0646\u0637\u0642\u0629 \u0627\u0644\u0628\u064A\u0639" : "\u0627\u0628\u062A\u0639\u062F\u062A \u0639\u0646 \u0627\u0644\u0645\u062A\u062C\u0631", "far");
-    const w = { money: p.money, inv: { ...p.inv }, farm: structuredClone(STORE.farmOf(p.extra)), pos: { x: p.x, z: p.z } };
+    if (sellPhysical ? !inRect(STORE_SELL_RECT, p.x, p.z) : !FARM_OBJ_OPS.has(msg.t) && Math.hypot(p.x - shop.x, p.z - shop.z) > STORE_LAYOUT.range) return this.result(p, false, sellPhysical ? "\u0627\u0630\u0647\u0628 \u0625\u0644\u0649 \u0645\u0646\u0637\u0642\u0629 \u0627\u0644\u0628\u064A\u0639" : "\u0627\u0628\u062A\u0639\u062F\u062A \u0639\u0646 \u0627\u0644\u0645\u062A\u062C\u0631", "far");
+    const w = { money: p.money, inv: { ...p.inv }, farm: structuredClone(STORE.farmOf(p.extra)), pos: { x: p.x, z: p.z }, zoneOf: (x, z) => farmZoneOf(room, p, x, z), blockedAt: (x, z) => farmBlockedAt(room, p, x, z) };
     const r = STORE.handle(msg, w, shop, room.market);
     if (!r.ok) return this.result(p, false, r.message, r.code);
     p.money = w.money;

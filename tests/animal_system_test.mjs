@@ -4,7 +4,9 @@ import { createAnimalSystem } from "../animal_system.mjs";
 const root = new URL("..", import.meta.url).pathname, cfg = JSON.parse(readFileSync(root + "animal_config.json", "utf8")), layout = JSON.parse(readFileSync(root + "store_layout.json", "utf8"));
 const mk = (seed = 1) => { let s = seed; const rng = () => (s = (s * 1664525 + 1013904223) % 4294967296) / 4294967296; let n = 0; return createAnimalSystem({ cfg, rng, uuid: () => "id" + ++n, layout }); };
 const T0 = 1_000_000_000_000;
-const D = (S) => S.dayMs(), farmOf = () => ({ animals: [], eggs: [], lastSim: T0 });
+// مزرعة الاختبار فيها حافظة وعلف لا ينفدان (حتى لا تجوع الحيوانات في اختبارات التكاثر والبيض)، واختبارات الاحتياجات في animal_needs_test.mjs
+const supplies = () => [{ id: "t-inf", type: "water_tank", x: 0, z: 0, yaw: 0, where: "pickup", level: 1e12 }, { id: "f-inf", type: "feed", x: 1, z: 1, yaw: 0, where: "pickup", level: 1e12 }];
+const D = (S) => S.dayMs(), farmOf = () => ({ animals: [], eggs: [], objects: supplies(), lastSim: T0, needsSince: T0 });
 const run = (S, f, from, days) => { f.lastSim = from; return S.simulate(f, from + days * D(S)); };
 const add = (S, f, type, now, o = {}) => { const slot = S.freeSlot(f, "pickup"); const a = S.newAnimal(type, now, { adult: true, slot, ...o }); f.animals.push(a); return a; };
 let pass = 0, fails = 0; const test = (n, fn) => { try { fn(); pass++; console.log("  ✓", n); } catch (e) { fails++; console.log("  ✗", n, "\n    ", e.stack.split("\n").slice(0, 3).join(" | ")); } };
@@ -42,7 +44,7 @@ test("الماعز والخراف: قد تلد توأماً، وكل نوع يل
   assert.ok(twins > 3 && twins < 25, "twin rate " + twins + "/40");
 });
 test("حيوان غير سليم أو جائع جداً لا يتكاثر", () => {
-  const S = mk(5), f = farmOf(); const cow = add(S, f, "cow", T0); add(S, f, "bull", T0); cow.health = 10;
+  const S = mk(5), f = farmOf(); f.objects = []; /* بلا علف ولا ماء: يبقى الجوع/المرض قائماً */ const cow = add(S, f, "cow", T0); add(S, f, "bull", T0); cow.health = 10;
   assert.ok(!run(S, f, T0, 10).some((e) => e.t === "conceive")); cow.health = 100; cow.hunger = 5; assert.ok(!S.simulate(f, T0 + 20 * D(S)).some((e) => e.t === "conceive"));
   cow.hunger = 100; const bull = f.animals.find((a) => a.type === "bull"); bull.thirst = 0; assert.ok(!S.simulate(f, T0 + 30 * D(S)).some((e) => e.t === "conceive"), "sick male bred");
 });

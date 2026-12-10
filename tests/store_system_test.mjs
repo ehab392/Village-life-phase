@@ -122,7 +122,7 @@ test("لاعبان منفصلان: لا تشارك أي حالة (لا استي�
   assert.equal(b.farm.sellArea.egg, undefined); assert.equal(S.sellConfirm(b, [{ id: "egg", qty: 1 }], new Market(), rid()).code, "missing");
 });
 test("بيانات اللاعب القديمة بلا farm تعمل كما هي", () => {
-  const extra = { worldVersion: 2 }; const f = S.farmOf(extra); assert.deepEqual(f, { items: {}, animals: [], eggs: [], lastSim: 0, sellArea: {}, rids: [] }); assert.equal(extra.farm, f);
+  const extra = { worldVersion: 2 }; const f = S.farmOf(extra); assert.ok(Number.isFinite(f.needsSince) && f.needsSince > 0, "needsSince"); assert.deepEqual(f, { items: {}, animals: [], eggs: [], objects: [], lastSim: 0, needsSince: f.needsSince, sellArea: {}, rids: [] }); assert.equal(extra.farm, f);
 });
 
 test("السلة: شراء أدوات وحيوانات معاً في عملية واحدة وتُخصم مرة واحدة", () => {

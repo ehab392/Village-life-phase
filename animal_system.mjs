@@ -3,6 +3,8 @@
 // المبدأ: العمر محسوب من bornAt (لا يتراكم)، والأحداث (حمل/ولادة/بيض/فقس) تُحاكى بخطوات زمنية ثابتة مع سقف للخطوات
 // عند الغياب الطويل، فلا تتراكم عمليات هائلة (الزمن الزائد يقدّم العمر فقط).
 
+import { createNeedsSystem } from "./animal_needs.mjs";
+
 export const TYPE_INFO = {
   cow: { species: "cow", sex: "f" }, bull: { species: "cow", sex: "m" },
   goat_doe: { species: "goat", sex: "f" }, goat_buck: { species: "goat", sex: "m" },
@@ -26,6 +28,7 @@ export function createAnimalSystem({ cfg, rng = Math.random, uuid, layout }) {
     return f < S.newborn ? "newborn" : f < S.early ? "early" : f < S.young ? "young" : f < S.puberty ? "puberty" : "adult";
   }
   const isAdult = (a, now) => stageOf(a, now) === "adult";
+  const NEEDS = createNeedsSystem({ cfg, speciesOf, uuid, ageFrac: (a, now) => Math.min(1, ageDays(a, now) / maturity(a)) });
   const needsOk = (a, extra = {}) => a.health >= cfg.needs.minHealth && a.hunger >= Math.max(cfg.needs.minHunger, extra.minHunger ?? 0) && a.thirst >= Math.max(cfg.needs.minThirst, extra.minThirst ?? 0);
 
   // ---- سجلات ----
@@ -61,6 +64,8 @@ export function createAnimalSystem({ cfg, rng = Math.random, uuid, layout }) {
   function pickLitter(list) { let r = rng(); for (const [n, p] of list) { if ((r -= p) < 0) return n; } return list[0][0]; }
   const blocked = (ev, key, o) => { if (!ev._seen) ev._seen = new Set(); if (!ev._seen.has(key)) { ev._seen.add(key); ev.push(o); } };   // حدث الانتظار يُبلَّغ مرة واحدة لكل محاكاة
   function step(farm, t, ev) {
+    // 0) الجوع والعطش والصحة (قبل التكاثر والبيض كي تؤثر حالتهما عليهما فعلاً)
+    if (NEEDS.step(farm, t, dayMs(), ev) && !ev._consume) { ev._consume = true; ev.push({ t: "consume" }); }
     // 1) الولادات
     for (const a of [...farm.animals]) {
       if (a.pregnantUntil && a.pregnantUntil <= t) {
@@ -118,6 +123,8 @@ export function createAnimalSystem({ cfg, rng = Math.random, uuid, layout }) {
   }
   function simulate(farm, now) {
     const ev = [], S = stepMs(), cap = cfg.maxCatchUpSteps * S;
+    if (!farm.objects) farm.objects = [];
+    if (!farm.needsSince) farm.needsSince = farm.lastSim || now;   // (الخادم يضبطه عند التحميل؛ هذا احتياط للاستخدام المباشر)
     if (!farm.lastSim || farm.lastSim > now) farm.lastSim = now;
     let t = Math.max(farm.lastSim, now - cap);               // الغياب الأطول من السقف يقدّم العمر فقط
     while (t < now) { t = Math.min(now, t + S); step(farm, t, ev); }
@@ -130,7 +137,7 @@ export function createAnimalSystem({ cfg, rng = Math.random, uuid, layout }) {
   // ---- وصف للعميل ----
   function describe(a, now) {
     const f = ageDays(a, now) / maturity(a);
-    return { id: a.id, type: a.type, sex: a.sex, slot: a.slot, stage: stageOf(a, now), age: Math.round(ageDays(a, now) * dayMs()), mat: Math.round(maturity(a) * dayMs()), pregnant: !!a.pregnantUntil, frac: +Math.min(1, f).toFixed(4) };
+    return { id: a.id, type: a.type, sex: a.sex, slot: a.slot, stage: stageOf(a, now), age: Math.round(ageDays(a, now) * dayMs()), mat: Math.round(maturity(a) * dayMs()), pregnant: !!a.pregnantUntil, frac: +Math.min(1, f).toFixed(4), ...NEEDS.describeNeeds(a) };
   }
   // ---- التحقق من البيانات المحفوظة ----
   const num = (v, d = 0) => (Number.isFinite(v) ? v : d);
@@ -138,7 +145,7 @@ export function createAnimalSystem({ cfg, rng = Math.random, uuid, layout }) {
     if (!a || typeof a.id !== "string" || a.id.length > 64 || !TYPE_INFO[a.type]) return null;
     const info = TYPE_INFO[a.type], mat = SP[info.species].maturityDays;
     return { id: a.id, type: a.type, sex: a.type === "chick" ? (a.sex === "f" || a.sex === "m" ? a.sex : null) : info.sex, where: a.where === "farm" ? "farm" : "pickup", slot: Number.isInteger(a.slot) ? a.slot : 0,
-      bornAt: num(a.bornAt, now - mat * dayMs()), health: num(a.health, 100), hunger: num(a.hunger, 100), thirst: num(a.thirst, 100),
+      bornAt: num(a.bornAt, now - mat * dayMs()), health: Math.min(100, Math.max(1, num(a.health, 100))), hunger: Math.min(100, Math.max(0, num(a.hunger, 100))), thirst: Math.min(100, Math.max(0, num(a.thirst, 100))),
       pregnantUntil: num(a.pregnantUntil), litter: Math.max(0, Math.min(4, num(a.litter))), sire: typeof a.sire === "string" ? a.sire : null, nextBreedAt: num(a.nextBreedAt), nextEggAt: num(a.nextEggAt),
       hiddenSex: a.hiddenSex === "f" || a.hiddenSex === "m" ? a.hiddenSex : null, boughtAt: num(a.boughtAt) || undefined };
   }
@@ -146,5 +153,5 @@ export function createAnimalSystem({ cfg, rng = Math.random, uuid, layout }) {
     if (!e || typeof e.id !== "string" || e.id.length > 64) return null;
     return { id: e.id, hen: typeof e.hen === "string" ? e.hen : null, where: e.where === "farm" ? "farm" : "pickup", laidAt: num(e.laidAt), fertile: !!e.fertile, hatchAt: e.fertile ? num(e.hatchAt) : 0, x: num(e.x), z: num(e.z) };
   }
-  return { cfg, dayMs, stageOf, ageDays, isAdult, newAnimal, simulate, collectEgg, describe, freeSlot, slotPos, sanitizeAnimal, sanitizeEgg, speciesOf };
+  return { cfg, needs: NEEDS, dayMs, stageOf, ageDays, isAdult, newAnimal, simulate, collectEgg, describe, freeSlot, slotPos, sanitizeAnimal, sanitizeEgg, speciesOf };
 }

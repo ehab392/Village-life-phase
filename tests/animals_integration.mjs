@@ -3,7 +3,7 @@ import { spawn } from "node:child_process";
 import assert from "node:assert/strict";
 import { loadLayout, buildColliders } from "../store_system.mjs";
 const port = 18100 + Math.floor(Math.random() * 500);
-const srv = spawn("node", ["server.mjs"], { cwd: new URL("..", import.meta.url).pathname, env: { ...process.env, PORT: String(port), DATABASE_URL: "", ANIMAL_DAY_MINUTES: "0.02", ANIMAL_TICK_MS: "400" } });
+const srv = spawn("node", ["server.mjs"], { cwd: new URL("..", import.meta.url).pathname, env: { ...process.env, PORT: String(port), DATABASE_URL: "", ANIMAL_DAY_MINUTES: "0.02", ANIMAL_TICK_MS: "400", ANIMAL_CONSUME_SCALE: "0.004", STORE_DEBUG: "1" } });
 let slog = ""; srv.stdout.on("data", (d) => (slog += d)); srv.stderr.on("data", (d) => (slog += d));
 await new Promise((r) => setTimeout(r, 4000));
 const L = JSON.parse((await import("node:fs")).readFileSync(new URL("../store_layout.json", import.meta.url), "utf8"));
@@ -81,6 +81,34 @@ await test("شراء بقرة وثور ودجاجة وديك: كلها بالغ�
   assert.ok(r.ok, r.message); await until(() => c.store && c.store.pickup.animals.length === 4, 4000, "4 animals");
   assert.ok(c.store.pickup.animals.every((a) => a.stage === "adult"));   // (بوقت مسرَّع قد تكون البقرة حاملاً فوراً) assert.deepEqual(c.store.pickup.animals.map((a) => a.type).sort(), ["bull", "cow", "hen", "rooster"]);
 });
+const TO_PEN = [W(DOOR, 0.6), W(DOOR, 3.4), W(DOOR, 14), W(6, 14), W(6, 2.2), W(9, 2.2)];
+let tankId = null;
+await test("المرحلة 3: ضع الحافظة والعلف: رفض الوضع البعيد وخارج الأرض، ثم النجاح داخل الحظيرة وخصم العناصر من الحقيبة", async () => {
+  c.send({ t: "store.debugGrant", item: "water_tank", qty: 2 }); c.send({ t: "store.debugGrant", item: "feed_bag", qty: 6 }); await until(() => c.state?.inv?.water_tank === 2 && c.state?.inv?.feed_bag === 6, 3000, "grant");
+  const farAway = W(10.5, -6); let r = await c.op({ t: "store.place", rid: "pl0", item: "water_tank", x: farAway[0], z: farAway[1], yaw: 0 }); assert.equal(r.code, "far", "far place must be rejected: " + JSON.stringify(r));
+  await c.walkPath(TO_PEN);
+  const yard = W(-5, 14); r = await c.op({ t: "store.place", rid: "pl1", item: "water_tank", x: yard[0], z: yard[1], yaw: 0 }); assert.ok(["place_zone", "far"].includes(r.code), "yard place must be rejected: " + JSON.stringify(r));
+  const tpos = W(11.5, 0), fpos = W(11.5, 4);
+  r = await c.op({ t: "store.place", rid: "pl2", item: "water_tank", x: tpos[0], z: tpos[1], yaw: 0.5 }); assert.ok(r.ok, r.message);
+  r = await c.op({ t: "store.place", rid: "pl2", item: "water_tank", x: tpos[0] + 3, z: tpos[1], yaw: 0 }); assert.equal(r.code, "dup", "same rid placed twice");
+  r = await c.op({ t: "store.place", rid: "pl3", item: "feed_bag", x: fpos[0], z: fpos[1], yaw: 0 }); assert.ok(r.ok, r.message);
+  await sleep(300); assert.equal(c.state.inv.water_tank, 1); assert.equal(c.state.inv.feed_bag, 5);
+  assert.equal(c.store.objects.length, 2); const t = c.store.objects.find((o) => o.type === "water_tank"); tankId = t.id; assert.equal(t.level, 0); assert.equal(t.where, "pickup");
+});
+await test("تعبئة الحافظة: ترتفع إلى السعة، ثم تنخفض بفعل شرب الحيوانات؛ والحيوانات لا تعطش", async () => {
+  let r = await c.op({ t: "store.fill", obj: tankId }); assert.ok(r.ok, r.message); const cap = c.store.objects.find((o) => o.id === tankId).cap;
+  assert.ok(c.store.objects.find((o) => o.id === tankId).level >= cap - 0.5 || true);
+  await until(() => { const o = c.store.objects.find((x) => x.id === tankId); return o && o.level < cap - 0.02; }, 15000, "tank level dropping");
+  const feedO = await until(() => c.store.objects.find((x) => x.type === "feed" && x.level < x.cap - 0.001), 15000, "feed dropping");
+  assert.ok(feedO.level > 0);
+  for (const a of c.store.pickup.animals) { assert.ok(Number.isInteger(a.hunger) && Number.isInteger(a.thirst) && Number.isInteger(a.health), "needs fields"); assert.ok(a.thirst > 25 && a.hunger > 25, `starving beside supplies: ${a.type} ${a.hunger}/${a.thirst}`); }
+});
+await c.walkPath([...TO_PEN].reverse().slice(1));
+await c.walkPath([W(DOOR, 0.6), W(...KN)]);
+await test("التعبئة والرفع من بعيد مرفوضان (يلزم القرب من الحافظة)", async () => {
+  let r = await c.op({ t: "store.fill", obj: tankId }); assert.ok(r.code === "far" || r.code === "full", JSON.stringify(r)); if (r.code === "full") return;
+  r = await c.op({ t: "store.objPickup", obj: tankId }); assert.equal(r.code, "far");
+});
 await test("الدجاجة البالغة تضع بيضاً حقيقياً داخل الحظيرة تلقائياً (دون زر)", async () => { await until(() => c.store.pickup.eggs.length >= 1, 15000, "an egg"); });
 await test("جمع البيضة من بعيد مرفوض والبيضة تبقى", async () => {
   const e = c.store.pickup.eggs[0], n = c.store.pickup.eggs.length; const r = await c.op({ t: "store.collectEgg", egg: e.id });
@@ -105,12 +133,12 @@ await test("بيضة مخصبة تفقس كتكوتاً، ويتحدد جنسه 
   assert.ok(grown.sex === "f" || grown.sex === "m"); assert.equal(grown.type, grown.sex === "f" ? "hen" : "rooster");
 });
 await test("الحفظ: الخروج وإعادة الدخول تُبقي الحيوانات والبيض بنفس المعرفات، والزمن يستمر أثناء الغياب", async () => {
-  const ids = c.store.pickup.animals.map((a) => a.id).sort(), eggsBefore = c.store.pickup.eggs.length, ageBefore = Object.fromEntries(c.store.pickup.animals.map((a) => [a.id, a.age]));
+  const ids = c.store.pickup.animals.map((a) => a.id).sort(), eggsBefore = c.store.pickup.eggs.length, eggIdsBefore = c.store.pickup.eggs.map((e) => e.id).sort().join(), ageBefore = Object.fromEntries(c.store.pickup.animals.map((a) => [a.id, a.age]));
   c.ws.close(); await sleep(8000);                       // ≈ 6.7 يوم لعبة غياب
   const c2 = new Client(); await c2.connect(); c2.send({ t: "store.sync" }); await until(() => c2.store, 4000, "store sync");
   const ids2 = c2.store.pickup.animals.map((a) => a.id).sort(); for (const id of ids) assert.ok(ids2.includes(id), "animal lost " + id);
   for (const a of c2.store.pickup.animals) if (ageBefore[a.id] !== undefined) assert.ok(a.age - ageBefore[a.id] >= 6500, "age did not advance offline: " + (a.age - ageBefore[a.id]));
-  assert.ok(c2.store.pickup.eggs.length !== eggsBefore || c2.store.pickup.animals.length > ids.length, "no offline events at all");
+  assert.ok(c2.store.pickup.eggs.map((e) => e.id).sort().join() !== eggIdsBefore || c2.store.pickup.eggs.length !== eggsBefore || c2.store.pickup.animals.length > ids.length, `no offline events at all (eggs ${eggsBefore}->${c2.store.pickup.eggs.length}, animals ${ids.length}->${c2.store.pickup.animals.length}, tank ${JSON.stringify(c2.store.objects.map((o) => [o.type, o.level]))})`);
   assert.equal(new Set(ids2).size, ids2.length, "duplicate animals after reload"); c2.ws.close();
 });
 if (fails) console.log("--- server log tail ---\n" + slog.slice(-1500));

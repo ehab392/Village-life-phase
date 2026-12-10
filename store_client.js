@@ -32,7 +32,7 @@
   const glbCache = new Map();
   function fetchGLB(url) {
     if (!glbCache.has(url)) glbCache.set(url, (async () => {
-      const r = await fetch(url + "?v=10"); // نسخة الملف: تمنع بقاء نسخة قديمة في ذاكرة المتصفح
+      const r = await fetch(url + "?v=11"); // نسخة الملف: تمنع بقاء نسخة قديمة في ذاكرة المتصفح
       if (!r.ok) throw new Error(url + " " + r.status);
       const buf = await r.arrayBuffer(), dv = new DataView(buf);
       if (dv.getUint32(0, true) !== 0x46546c67) throw new Error("not a glb: " + url);
@@ -191,6 +191,10 @@
   const AMB = { cow: AMB_COW, bull: { ...AMB_COW, idle: [/^idle/i, /^eat_grass/i, /^tail_swish/i, /^head_shake/i] }, calf: AMB_COW, ewe: AMB_SHEEP, lamb: AMB_SHEEP, goat_doe: AMB_GOAT, goat_buck: AMB_GOAT, kid: AMB_GOAT, hen: AMB_BIRD, rooster: AMB_BIRD, chick1: AMB_BIRD, chick2: AMB_BIRD, chick3: AMB_BIRD };
   PG._AMB = AMB; // للاختبارات
   const animals = new Map(); // id -> { wrap, mixer, meta, recv, file, ... }
+  PG._animals = animals;     // يستخدمه farm_client.js (أشرطة الجوع والعطش) والاختبارات
+  PG.farmObjs = [];          // حافظات الماء وكومات العلف الموضوعة (يملؤها farm_client.js من قائمة الخادم)
+  const inv2 = (x, z) => ({ lx: (x - L.root.x) * YC - (z - L.root.z) * YS, lz: (x - L.root.x) * YS + (z - L.root.z) * YC });   // عالم → إحداثيات المتجر المحلية
+  PG.localOf = inv2;
   let storeRoot = null, TH = null;
   function slotPos(slot) {
     const P = L.animalPen, col = P.cols[slot % P.cols.length], row = Math.floor(slot / P.cols.length);
@@ -213,8 +217,24 @@
   }
   PG._visualOf = visualOf; // للاختبارات
   const liveAge = (o, now) => o.meta.age + (now - o.recv);
+  // ---- الشرب والأكل: يمشي الحيوان إلى أقرب حافظة (عند العطش) أو كومة علف (عند الجوع) في الحظيرة، ويقف بجانبها بحركة الشرب/الأكل ----
+  const REACH = { cow: 1.15, sheep: 0.85, goat: 0.8, chicken: 0.4 };
+  function goalFor(o, now) {
+    const m = o.meta, N = L.animalCfg.needs; if (!o.walkAct || m.thirst === undefined || now < (o.goalCool || 0)) return null;
+    const mine = (PG.farmObjs || []).filter((b) => b.where === "pickup" && b.level > 0.01);
+    const pick = (type) => { let best = null, bd = 1e9; for (const b of mine) { if (b.type !== type) continue; const q = inv2(b.x, b.z), d = Math.hypot(q.lx - o.x, q.lz - o.z); if (d < bd) { bd = d; best = { b, q }; } } return best; };
+    const wantW = m.thirst < N.drinkBelow + 15 ? pick("water_tank") : null, wantF = m.hunger < N.eatBelow + 15 ? pick("feed") : null;
+    const useW = wantW && o.drinkAct && (!wantF || m.thirst <= m.hunger || !o.eatAct), c = useW ? wantW : wantF && o.eatAct ? wantF : null; if (!c) return null;
+    const P = L.animalPen, reach = (REACH[SPECIES[m.type]] || 0.8) * (useW ? 1.0 : 0.9) * Math.max(0.6, visualOf(m, liveAge(o, now)).scale), dx = o.x - c.q.lx, dz = o.z - c.q.lz, dl = Math.hypot(dx, dz) || 1;
+    return { kind: useW ? "water_tank" : "feed", ox: c.q.lx, oz: c.q.lz, tx: Math.min(P.x1 - 0.7, Math.max(P.x0 + 0.7, c.q.lx + (dx / dl) * reach)), tz: Math.min(P.z1 - 0.7, Math.max(P.z0 + 0.7, c.q.lz + (dz / dl) * reach)) };
+  }
+  function startUse(o, now) {
+    const act = o.goal && (o.goal.kind === "water_tank" ? o.drinkAct : o.eatAct); if (!act) { o.until = 0; return; }
+    o.mode = "use"; o.until = now + 5000 + Math.random() * 4000; o.yaw = Math.atan2(o.goal.ox - o.x, o.goal.oz - o.z); o.wrap.rotation.y = o.yaw; fade(o, act);
+  }
   function ambientPick(o, now) {
     const P = L.animalPen, A_ = o.amb, rnd = Math.random;
+    const g = goalFor(o, now); if (g) { o.goal = g; o.tx = g.tx; o.tz = g.tz; o.mode = "goto"; o.until = now + 14000; fade(o, o.walkAct); return; }
     if (o.walkAct && rnd() < 0.4) {                       // مشي إلى نقطة قريبة داخل الحظيرة
       const ang = rnd() * Math.PI * 2, r = A_.radius * (0.4 + 0.6 * rnd());
       o.tx = Math.min(P.x1 - 0.9, Math.max(P.x0 + 0.9, o.home.x + Math.cos(ang) * r)); o.tz = Math.min(P.z1 - 0.9, Math.max(P.z0 + 0.9, o.home.z + Math.sin(ang) * r));
@@ -226,10 +246,10 @@
   }
   function fade(o, act) { if (o.cur === act) return; act.reset().setEffectiveWeight(1).fadeIn(0.35).play(); if (o.cur) o.cur.fadeOut(0.35); o.cur = act; }
   function ambientTick(o, dt, now) {
-    if (now > o.until) ambientPick(o, now);
-    if (o.mode !== "walk") return;
+    if (now > o.until) { if (o.mode === "use" || o.mode === "goto") o.goalCool = now + 12000 + Math.random() * 12000; ambientPick(o, now); }
+    if (o.mode !== "walk" && o.mode !== "goto") return;
     const dx = o.tx - o.x, dz = o.tz - o.z, d = Math.hypot(dx, dz);
-    if (d < 0.12) { o.until = 0; return; }
+    if (d < 0.12) { if (o.mode === "goto") startUse(o, now); else o.until = 0; return; }
     let dy = Math.atan2(dx, dz) - o.yaw; dy = Math.atan2(Math.sin(dy), Math.cos(dy));
     o.yaw += Math.max(-2 * dt, Math.min(2 * dt, dy));
     const sp = o.amb.speed * Math.max(0, 1 - Math.abs(dy) / 1.2);
@@ -243,7 +263,7 @@
     wrap.position.set(o.x ?? sp.x, 0.06, o.z ?? sp.z); wrap.rotation.y = o.yaw ?? (Math.random() - 0.5) * 2; wrap.scale.setScalar(vis.scale); wrap.add(model.scene); storeRoot.add(wrap);
     const amb = AMB[vis.file], mixer = new TH.AnimationMixer(model.scene), act = (re) => { const c = model.clips.find((c) => re.test(c.name)); return c ? mixer.clipAction(c) : null; };
     const idleActs = amb.idle.map(act).filter(Boolean);
-    Object.assign(o, { wrap, mixer, amb, idleActs: idleActs.length ? idleActs : [mixer.clipAction(model.clips[0])], walkAct: act(amb.walk), home: sp, x: o.x ?? sp.x, z: o.z ?? sp.z, yaw: o.yaw ?? wrap.rotation.y, mode: "idle", until: 0, cur: null, file: vis.file });
+    Object.assign(o, { wrap, mixer, amb, idleActs: idleActs.length ? idleActs : [mixer.clipAction(model.clips[0])], walkAct: act(amb.walk), drinkAct: act(/^drink/i), eatAct: act(/^(eat_grain|eat_grass|graze|peck_forage|peck|eat)/i), home: sp, x: o.x ?? sp.x, z: o.z ?? sp.z, yaw: o.yaw ?? wrap.rotation.y, mode: "idle", until: 0, cur: null, file: vis.file });
     wrap.userData = { animalId: m.id, type: m.type }; ambientPick(o, performance.now()); mixer.update(Math.random() * 2);
   }
   PG.syncAnimals = async function (list) {
@@ -389,7 +409,7 @@
 
   // ---------- بناء عالم المتجر ----------
   PG.attach = function (group, T, heightFn) {
-    TH = T;
+    TH = T; PG.T = T; PG.worldGroup = group; PG.heightFn = heightFn;
     storeRoot = new T.Group();
     storeRoot.position.set(L.root.x, L.rootY, L.root.z); storeRoot.rotation.y = yaw;
     group.add(storeRoot);
@@ -578,7 +598,7 @@
       const an = d.buy.animals.find((x) => x.type === a.type), nm = an ? an.name : a.type === "chick" ? "كتكوت" : a.type;
       const pct = Math.min(100, Math.round((a.frac || 0) * 100)), sex = a.sex === "f" ? "أنثى" : a.sex === "m" ? "ذكر" : "جنسه لم يتحدد بعد";
       g.append(h("div", { class: "row" }, h("div", { style: "font-size:34px" }, ANIMAL_ICON[a.type] || "🐤"), h("div", { class: "i" }, h("b", {}, nm + (a.pregnant ? " 🤰 حامل" : "")),
-        h("small", {}, `${STAGE_AR[a.stage] || a.stage} · ${sex} · نمو ${pct}% — في الحظيرة خارج المتجر`))));
+        h("small", {}, `${STAGE_AR[a.stage] || a.stage} · ${sex} · نمو ${pct}% — في الحظيرة خارج المتجر`), a.hunger === undefined ? null : h("small", { style: "display:block;margin-top:3px;color:" + (Math.min(a.hunger, a.thirst) < L.animalCfg.needs.minHunger || a.health < L.animalCfg.needs.minHealth ? "#ff9d9d" : "#b9e6b0") }, `🌾 الجوع ${a.hunger}% · 💧 العطش ${a.thirst}% · ❤️ الصحة ${a.health}%` + (a.hunger < L.animalCfg.needs.minHunger ? " — جائع" : "") + (a.thirst < L.animalCfg.needs.minThirst ? " — عطشان" : "")))));
     }
     return g;
   }
@@ -612,7 +632,7 @@
   PG.close = function () { UI.open = false; if (UI.el) UI.el.classList.remove("on"); };
   PG.onState = function (l) { PG.money = l.money; PG.inv = l.inv; if (UI.open) render(); if (SP && SP.open) sellRender(); };
   PG.onStore = function (l) {
-    PG.data = l; PG.syncAnimals(l.pickup.animals); PG.syncEggs(l.pickup.eggs || []); try { PG.syncSell(l.sell); } catch (e) { console.warn("[store] sell objects", e); }
+    PG.data = l; if (PG.onFarm) { try { PG.onFarm(l); } catch (e) { console.warn("[store] farm objects", e); } } PG.syncAnimals(l.pickup.animals); PG.syncEggs(l.pickup.eggs || []); try { PG.syncSell(l.sell); } catch (e) { console.warn("[store] sell objects", e); }
     for (const k of [...UI.cart.keys()]) if (!lineInfo(k)) UI.cart.delete(k);
     if (UI.open) render();
     if (SP && SP.open) sellRender();
