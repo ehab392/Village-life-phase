@@ -13,8 +13,9 @@
   const OB = L.animalCfg.objects, NEEDS = L.animalCfg.needs, A = "store_assets/";
   const YC = Math.round(Math.cos(L.root.yaw)), YS = Math.round(Math.sin(L.root.yaw));
   const worldOf = (lx, lz) => ({ x: L.root.x + lx * YC + lz * YS, z: L.root.z - lx * YS + lz * YC });
-  const MODEL = { water_tank: A + OB.water_tank.model, feed: A + OB.feed.model }, SCALE = { water_tank: OB.water_tank.scale, feed: OB.feed.scale };
-  const ITEM_OF = { water_tank: "water_tank", feed: "feed_bag" }, TYPE_OF_ITEM = { water_tank: "water_tank", feed_bag: "feed" };
+  const MODEL = { water_tank: A + OB.water_tank.model, water_bucket: A + OB.water_bucket.model, feed: A + OB.feed.model }, SCALE = { water_tank: OB.water_tank.scale, water_bucket: OB.water_bucket.scale, feed: OB.feed.scale };
+  const TYPE_OF_ITEM = { water_tank: "water_tank", milk_bucket_small: "water_bucket", feed_bag: "feed" };
+  const carry = () => (PG.data && PG.data.carry) || { water: 0, cap: OB.water_bucket.capacity }, invCount = (id) => (PG.inv && PG.inv[id]) || 0;
   const fmt = (n) => new Intl.NumberFormat("ar-EG").format(Math.round(n));
   const send = (o) => PG.conn && PG.conn.send(o);
   const rid = () => "r" + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
@@ -73,7 +74,7 @@
       try {
         const m = (await template(b.type)).clone(true), grp = new PG.T.Group(); grp.add(m);
         grp.position.set(b.x, planeY(b), b.z); grp.rotation.y = b.yaw || 0; grp.scale.setScalar(SCALE[b.type]);
-        const sp = makeSprite(PG.T, 300, 56 + 0, 1.5, 0.28); sp.position.y = b.type === "water_tank" ? 0.95 : 1.15; grp.add(sp);
+        const sp = makeSprite(PG.T, 300, 56 + 0, 1.5, 0.28); sp.position.y = b.type === "water_tank" ? 0.95 : b.type === "water_bucket" ? 0.85 : 1.15; grp.add(sp);
         if (objs.get(b.id) !== rec) continue;                 // أُزيل أثناء التحميل
         PG.worldGroup.add(grp); rec.grp = grp; rec.sprite = sp; rec.pending = false;
       } catch (e) { console.warn("[farm] model failed", b.type, e); objs.delete(b.id); }
@@ -86,7 +87,7 @@
       o.grp.visible = d < 140;
       if (b.type === "feed") o.grp.scale.setScalar(SCALE.feed * (0.45 + 0.55 * f));      // الكيس يصغر كلما أُكل منه
       o.sprite.visible = d < 12;
-      if (o.sprite.visible) { const key = b.type + Math.round(b.level * 2); const isW = b.type === "water_tank"; paint(o.sprite, key, [{ icon: isW ? "💧" : "🌾", frac: f, color: lvlColor(f), text: `${Math.round(b.level)}/${b.cap}` + (isW ? " ل" : " كجم") }]); }
+      if (o.sprite.visible) { const key = b.type + Math.round(b.level * 2); const isW = b.type !== "feed"; paint(o.sprite, key, [{ icon: isW ? "💧" : "🌾", frac: f, color: lvlColor(f), text: `${Math.round(b.level)}/${b.cap}` + (isW ? " ل" : " كجم") }]); }
     }
   }
 
@@ -156,7 +157,7 @@
         h("button", { class: "x", onclick: endPlacement }, "✖ إلغاء")), h("div", { style: "font-size:12px;color:#aab;margin-top:6px" }, "تحرّك وانظر إلى المكان المطلوب — Enter للتأكيد · R للتدوير · Esc للإلغاء"));
       document.body.append(P.panel);
     }
-    P.title.textContent = P.type === "water_tank" ? "💧 ضع حافظة الماء" : "🌾 ضع كيس العلف"; P.panel.style.display = "block";
+    P.title.textContent = P.type === "water_tank" ? "💧 ضع حافظة الماء" : P.type === "water_bucket" ? "🪣 ضع الدلو" : "🌾 ضع كيس العلف"; P.panel.style.display = "block";
   }
   window.addEventListener("keydown", (e) => {
     if (!P.on) return;
@@ -167,9 +168,10 @@
   // ---------- زر «استخدام» في الحقيبة ----------
   PG.invTip = function (id, tipEl, closeInv) {
     if (!TYPE_OF_ITEM[id] || !tipEl) return; ensureCss();
-    const isW = id === "water_tank";
-    tipEl.append(h("div", { class: "muted", style: "margin-top:6px" }, isW ? "ضعها في حظيرة الاستلام أو أرضك، ثم عبّئها بالماء." : "انثره في مكان تأكل منه الحيوانات تلقائياً (يتناقص مع استهلاكها)."),
-      h("button", { class: "pgfm-use", onclick: () => { closeInv(); startPlacement(id); } }, isW ? "استخدام — وضع الحافظة" : "استخدام — وضع العلف"));
+    const kind = TYPE_OF_ITEM[id], c = carry();
+    const note = kind === "water_tank" ? "ضعها في حظيرة الاستلام أو أرضك، ثم املأ دلوك منها." : kind === "water_bucket" ? `ملء الدلو من الحافظة ثم وضعه على الأرض لتشرب منه الحيوانات. الماء في دلوك الآن: ${Math.round(c.water)}/${c.cap} لتر.` : "انثره في مكان تأكل منه الحيوانات تلقائياً (يتناقص مع استهلاكها).";
+    tipEl.append(h("div", { class: "muted", style: "margin-top:6px" }, note),
+      h("button", { class: "pgfm-use", onclick: () => { closeInv(); startPlacement(id); } }, kind === "water_tank" ? "استخدام — وضع الحافظة" : kind === "water_bucket" ? "استخدام — وضع الدلو" : "استخدام — وضع العلف"));
   };
 
   // ---------- لوحة القرب من الحافظة/العلف: تعبئة ورفع ----------
@@ -184,12 +186,21 @@
     const b = P.on || (PG.isOpen && PG.isOpen()) ? null : nearest();
     if (!b) { if (nearPanel) nearPanel.style.display = "none"; nearKey = ""; return; }
     ensureCss(); if (!nearPanel) { nearPanel = h("div", { id: "pgfm-near" }); document.body.append(nearPanel); }
-    const key = b.id + ":" + Math.round(b.level * 2); if (key === nearKey && nearPanel.style.display === "block") return; nearKey = key;
+    const c = carry(), key = [b.id, Math.round(b.level * 2), Math.round(c.water * 2), invCount("milk_bucket_small")].join(":"); if (key === nearKey && nearPanel.style.display === "block") return; nearKey = key;
     nearPanel.textContent = "";
+    const hasBucket = invCount("milk_bucket_small") > 0, carryLine = hasBucket ? h("div", { style: "font-size:12.5px;color:#b9e6b0;margin-top:4px" }, `🪣 ماء دلوك: ${fmt(c.water)} / ${fmt(c.cap)} لتر`) : null;
     if (b.type === "water_tank") {
       const full = b.level >= b.cap - 0.05;
-      nearPanel.append(h("b", {}, `💧 حافظة الماء: ${fmt(b.level)} / ${fmt(b.cap)} لتر`), h("div", { class: "row" },
-        h("button", { onclick: () => send({ t: "store.fill", obj: b.id }), disabled: full ? "disabled" : null }, full ? "ممتلئة" : "💧 تعبئة"), h("button", { class: "s", onclick: () => send({ t: "store.objPickup", obj: b.id }) }, "رفع الحافظة")));
+      nearPanel.append(h("b", {}, `💧 حافظة الماء: ${fmt(b.level)} / ${fmt(b.cap)} لتر`), carryLine, h("div", { class: "row" },
+        h("button", { onclick: () => send({ t: "store.fill", obj: b.id }), disabled: full ? "disabled" : null }, full ? "ممتلئة" : "💧 تعبئة الحافظة"),
+        hasBucket ? h("button", { onclick: () => send({ t: "store.fillBucket", obj: b.id }), disabled: c.water >= c.cap - 0.05 || b.level < 0.05 ? "disabled" : null }, "🪣 ملء الدلو") : null,
+        h("button", { class: "s", onclick: () => send({ t: "store.objPickup", obj: b.id }) }, "رفع الحافظة")));
+      if (!hasBucket) nearPanel.append(h("div", { style: "font-size:12px;color:#b9bcc2;margin-top:4px" }, "اشترِ دلواً من المتجر لتنقل الماء إلى الحيوانات"));
+    } else if (b.type === "water_bucket") {
+      const full = b.level >= b.cap - 0.05;
+      nearPanel.append(h("b", {}, `🪣 دلو الشرب: ${fmt(b.level)} / ${fmt(b.cap)} لتر`), carryLine, h("div", { class: "row" },
+        hasBucket ? h("button", { onclick: () => send({ t: "store.pour", obj: b.id }), disabled: full || c.water < 0.05 ? "disabled" : null }, full ? "ممتلئ" : "💧 صبّ الماء") : null, h("button", { class: "s", onclick: () => send({ t: "store.objPickup", obj: b.id }) }, "رفع الدلو")));
+      if (!hasBucket) nearPanel.append(h("div", { style: "font-size:12px;color:#b9bcc2;margin-top:4px" }, "لصب الماء تحتاج دلواً آخر في حقيبتك"));
     } else nearPanel.append(h("b", {}, `🌾 علف: ${fmt(b.level)} / ${fmt(b.cap)} كجم`), h("div", { style: "font-size:12px;color:#b9bcc2;margin-top:4px" }, "تأكل منه الحيوانات تلقائياً"));
     nearPanel.style.display = "block";
   }
@@ -199,7 +210,7 @@
   PG.onResult = function (l) {
     if (prevResult) prevResult(l);
     if (P.on) { if (l.ok && /^وضعت/.test(l.message || "")) { endPlacement(); toast(l.message); } else if (!l.ok) toast(l.message, true); return; }
-    if (l && /^(عبّأت|رفعت)/.test(l.message || "")) toast(l.message); else if (l && !l.ok && /(الحافظة|اقترب|الحقيبة)/.test(l.message || "")) toast(l.message, true);
+    if (l && /^(عبّأت|رفعت|ملأت|صببت)/.test(l.message || "")) toast(l.message); else if (l && !l.ok && /(الحافظة|اقترب|الحقيبة|دلو)/.test(l.message || "")) toast(l.message, true);
   };
   PG.onFarm = function (l) { syncObjects(l.objects || []); };
   if (PG.data && PG.data.objects) syncObjects(PG.data.objects);

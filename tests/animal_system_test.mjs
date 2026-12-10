@@ -5,7 +5,7 @@ const root = new URL("..", import.meta.url).pathname, cfg = JSON.parse(readFileS
 const mk = (seed = 1) => { let s = seed; const rng = () => (s = (s * 1664525 + 1013904223) % 4294967296) / 4294967296; let n = 0; return createAnimalSystem({ cfg, rng, uuid: () => "id" + ++n, layout }); };
 const T0 = 1_000_000_000_000;
 // مزرعة الاختبار فيها حافظة وعلف لا ينفدان (حتى لا تجوع الحيوانات في اختبارات التكاثر والبيض)، واختبارات الاحتياجات في animal_needs_test.mjs
-const supplies = () => [{ id: "t-inf", type: "water_tank", x: 0, z: 0, yaw: 0, where: "pickup", level: 1e12 }, { id: "f-inf", type: "feed", x: 1, z: 1, yaw: 0, where: "pickup", level: 1e12 }];
+const supplies = () => [{ id: "t-inf", type: "water_bucket", x: 0, z: 0, yaw: 0, where: "pickup", level: 1e12 }, { id: "f-inf", type: "feed", x: 1, z: 1, yaw: 0, where: "pickup", level: 1e12 }];
 const D = (S) => S.dayMs(), farmOf = () => ({ animals: [], eggs: [], objects: supplies(), lastSim: T0, needsSince: T0 });
 const run = (S, f, from, days) => { f.lastSim = from; return S.simulate(f, from + days * D(S)); };
 const add = (S, f, type, now, o = {}) => { const slot = S.freeSlot(f, "pickup"); const a = S.newAnimal(type, now, { adult: true, slot, ...o }); f.animals.push(a); return a; };

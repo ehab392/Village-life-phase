@@ -54,6 +54,24 @@ with sync_playwright() as p:
     check('تحديث الكمية وإزالة الكومة المنتهية من العالم', pg.evaluate("PG_Store.farmObjects.size === 1 && PG_Store.farmObjs[0].level === 0"))
     pg.evaluate("PG_Store.pos = { x: __a.x + 40, y: 65, z: __a.z }"); pg.wait_for_timeout(300)
     check('لوحة القرب تختفي عند الابتعاد', pg.evaluate("document.getElementById('pgfm-near').style.display === 'none'"))
+    # 2b) الدلو: يملأ من الحافظة، يوضع، يُصبّ فيه
+    r = pg.evaluate("""() => { const tip = document.createElement('div'); PG_Store.data = { carry: { water: 4, cap: 10 } }; PG_Store.inv = { milk_bucket_small: 1 };
+      PG_Store.invTip('milk_bucket_small', tip, () => {}); return [!!tip.querySelector('.pgfm-use'), /4\\/10/.test(tip.textContent)]; }""")
+    check('زر استخدام للدلو يعرض ماء الدلو المحمول', r == [True, True], r)
+    pg.evaluate("""() => { PG_Store.pos = { x: __a.x, y: 65, z: __a.z }; PG_Store.onFarm({ objects: [
+      { id: 'T2', type: 'water_tank', x: __a.x, z: __a.z - 1.5, yaw: 0, where: 'pickup', level: 18, cap: 20 },
+      { id: 'B2', type: 'water_bucket', x: __a.x + 40, z: __a.z, yaw: 0, where: 'pickup', level: 3, cap: 10 } ] }); }""")
+    pg.wait_for_timeout(500)
+    check('عند الحافظة ومعك دلو: تظهر أزرار تعبئة الحافظة وملء الدلو والرفع', pg.evaluate("[...document.querySelectorAll('#pgfm-near button')].map(b => b.textContent).join('|')") == '💧 تعبئة الحافظة|🪣 ملء الدلو|رفع الحافظة')
+    pg.evaluate("sent.length = 0; document.querySelectorAll('#pgfm-near button')[1].click()")
+    check('زر ملء الدلو يرسل store.fillBucket', pg.evaluate("sent[0] && sent[0].t === 'store.fillBucket' && sent[0].obj === 'T2'"))
+    pg.evaluate("PG_Store.pos = { x: __a.x + 40, y: 65, z: __a.z + 1 }"); pg.wait_for_timeout(500)
+    check('عند الدلو الموضوع: صبّ ورفع', pg.evaluate("[...document.querySelectorAll('#pgfm-near button')].map(b => b.textContent).join('|')") == '💧 صبّ الماء|رفع الدلو')
+    pg.evaluate("sent.length = 0; document.querySelectorAll('#pgfm-near button')[0].click(); document.querySelectorAll('#pgfm-near button')[1].click()")
+    check('صبّ ورفع الدلو يرسلان الطلبين الصحيحين', pg.evaluate("JSON.stringify(sent.map(s => [s.t, s.obj]))") == '[["store.pour","B2"],["store.objPickup","B2"]]')
+    pg.evaluate("PG_Store.inv = {}"); pg.wait_for_timeout(400)
+    check('بلا دلو في الحقيبة: لا زر صبّ', pg.evaluate("[...document.querySelectorAll('#pgfm-near button')].map(b => b.textContent).join('|')") == 'رفع الدلو')
+    pg.evaluate("PG_Store.pos = { x: __a.x, y: 65, z: __a.z }")
     # 3) أشرطة الجوع والعطش فوق الحيوانات
     pg.evaluate("""() => { PG_Store.pos = { x: __a.x, y: 65, z: __a.z }; const w = new T.Group(); w.scale = { x: 1 };
       PG_Store._animals.set('c1', { wrap: w, x: 0, z: 0, meta: { type: 'cow', hunger: 20, thirst: 90, health: 100 } });

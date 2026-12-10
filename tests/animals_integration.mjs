@@ -82,9 +82,9 @@ await test("شراء بقرة وثور ودجاجة وديك: كلها بالغ�
   assert.ok(c.store.pickup.animals.every((a) => a.stage === "adult"));   // (بوقت مسرَّع قد تكون البقرة حاملاً فوراً) assert.deepEqual(c.store.pickup.animals.map((a) => a.type).sort(), ["bull", "cow", "hen", "rooster"]);
 });
 const TO_PEN = [W(DOOR, 0.6), W(DOOR, 3.4), W(DOOR, 14), W(6, 14), W(6, 2.2), W(9, 2.2)];
-let tankId = null;
+let tankId = null, bucketId = null;
 await test("المرحلة 3: ضع الحافظة والعلف: رفض الوضع البعيد وخارج الأرض، ثم النجاح داخل الحظيرة وخصم العناصر من الحقيبة", async () => {
-  c.send({ t: "store.debugGrant", item: "water_tank", qty: 2 }); c.send({ t: "store.debugGrant", item: "feed_bag", qty: 6 }); await until(() => c.state?.inv?.water_tank === 2 && c.state?.inv?.feed_bag === 6, 3000, "grant");
+  c.send({ t: "store.debugGrant", item: "water_tank", qty: 2 }); c.send({ t: "store.debugGrant", item: "feed_bag", qty: 6 }); c.send({ t: "store.debugGrant", item: "milk_bucket_small", qty: 2 }); await until(() => c.state?.inv?.water_tank === 2 && c.state?.inv?.feed_bag === 6 && c.state?.inv?.milk_bucket_small === 2, 3000, "grant");
   const farAway = W(10.5, -6); let r = await c.op({ t: "store.place", rid: "pl0", item: "water_tank", x: farAway[0], z: farAway[1], yaw: 0 }); assert.equal(r.code, "far", "far place must be rejected: " + JSON.stringify(r));
   await c.walkPath(TO_PEN);
   const yard = W(-5, 14); r = await c.op({ t: "store.place", rid: "pl1", item: "water_tank", x: yard[0], z: yard[1], yaw: 0 }); assert.ok(["place_zone", "far"].includes(r.code), "yard place must be rejected: " + JSON.stringify(r));
@@ -94,11 +94,16 @@ await test("المرحلة 3: ضع الحافظة والعلف: رفض الوض�
   r = await c.op({ t: "store.place", rid: "pl3", item: "feed_bag", x: fpos[0], z: fpos[1], yaw: 0 }); assert.ok(r.ok, r.message);
   await sleep(300); assert.equal(c.state.inv.water_tank, 1); assert.equal(c.state.inv.feed_bag, 5);
   assert.equal(c.store.objects.length, 2); const t = c.store.objects.find((o) => o.type === "water_tank"); tankId = t.id; assert.equal(t.level, 0); assert.equal(t.where, "pickup");
+  const bpos = W(11.5, 2); r = await c.op({ t: "store.place", rid: "pl4", item: "milk_bucket_small", x: bpos[0], z: bpos[1], yaw: 0 }); assert.ok(r.ok, r.message);
+  await sleep(300); const b = c.store.objects.find((o) => o.type === "water_bucket"); assert.ok(b, "bucket not placed"); bucketId = b.id; assert.equal(b.level, 0, "empty bucket placed"); assert.equal(c.state.inv.milk_bucket_small, 1);
 });
 await test("تعبئة الحافظة: ترتفع إلى السعة، ثم تنخفض بفعل شرب الحيوانات؛ والحيوانات لا تعطش", async () => {
-  let r = await c.op({ t: "store.fill", obj: tankId }); assert.ok(r.ok, r.message); const cap = c.store.objects.find((o) => o.id === tankId).cap;
-  assert.ok(c.store.objects.find((o) => o.id === tankId).level >= cap - 0.5 || true);
-  await until(() => { const o = c.store.objects.find((x) => x.id === tankId); return o && o.level < cap - 0.02; }, 15000, "tank level dropping");
+  let r = await c.op({ t: "store.pour", obj: bucketId }); assert.equal(r.code, "empty", "pour with empty carried bucket: " + JSON.stringify(r));
+  r = await c.op({ t: "store.fillBucket", obj: tankId }); assert.equal(r.code, "empty", "empty source tank must not fill buckets: " + JSON.stringify(r));
+  r = await c.op({ t: "store.fill", obj: tankId }); assert.ok(r.ok, r.message); await sleep(200); assert.equal(c.store.objects.find((o) => o.id === tankId).level, c.store.objects.find((o) => o.id === tankId).cap);
+  r = await c.op({ t: "store.fillBucket", obj: tankId }); assert.ok(r.ok, r.message); await sleep(200); assert.ok(c.store.carry.water > 9.9, "carry " + JSON.stringify(c.store.carry)); assert.ok(c.store.objects.find((o) => o.id === tankId).level < 11, "source tank did not drop");
+  r = await c.op({ t: "store.pour", obj: bucketId }); assert.ok(r.ok, r.message); await sleep(200); const cap = c.store.objects.find((o) => o.id === bucketId).cap; assert.ok(c.store.objects.find((o) => o.id === bucketId).level > cap - 0.5, "bucket not filled"); assert.ok(c.store.carry.water < 0.2);
+  await until(() => { const o = c.store.objects.find((x) => x.id === bucketId); return o && o.level < cap - 0.02; }, 15000, "bucket level dropping (animals drinking)");
   const feedO = await until(() => c.store.objects.find((x) => x.type === "feed" && x.level < x.cap - 0.001), 15000, "feed dropping");
   assert.ok(feedO.level > 0);
   for (const a of c.store.pickup.animals) { assert.ok(Number.isInteger(a.hunger) && Number.isInteger(a.thirst) && Number.isInteger(a.health), "needs fields"); assert.ok(a.thirst > 25 && a.hunger > 25, `starving beside supplies: ${a.type} ${a.hunger}/${a.thirst}`); }

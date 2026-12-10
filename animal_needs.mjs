@@ -3,15 +3,16 @@
 // المبدأ: لكل حيوان احتياج يومي (ماء/علف) يتناسب مع نوعه وحجمه (عمره). يهبط الجوع والعطش مع الزمن، فإذا نزل تحت العتبة
 // يأكل/يشرب تلقائياً من العلف/الحافظة الموجودين في مكانه نفسه (where) حتى يمتلئ، وينقص مخزون الحافظة/الكومة بمقدار ما استهلك.
 
-export const OBJECT_TYPES = { water_tank: { item: "water_tank", resource: "water" }, feed: { item: "feed_bag", resource: "food" } };
-export const ITEM_TO_OBJECT = { water_tank: "water_tank", feed_bag: "feed" };
+// water_tank = مصدر الماء (تُملأ منها الدلاء)، water_bucket = الدلو الموضوع: منه تشرب الحيوانات، feed = كومة علف
+export const OBJECT_TYPES = { water_tank: { item: "water_tank", resource: "source" }, water_bucket: { item: "milk_bucket_small", resource: "water" }, feed: { item: "feed_bag", resource: "food" } };
+export const ITEM_TO_OBJECT = { water_tank: "water_tank", milk_bucket_small: "water_bucket", feed_bag: "feed" };
 
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 const num = (v, d = 0) => (Number.isFinite(v) ? v : d);
 
 export function createNeedsSystem({ cfg, speciesOf, ageFrac, uuid }) {
   const N = cfg.needs, O = cfg.objects, SP = cfg.species;
-  const capacityOf = (type) => (type === "water_tank" ? O.water_tank.capacity : O.feed.capacity);
+  const capacityOf = (type) => O[type === "feed" ? "feed" : type].capacity;
 
   // ---------- احتياج الحيوان اليومي (يتناسب مع الحجم فيكبر مع العمر ويختلف بين النوع والآخر) ----------
   function sizeFactor(frac) { return N.sizeMin + (1 - N.sizeMin) * clamp(frac, 0, 1); }
@@ -22,9 +23,9 @@ export function createNeedsSystem({ cfg, speciesOf, ageFrac, uuid }) {
   const hungerDecayPerDay = () => 100 / N.hungerEmptyDays, thirstDecayPerDay = () => 100 / N.thirstEmptyDays;
 
   // ---------- كائنات المزرعة ----------
-  function newObject(type, { x, z, yaw = 0, where }) {
+  function newObject(type, { x, z, yaw = 0, where, level }) {
     if (!OBJECT_TYPES[type]) throw new Error("unknown object type " + type);
-    return { id: uuid(), type, x, z, yaw, where, level: type === "feed" ? capacityOf("feed") : 0 };
+    return { id: uuid(), type, x, z, yaw, where, level: clamp(level ?? (type === "feed" ? capacityOf("feed") : 0), 0, capacityOf(type)) };
   }
   function sanitizeObject(o) {
     if (!o || typeof o.id !== "string" || o.id.length > 64 || !OBJECT_TYPES[o.type]) return null;
@@ -60,7 +61,7 @@ export function createNeedsSystem({ cfg, speciesOf, ageFrac, uuid }) {
       if (a.thirst > N.drinkBelow) continue;
       const perPoint = profile(a, t).water / thirstDecayPerDay();               // لتر لكل نقطة عطش
       let want = (N.fillTo - a.thirst) * perPoint;
-      for (const o of pools("water_tank", a.where)) { if (want <= 1e-9) break; const take = Math.min(want, o.level); o.level -= take; want -= take; a.thirst += take / perPoint; consumed = true; if (o.level <= 1e-9) { o.level = 0; ev.push({ t: "tank_empty", obj: o.id }); } }
+      for (const o of pools("water_bucket", a.where)) { if (want <= 1e-9) break; const take = Math.min(want, o.level); o.level -= take; want -= take; a.thirst += take / perPoint; consumed = true; if (o.level <= 1e-9) { o.level = 0; ev.push({ t: "bucket_empty", obj: o.id }); } }
     }
     for (const a of byNeed("hunger")) {
       if (a.hunger > N.eatBelow) continue;

@@ -11,7 +11,7 @@ const mk = (seed = 1) => { let s = seed; const rng = () => (s = (s * 1664525 + 1
 const T0 = 1_000_000_000_000, D = (S) => S.dayMs();
 const farmOf = (objects = []) => ({ animals: [], eggs: [], objects, lastSim: T0, needsSince: T0 });
 const add = (S, f, type, now = T0, o = {}) => { const a = S.newAnimal(type, now, { adult: true, slot: S.freeSlot(f, "pickup"), ...o }); f.animals.push(a); return a; };
-const tank = (level, where = "pickup", id = "tank1") => ({ id, type: "water_tank", x: 0, z: 0, yaw: 0, where, level });
+const tank = (level, where = "pickup", id = "tank1") => ({ id, type: "water_bucket", x: 0, z: 0, yaw: 0, where, level });
 const feed = (level, where = "pickup", id = "feed1") => ({ id, type: "feed", x: 1, z: 1, yaw: 0, where, level });
 const run = (S, f, days) => S.simulate(f, f.lastSim + days * D(S));
 let pass = 0, fails = 0; const T = []; const test = (n, fn) => T.push([n, fn]);
@@ -43,7 +43,7 @@ test("الاستهلاك يختلف بالنوع والحجم والعمر: بق
 });
 test("الحافظة الفارغة: يُبلَّغ عنها، ثم يعطش الحيوان؛ وبعد التعبئة يشرب من جديد", () => {
   const S = mk(), f = farmOf([tank(3), feed(1e6)]), cow = add(S, f, "cow"); const ev = run(S, f, 3);
-  assert.ok(ev.some((e) => e.t === "tank_empty" && e.obj === "tank1"), "no empty event"); assert.equal(f.objects.find((o) => o.id === "tank1").level, 0); assert.equal(cow.thirst, 0, "should be thirsty with an empty tank");
+  assert.ok(ev.some((e) => e.t === "bucket_empty" && e.obj === "tank1"), "no empty event"); assert.equal(f.objects.find((o) => o.id === "tank1").level, 0); assert.equal(cow.thirst, 0, "should be thirsty with an empty tank");
   f.objects.find((o) => o.id === "tank1").level = 20; run(S, f, 1); assert.ok(cow.thirst > 80, "did not drink after refill: " + cow.thirst);
 });
 test("كومة العلف تنقص ثم تختفي عند النفاد (لا كيس فارغ في الحقيبة ولا في العالم)", () => {
@@ -82,13 +82,13 @@ test("وصف الحيوان للعميل يحمل الجوع والعطش وال
 
 // ---------------- وضع/تعبئة/رفع الكائنات (منطق المتجر) ----------------
 const def = (id, name, kind, base, stack, icon, desc) => [id, { id, name, kind, base, stack, icon, desc }];
-const ITEMS = Object.fromEntries([def("axe", "فأس", "tool", 60, 1, "", "")]);
+const ITEMS = Object.fromEntries([def("axe", "فأس", "tool", 60, 1, "", ""), def("water_tank", "حافظة", "placeable", 250, 5, "", ""), def("milk_bucket_small", "دلو", "tool", 40, 1, "", ""), def("feed_bag", "علف", "feed", 30, 20, "", "")]);
 const INV_SLOTS = 30, MAX_MONEY = 1e9, stacksOf = (inv) => Object.entries(inv).reduce((s, [id, n]) => s + Math.ceil(n / (ITEMS[id]?.stack ?? 1)), 0);
 const canAdd = (inv, id, q) => !!ITEMS[id] && Number.isInteger(q) && q >= 1 && stacksOf({ ...inv, [id]: (inv[id] ?? 0) + q }) <= INV_SLOTS;
 const addItem = (inv, id, q) => { if (!canAdd(inv, id, q)) return false; inv[id] = (inv[id] ?? 0) + q; return true; };
 const removeItem = (inv, id, q) => { if (!Number.isInteger(q) || q < 1 || (inv[id] ?? 0) < q) return false; inv[id] -= q; if (!inv[id]) delete inv[id]; return true; };
 const ST = createStoreSystem({ ITEMS, def, canAdd, addItem, removeItem, MAX_MONEY, randomUUID, animalCfg: cfg, layout });
-const penW = (x, z) => ({ money: 0, inv: { water_tank: 2, feed_bag: 5 }, farm: ST.sanitizeFarm(), pos: { x, z }, zoneOf: (px, pz) => (Math.abs(px) < 10 && Math.abs(pz) < 10 ? "pickup" : Math.abs(px - 100) < 30 ? "farm" : null), blockedAt: (px, pz) => Math.hypot(px - 5, pz - 5) < 1 });
+const penW = (x, z) => ({ money: 0, inv: { water_tank: 2, feed_bag: 5, milk_bucket_small: 3 }, farm: ST.sanitizeFarm(), pos: { x, z }, zoneOf: (px, pz) => (Math.abs(px) < 10 && Math.abs(pz) < 10 ? "pickup" : Math.abs(px - 100) < 30 ? "farm" : null), blockedAt: (px, pz) => Math.hypot(px - 5, pz - 5) < 1 });
 let r = 0; const rid = () => "p" + ++r;
 
 test("وضع حافظة الماء: يُخصم العنصر من الحقيبة وتظهر في العالم فارغة ثم تُعبّأ فتمتلئ", () => {
@@ -133,5 +133,22 @@ test("قائمة الجهاز تشمل الكائنات والحيوانات ب�
   assert.equal(l.objects.length, 1); assert.equal(l.objects[0].cap, cfg.objects.water_tank.capacity); assert.ok(["hunger", "thirst", "health"].every((k) => k in l.pickup.animals[0]));
 });
 
+test("الدلو: تملؤه من الحافظة (تنقص الحافظة)، تضعه على الأرض بما فيه، تصبّ فيه، ترفعه فيعود ماؤه", () => {
+  const w = penW(0, 0), bc = cfg.objects.water_bucket.capacity; ST.placeObject(w, "water_tank", 3, 0, 0, rid()); const tk = w.farm.objects[0]; tk.level = 15;
+  assert.equal(ST.fillBucket({ ...w, inv: {} }, tk.id).code, "no_bucket"); assert.equal(ST.fillBucket({ ...w, pos: { x: -9, z: -9 } }, tk.id).code, "far");
+  let r = ST.fillBucket(w, tk.id); assert.ok(r.ok, r.message); assert.equal(w.farm.bucketWater, bc); assert.equal(tk.level, 15 - bc); assert.equal(ST.fillBucket(w, tk.id).code, "full");
+  r = ST.placeObject(w, "milk_bucket_small", -3, 0, 0, rid()); assert.ok(r.ok, r.message); const bk = w.farm.objects.find((o) => o.type === "water_bucket"); assert.equal(bk.level, bc); assert.equal(w.farm.bucketWater, 0); assert.equal(w.inv.milk_bucket_small, 2);
+  assert.equal(ST.pourBucket(w, bk.id).code, "empty"); bk.level = 2; tk.level = 20; ST.fillBucket(w, tk.id); r = ST.pourBucket(w, bk.id); assert.ok(r.ok); assert.equal(bk.level, bc); assert.ok(Math.abs(w.farm.bucketWater - 2) < 1e-6, "poured only what fits: " + w.farm.bucketWater);
+  assert.equal(ST.pourBucket(w, bk.id).code, "full"); bk.level = 4; w.farm.bucketWater = 0; assert.ok(ST.pickupTank(w, bk.id).ok); assert.equal(w.farm.bucketWater, 4); assert.equal(w.inv.milk_bucket_small, 3);
+  assert.equal(ST.pourBucket(w, "nope").code, "bad_request");
+});
+test("الحيوان يشرب من الدلو فقط (لا من الحافظة مباشرة)، ويفرغ الدلو فيعطش", () => {
+  const S = mk(), f = farmOf([{ id: "src", type: "water_tank", x: 0, z: 0, yaw: 0, where: "pickup", level: 20 }]); const cow = add(S, f, "cow"); run(S, f, 4);
+  assert.equal(cow.thirst, 0); assert.equal(f.objects[0].level, 20, "drank straight from the source tank");
+  f.objects.push(tank(10)); run(S, f, 1); assert.ok(cow.thirst > 30, "did not drink from the bucket"); assert.ok(f.objects[1].level < 10);
+});
+test("حفظ ماء الدلو الذي يحمله اللاعب وإبقاؤه ضمن السعة", () => {
+  const f = ST.sanitizeFarm({ bucketWater: 7.5 }); assert.equal(f.bucketWater, 7.5); assert.equal(ST.sanitizeFarm({ bucketWater: 999 }).bucketWater, cfg.objects.water_bucket.capacity); assert.equal(ST.sanitizeFarm({ bucketWater: -3 }).bucketWater, 0); assert.equal(ST.sanitizeFarm({ bucketWater: "x" }).bucketWater, 0);
+});
 for (const [n, fn] of T) { try { fn(); pass++; console.log("  ✓", n); } catch (e) { fails++; console.log("  ✗", n, "\n    ", e.stack.split("\n").slice(0, 3).join(" | ")); } }
 console.log(`${pass}/${T.length} passed`); process.exit(fails ? 1 : 0);

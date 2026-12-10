@@ -1,6 +1,6 @@
 {
   "_note": "كل أرقام الحيوانات هنا للضبط. الزمن بوحدة 'يوم لعبة'. يوم اللعبة = dayRealMinutes دقيقة حقيقية. (متغيرات بيئة للاختبار: ANIMAL_DAY_MINUTES و ANIMAL_TICK_MS)",
-  "dayRealMinutes": 12,
+  "dayRealMinutes": 0.1,
   "stepDays": 0.25,
   "maxCatchUpSteps": 96,
   "stageFractions": {
@@ -118,7 +118,7 @@
   },
   "_note2": "speciesCap: أقصى عدد دجاج (مع الكتاكيت) يسمح للتفقيس بإضافته في المكان الواحد، كي لا تستحوذ الكتاكيت على الحظيرة فتمنع ولادة بقية الحيوانات",
   "objects": {
-    "_note": "كائنات المزرعة الموضوعة في العالم: حافظة الماء (لتر) وكومة العلف (كجم لكل كيس). scale = حجم العرض فقط. limits لكل لاعب.",
+    "_note": "كائنات المزرعة: حافظة الماء (مصدر الماء) والدلو (يُملأ من الحافظة ويوضع فتشرب منه الحيوانات، وهو نفسه دلو الحلب) وكومة العلف. capacity باللتر/الكجم، scale للعرض فقط. bucketCarry = سعة ما يحمله اللاعب في الدلو.",
     "water_tank": {
       "capacity": 20,
       "scale": 1.5,
@@ -131,11 +131,17 @@
     },
     "limits": {
       "maxTanks": 6,
-      "maxFeed": 24
+      "maxFeed": 24,
+      "maxBuckets": 8
     },
     "placeRange": 9,
     "interactRange": 3.5,
     "minGap": 1.0,
-    "penInset": 1.0
+    "penInset": 1.0,
+    "water_bucket": {
+      "capacity": 10,
+      "scale": 1.2,
+      "model": "tools/bucket.glb"
+    }
   }
 }

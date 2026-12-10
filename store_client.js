@@ -223,13 +223,13 @@
     const m = o.meta, N = L.animalCfg.needs; if (!o.walkAct || m.thirst === undefined || now < (o.goalCool || 0)) return null;
     const mine = (PG.farmObjs || []).filter((b) => b.where === "pickup" && b.level > 0.01);
     const pick = (type) => { let best = null, bd = 1e9; for (const b of mine) { if (b.type !== type) continue; const q = inv2(b.x, b.z), d = Math.hypot(q.lx - o.x, q.lz - o.z); if (d < bd) { bd = d; best = { b, q }; } } return best; };
-    const wantW = m.thirst < N.drinkBelow + 15 ? pick("water_tank") : null, wantF = m.hunger < N.eatBelow + 15 ? pick("feed") : null;
+    const wantW = m.thirst < N.drinkBelow + 15 ? pick("water_bucket") : null, wantF = m.hunger < N.eatBelow + 15 ? pick("feed") : null;
     const useW = wantW && o.drinkAct && (!wantF || m.thirst <= m.hunger || !o.eatAct), c = useW ? wantW : wantF && o.eatAct ? wantF : null; if (!c) return null;
     const P = L.animalPen, reach = (REACH[SPECIES[m.type]] || 0.8) * (useW ? 1.0 : 0.9) * Math.max(0.6, visualOf(m, liveAge(o, now)).scale), dx = o.x - c.q.lx, dz = o.z - c.q.lz, dl = Math.hypot(dx, dz) || 1;
-    return { kind: useW ? "water_tank" : "feed", ox: c.q.lx, oz: c.q.lz, tx: Math.min(P.x1 - 0.7, Math.max(P.x0 + 0.7, c.q.lx + (dx / dl) * reach)), tz: Math.min(P.z1 - 0.7, Math.max(P.z0 + 0.7, c.q.lz + (dz / dl) * reach)) };
+    return { kind: useW ? "water_bucket" : "feed", ox: c.q.lx, oz: c.q.lz, tx: Math.min(P.x1 - 0.7, Math.max(P.x0 + 0.7, c.q.lx + (dx / dl) * reach)), tz: Math.min(P.z1 - 0.7, Math.max(P.z0 + 0.7, c.q.lz + (dz / dl) * reach)) };
   }
   function startUse(o, now) {
-    const act = o.goal && (o.goal.kind === "water_tank" ? o.drinkAct : o.eatAct); if (!act) { o.until = 0; return; }
+    const act = o.goal && (o.goal.kind === "water_bucket" ? o.drinkAct : o.eatAct); if (!act) { o.until = 0; return; }
     o.mode = "use"; o.until = now + 5000 + Math.random() * 4000; o.yaw = Math.atan2(o.goal.ox - o.x, o.goal.oz - o.z); o.wrap.rotation.y = o.yaw; fade(o, act);
   }
   function ambientPick(o, now) {
