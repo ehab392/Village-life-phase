@@ -21,12 +21,14 @@ window.__conn={send:(o)=>window.__ws.send(JSON.stringify(o))};'''
 with sync_playwright() as p:
     b = p.chromium.launch(); pg = b.new_page(viewport={'width': 1100, 'height': 700}); logs = []
     pg.on('pageerror', lambda e: logs.append(str(e)[:300]))
-    pg.set_content('<body style="margin:0"></body>'); pg.add_script_tag(path=P + '/store_layout.js'); pg.add_script_tag(path=P + '/store_client.js'); pg.evaluate(HARNESS)
+    pg.set_content('<body style="margin:0"><canvas style="display:block;width:100vw;height:100vh;background:#468"></canvas></body>'); pg.add_script_tag(path=P + '/store_layout.js'); pg.add_script_tag(path=P + '/store_client.js'); pg.evaluate(HARNESS)
     pg.evaluate(f"__connect('{tok}','{wid}',{port})"); pg.evaluate("PG_Store.hook(__conn)")
     for it, q in [('egg', 10), ('wool', 5), ('milk_cow', 3)]: pg.evaluate(f"__conn.send({{t:'store.debugGrant',item:'{it}',qty:{q}}})")
     pg.wait_for_timeout(700); print('products granted to the bag:', pg.evaluate("JSON.stringify(PG_Store.inv)"))
     pg.evaluate("__walk(100,-95)"); pg.evaluate("(()=>{const r=PG_Store?PG_STORE_LAYOUT.derived.sellRect:0;return __walk((r.x0+r.x1)/2,(r.z0+r.z1)/2)})()"); pg.wait_for_timeout(800)
     print('floating "put products" button appears inside the sell zone:', pg.is_visible('#pgst-put'))
+    box = pg.evaluate("(()=>{const e=document.getElementById('pgst-put'),r=e.getBoundingClientRect();return {pos:getComputedStyle(e).position,x:r.x,y:r.y,w:r.width,h:r.height,vw:innerWidth,vh:innerHeight}})()")
+    print('button is fixed and inside the screen:', box['pos']=='fixed' and 0<=box['x'] and box['x']+box['w']<=box['vw'] and 0<=box['y'] and box['y']+box['h']<=box['vh'], box)
     pg.click('#pgst-put'); pg.wait_for_timeout(500); print('panel rows (products in bag):', pg.locator('#pgst-sell .r').count())
     pg.screenshot(path='/home/claude/sell_panel.png')
     pg.locator('#pgst-sell .r:has-text("بيضة") button:has-text("ضع")').click(); pg.wait_for_timeout(500)

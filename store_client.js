@@ -32,7 +32,7 @@
   const glbCache = new Map();
   function fetchGLB(url) {
     if (!glbCache.has(url)) glbCache.set(url, (async () => {
-      const r = await fetch(url + "?v=9"); // نسخة الملف: تمنع بقاء نسخة قديمة في ذاكرة المتصفح
+      const r = await fetch(url + "?v=10"); // نسخة الملف: تمنع بقاء نسخة قديمة في ذاكرة المتصفح
       if (!r.ok) throw new Error(url + " " + r.status);
       const buf = await r.arrayBuffer(), dv = new DataView(buf);
       if (dv.getUint32(0, true) !== 0x46546c67) throw new Error("not a glb: " + url);
@@ -662,7 +662,8 @@
   #pgst-sell .q button{background:#111;width:28px;height:28px;padding:0}
   #pgst-sell .q{display:flex;align-items:center;gap:6px}
   #pgst-sell .m{color:#cfe8cf;font-size:13px;min-height:18px}`;
-  const SP = { open: false, el: null, btn: null, qty: {}, msg: "" };
+  const SP = { open: false, el: null, btn: null, qty: {}, msg: "", css: false };
+  const ensureSellCss = () => { if (!SP.css) { document.head.append(h("style", {}, SELLCSS)); SP.css = true; } };
   function sellRender() {
     if (!SP.el) return; const box = SP.el.querySelector(".box"); box.textContent = ""; const inv = PG.inv || {}, area = (PG.data && PG.data.sell) || [];
     const mine = Object.keys(inv).filter((id) => (ITEM_META[id] || {}).kind === "product");
@@ -679,12 +680,12 @@
     box.append(h("div", { class: "m" }, SP.msg), h("small", {}, "لإتمام البيع افتح الجهاز اللوحي داخل المتجر ثم اختر المنتجات من قسم «بيع»."));
   }
   PG.openSell = function () {
-    if (!SP.el) { document.head.append(h("style", {}, SELLCSS)); SP.el = h("div", { id: "pgst-sell" }, h("div", { class: "box" })); document.body.append(SP.el); }
+    ensureSellCss(); if (!SP.el) { SP.el = h("div", { id: "pgst-sell" }, h("div", { class: "box" })); document.body.append(SP.el); }
     SP.open = true; SP.el.classList.add("on"); SP.msg = ""; send({ t: "store.sync" }); sellRender();
   };
   PG.closeSell = function () { SP.open = false; if (SP.el) SP.el.classList.remove("on"); };
   setInterval(() => {
-    if (!SP.btn) { if (!document.body) return; SP.btn = h("button", { id: "pgst-put", onclick: () => PG.openSell() }, "وضع منتجات في منطقة البيع"); document.body.append(SP.btn); }
+    if (!SP.btn) { if (!document.body) return; ensureSellCss(); SP.btn = h("button", { id: "pgst-put", onclick: () => PG.openSell() }, "وضع منتجات في منطقة البيع"); document.body.append(SP.btn); }
     const show = !UI.open && !SP.open && inSellZone(); SP.btn.style.display = show ? "block" : "none";
     if (SP.open && !inSellZone()) PG.closeSell();
   }, 400);
