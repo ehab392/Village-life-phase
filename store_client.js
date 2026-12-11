@@ -195,6 +195,8 @@
   PG.farmObjs = [];          // حافظات الماء وكومات العلف الموضوعة (يملؤها farm_client.js من قائمة الخادم)
   const inv2 = (x, z) => ({ lx: (x - L.root.x) * YC - (z - L.root.z) * YS, lz: (x - L.root.x) * YS + (z - L.root.z) * YC });   // عالم → إحداثيات المتجر المحلية
   PG.localOf = inv2;
+  PG.animate = (o, walking) => { const a = (walking && o.walkAct) || (o.idleActs && o.idleActs[0]); if (a) fade(o, a); };
+  PG.groundY = (lx, lz) => { if (!PG.heightFn) return 0.06; const c = Math.cos(L.root.yaw), s = Math.sin(L.root.yaw); return PG.heightFn(L.root.x + lx * c + lz * s, L.root.z - lx * s + lz * c) - L.rootY + 0.06; };
   let storeRoot = null, TH = null;
   function slotPos(slot) {
     const P = L.animalPen, col = P.cols[slot % P.cols.length], row = Math.floor(slot / P.cols.length);
@@ -260,7 +262,8 @@
     const model = await instantiate(A + "animals/" + vis.file + ".glb", TH);
     if (animals.get(m.id) !== o) return;                       // أُزيل أو استُبدل أثناء التحميل
     const wrap = new TH.Group(), sp = slotPos(m.slot);
-    wrap.position.set(o.x ?? sp.x, 0.06, o.z ?? sp.z); wrap.rotation.y = o.yaw ?? (Math.random() - 0.5) * 2; wrap.scale.setScalar(vis.scale); wrap.add(model.scene); storeRoot.add(wrap);
+    if (m.pos) { o.x = m.pos.x; o.z = m.pos.z; }
+    wrap.position.set(o.x ?? sp.x, PG.groundY(o.x ?? sp.x, o.z ?? sp.z), o.z ?? sp.z); wrap.rotation.y = o.yaw ?? (Math.random() - 0.5) * 2; wrap.scale.setScalar(vis.scale); wrap.add(model.scene); storeRoot.add(wrap);
     const amb = AMB[vis.file], mixer = new TH.AnimationMixer(model.scene), act = (re) => { const c = model.clips.find((c) => re.test(c.name)); return c ? mixer.clipAction(c) : null; };
     const idleActs = amb.idle.map(act).filter(Boolean);
     Object.assign(o, { wrap, mixer, amb, idleActs: idleActs.length ? idleActs : [mixer.clipAction(model.clips[0])], walkAct: act(amb.walk), drinkAct: act(/^drink/i), eatAct: act(/^(eat_grain|eat_grass|graze|peck_forage|peck|eat)/i), home: sp, x: o.x ?? sp.x, z: o.z ?? sp.z, yaw: o.yaw ?? wrap.rotation.y, mode: "idle", until: 0, cur: null, file: vis.file });
@@ -273,7 +276,9 @@
     for (const m of list) {
       const vis = visualOf(m, m.age), old = animals.get(m.id);
       if (old) {
+        const moved = JSON.stringify(old.meta.pos) !== JSON.stringify(m.pos);
         old.meta = m; old.recv = now;
+        if (moved && old.wrap) { if (m.pos) { old.x = m.pos.x; old.z = m.pos.z; } old.mode = "idle"; old.until = 0; PG.animate(old, false); old.wrap.position.set(old.x, PG.groundY(old.x, old.z), old.z); }
         if (old.file && old.file !== vis.file) {                // تغيّر المجسم (مرحلة جديدة): نبدّله ونحتفظ بالموضع
           const keep = { x: old.x, z: old.z, yaw: old.yaw }; if (old.wrap) storeRoot.remove(old.wrap); animals.delete(m.id);
           const o = { meta: m, recv: now, ...keep }; animals.set(m.id, o);
@@ -307,8 +312,8 @@
     if (!PG.pos) return;
     const far = Math.hypot(PG.pos.x - L.root.x, PG.pos.z - L.root.z);
     if (PG.props) PG.props.visible = far < 60;                  // بضائع الداخل لا تُرسم من بعيد
-    if (!animals.size || far > 90) return;
-    for (const o of animals.values()) if (o.mixer) { o.mixer.update(dt); if (o.amb) ambientTick(o, dt, now); const v = visualOf(o.meta, liveAge(o, now)); o.wrap.scale.setScalar(v.scale); }
+    if (!animals.size) return;
+    for (const o of animals.values()) if (o.mixer && o.wrap && Math.hypot(o.wrap.position.x - inv2(PG.pos.x, PG.pos.z).lx, o.wrap.position.z - inv2(PG.pos.x, PG.pos.z).lz) < 90) { o.mixer.update(dt); if (o.amb && !o.ext && !o.meta.pos) ambientTick(o, dt, now); const v = visualOf(o.meta, liveAge(o, now)); o.wrap.scale.setScalar(v.scale); }
   })(last);
 
   // ---------- تسجيل العناصر الجديدة في جداول العميل (الحقيبة تنهار إن وجدت معرّفاً لا تعرفه) ----------
@@ -594,7 +599,7 @@
     }
     const STAGE_AR = { newborn: "مولود", early: "نمو مبكر", young: "صغير", puberty: "بلوغ", adult: "بالغ" };
     if ((d.pickup.eggs || []).length) g.append(h("div", { class: "row" }, h("div", { style: "font-size:30px" }, "🥚"), h("div", { class: "i" }, h("b", {}, "بيض في الحظيرة: " + d.pickup.eggs.length), h("small", {}, "المس البيضة في الحظيرة (وأنت قريب منها) لتجمعها"))));
-    for (const a of d.pickup.animals) {
+    for (const a of d.pickup.animals.filter((x) => x.where !== "farm")) {
       const an = d.buy.animals.find((x) => x.type === a.type), nm = an ? an.name : a.type === "chick" ? "كتكوت" : a.type;
       const pct = Math.min(100, Math.round((a.frac || 0) * 100)), sex = a.sex === "f" ? "أنثى" : a.sex === "m" ? "ذكر" : "جنسه لم يتحدد بعد";
       g.append(h("div", { class: "row" }, h("div", { style: "font-size:34px" }, ANIMAL_ICON[a.type] || "🐤"), h("div", { class: "i" }, h("b", {}, nm + (a.pregnant ? " 🤰 حامل" : "")),

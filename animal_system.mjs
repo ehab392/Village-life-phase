@@ -55,6 +55,7 @@ export function createAnimalSystem({ cfg, rng = Math.random, uuid, layout }) {
     return -1;
   }
   function eggPos(farm, hen) {
+    if (hen.pos) return { x: +(hen.pos.x + rng() - 0.5).toFixed(2), z: +(hen.pos.z + rng() - 0.5).toFixed(2) };
     const P = layout.animalPen, c = slotPos(hen.slot ?? 0), clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
     return { x: +clamp(c.x + (rng() * 2 - 1) * 0.9, P.x0 + 0.5, P.x1 - 0.5).toFixed(2), z: +clamp(c.z + (rng() * 2 - 1) * 0.9, P.z0 + 0.5, P.z1 - 0.5).toFixed(2) };
   }
@@ -74,6 +75,7 @@ export function createAnimalSystem({ cfg, rng = Math.random, uuid, layout }) {
         for (let i = 0; i < need; i++) {
           const fs = freeSlot(farm, a.where); if (fs < 0 || farm.animals.length >= L.maxAnimals) break;
           const sex = rng() < 0.5 ? "f" : "m", baby = newAnimal(sex === "f" ? sp.F : sp.M, t, { where: a.where, slot: fs });
+          if (a.pos) baby.pos = { ...a.pos };
           farm.animals.push(baby); made++; ev.push({ t: "birth", mother: a.id, baby: baby.id, type: baby.type });
         }
         if (made === need) { a.pregnantUntil = 0; a.litter = 0; a.sire = null; a.nextBreedAt = t + sp.cooldownDays * dayMs(); }
@@ -93,6 +95,7 @@ export function createAnimalSystem({ cfg, rng = Math.random, uuid, layout }) {
           continue;
         }
         const chick = newAnimal("chick", t, { where: e.where, slot: fs }); chick.hiddenSex = rng() < 0.5 ? "f" : "m";
+        if (e.where === "farm") chick.pos = { x: e.x, z: e.z };
         farm.animals.push(chick); farm.eggs.splice(farm.eggs.indexOf(e), 1); ev.push({ t: "hatch", egg: e.id, chick: chick.id });
       } else if (t - e.laidAt >= spoilMs && !(e.fertile && e.hatchAt)) {
         farm.eggs.splice(farm.eggs.indexOf(e), 1); ev.push({ t: "egg_spoiled", egg: e.id });
@@ -137,14 +140,14 @@ export function createAnimalSystem({ cfg, rng = Math.random, uuid, layout }) {
   // ---- وصف للعميل ----
   function describe(a, now) {
     const f = ageDays(a, now) / maturity(a);
-    return { id: a.id, type: a.type, sex: a.sex, slot: a.slot, stage: stageOf(a, now), age: Math.round(ageDays(a, now) * dayMs()), mat: Math.round(maturity(a) * dayMs()), pregnant: !!a.pregnantUntil, frac: +Math.min(1, f).toFixed(4), ...NEEDS.describeNeeds(a) };
+    return { id: a.id, pos: a.pos, where: a.where, type: a.type, sex: a.sex, slot: a.slot, stage: stageOf(a, now), age: Math.round(ageDays(a, now) * dayMs()), mat: Math.round(maturity(a) * dayMs()), pregnant: !!a.pregnantUntil, frac: +Math.min(1, f).toFixed(4), ...NEEDS.describeNeeds(a) };
   }
   // ---- التحقق من البيانات المحفوظة ----
   const num = (v, d = 0) => (Number.isFinite(v) ? v : d);
   function sanitizeAnimal(a, now) {
     if (!a || typeof a.id !== "string" || a.id.length > 64 || !TYPE_INFO[a.type]) return null;
     const info = TYPE_INFO[a.type], mat = SP[info.species].maturityDays;
-    return { id: a.id, type: a.type, sex: a.type === "chick" ? (a.sex === "f" || a.sex === "m" ? a.sex : null) : info.sex, where: a.where === "farm" ? "farm" : "pickup", slot: Number.isInteger(a.slot) ? a.slot : 0,
+    return { id: a.id, pos: a.pos && Number.isFinite(a.pos.x) && Number.isFinite(a.pos.z) ? { x: a.pos.x, z: a.pos.z } : undefined, type: a.type, sex: a.type === "chick" ? (a.sex === "f" || a.sex === "m" ? a.sex : null) : info.sex, where: a.where === "farm" ? "farm" : "pickup", slot: Number.isInteger(a.slot) ? a.slot : 0,
       bornAt: num(a.bornAt, now - mat * dayMs()), health: Math.min(100, Math.max(1, num(a.health, 100))), hunger: Math.min(100, Math.max(0, num(a.hunger, 100))), thirst: Math.min(100, Math.max(0, num(a.thirst, 100))),
       pregnantUntil: num(a.pregnantUntil), litter: Math.max(0, Math.min(4, num(a.litter))), sire: typeof a.sire === "string" ? a.sire : null, nextBreedAt: num(a.nextBreedAt), nextEggAt: num(a.nextEggAt),
       hiddenSex: a.hiddenSex === "f" || a.hiddenSex === "m" ? a.hiddenSex : null, boughtAt: num(a.boughtAt) || undefined };

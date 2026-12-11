@@ -1,3 +1,4 @@
+import { moveAnimal } from "./animal_move.mjs";
 // store_system.mjs — FARM & ANIMAL SUPPLY STORE (المرحلة 1: منطق الخادم)
 // وحدة مستقلة: تأخذ تبعيات الاقتصاد الحالي (ITEMS/المخزون/السوق) بدل إنشاء نظام موازٍ.
 // كل الحالة تُحفظ في p.extra.farm فتُحفظ مع بيانات اللاعب الحالية دون تغيير قاعدة البيانات.
@@ -145,6 +146,7 @@ export function createStoreSystem(d) {
     }
     if (Array.isArray(raw.eggs)) for (const e of raw.eggs.slice(0, 64)) { const c = AN.sanitizeEgg(e); if (c) out.eggs.push(c); }
     if (Array.isArray(raw.objects)) { const seenO = new Set(); for (const o of raw.objects.slice(0, 64)) { const c = AN.needs.sanitizeObject(o); if (c && !seenO.has(c.id)) { seenO.add(c.id); out.objects.push(c); } } }
+    if (out.animals.some((a) => a.id === raw.held)) out.held = raw.held;
     out.lastSim = Number.isFinite(raw.lastSim) ? raw.lastSim : 0;
     if (Array.isArray(raw.rids)) out.rids = raw.rids.filter((r) => typeof r === "string").slice(-LIMITS.ridMemory);
     return out;
@@ -309,8 +311,8 @@ export function createStoreSystem(d) {
       })),
       pickup: {
         items: Object.entries(f.items).map(([id, e]) => ({ id: m(id), available: e.bought, claimed: e.claimed, remaining: remaining(e) })),
-        animals: f.animals.filter((a) => a.where === "pickup").map((a) => AN.describe(a, clock())),
-        eggs: f.eggs.filter((e) => e.where === "pickup").map((e) => ({ id: e.id, x: e.x, z: e.z })),
+        held: f.held || null, animals: f.animals.map((a) => AN.describe(a, clock())),
+        eggs: f.eggs.map((e) => ({ id: e.id, x: e.x, z: e.z })),
       },
       objects: f.objects.map((o) => AN.needs.describeObject(o)),
       carry: { water: +f.bucketWater.toFixed(2), cap: d.animalCfg.objects.water_bucket.capacity },
@@ -396,6 +398,7 @@ export function createStoreSystem(d) {
     const rid = msg.rid;
     switch (msg.t) {
       case "store.open": return { ok: true, silent: true };
+      case "store.grab": case "store.release": return moveAnimal(msg, w, AN, d.layout);
       case "store.collectEgg": return collectEgg(w, msg.egg);
       case "store.place": return placeObject(w, msg.item, Number(msg.x), Number(msg.z), Number(msg.yaw), rid);
       case "store.fill": return fillTank(w, msg.obj);
