@@ -1,4 +1,5 @@
 import { moveAnimal } from "./animal_move.mjs";
+import { butcher, collectMeat, sanitizeMeat } from "./animal_meat.mjs";
 // store_system.mjs — FARM & ANIMAL SUPPLY STORE (المرحلة 1: منطق الخادم)
 // وحدة مستقلة: تأخذ تبعيات الاقتصاد الحالي (ITEMS/المخزون/السوق) بدل إنشاء نظام موازٍ.
 // كل الحالة تُحفظ في p.extra.farm فتُحفظ مع بيانات اللاعب الحالية دون تغيير قاعدة البيانات.
@@ -123,6 +124,7 @@ export function createStoreSystem(d) {
   function sanitizeFarm(raw) {
     const out = { items: {}, animals: [], eggs: [], objects: [], bucketWater: 0, lastSim: 0, needsSince: 0, sellArea: {}, rids: [] };
     out.needsSince = clock();                                                  // مزرعة جديدة أو قديمة بلا needsSince: يبدأ حساب الجوع والعطش من الآن فقط
+    out.meat = sanitizeMeat(raw?.meat);
     if (!raw || typeof raw !== "object") return out;
     if (Number.isFinite(raw.needsSince) && raw.needsSince > 0) out.needsSince = raw.needsSince;
     if (Number.isFinite(raw.bucketWater)) out.bucketWater = Math.min(d.animalCfg.objects.water_bucket.capacity, Math.max(0, raw.bucketWater));   // ماء الدلو الذي يحمله اللاعب
@@ -313,6 +315,7 @@ export function createStoreSystem(d) {
         items: Object.entries(f.items).map(([id, e]) => ({ id: m(id), available: e.bought, claimed: e.claimed, remaining: remaining(e) })),
         held: f.held || null, animals: f.animals.map((a) => AN.describe(a, clock())),
         eggs: f.eggs.map((e) => ({ id: e.id, x: e.x, z: e.z })),
+        meat: f.meat,
       },
       objects: f.objects.map((o) => AN.needs.describeObject(o)),
       carry: { water: +f.bucketWater.toFixed(2), cap: d.animalCfg.objects.water_bucket.capacity },
@@ -399,6 +402,8 @@ export function createStoreSystem(d) {
     switch (msg.t) {
       case "store.open": return { ok: true, silent: true };
       case "store.grab": case "store.release": return moveAnimal(msg, w, AN, d.layout);
+      case "store.butcher": return butcher(msg, w, AN, d.layout, clock());
+      case "store.collectMeat": return collectMeat(msg, w, d.layout, canAdd, addItem);
       case "store.collectEgg": return collectEgg(w, msg.egg);
       case "store.place": return placeObject(w, msg.item, Number(msg.x), Number(msg.z), Number(msg.yaw), rid);
       case "store.fill": return fillTank(w, msg.obj);

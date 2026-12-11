@@ -290,6 +290,23 @@
       try { await spawnAnimal(o, m, vis); } catch (e) { console.warn("[store] animal model failed", vis.file, e); animals.delete(m.id); }
     }
   };
+  // ---------- أكياس اللحم على الأرض (المرحلة 5): قطعة لكل وحدة، والحجم حسب نوع اللحم ----------
+  const meats = new Map(), meatTpl = {};
+  PG.syncMeat = function (list) {
+    if (!storeRoot || !TH) return;
+    const want = new Map(list.map((m) => [m.id, m]));
+    for (const [id, o] of meats) if (!want.has(id) || want.get(id).qty !== o.qty) { storeRoot.remove(o.grp); meats.delete(id); }
+    for (const m of list) {
+      if (meats.has(m.id)) continue;
+      const size = /chicken/.test(m.item) ? "chicken" : /beef/.test(m.item) ? "large" : "medium";
+      const o = { qty: m.qty, grp: new TH.Group() }; meats.set(m.id, o);
+      o.grp.position.set(m.x, PG.groundY(m.x, m.z), m.z); storeRoot.add(o.grp);
+      if (!meatTpl[size]) meatTpl[size] = instantiate(A + "farm/meat_" + size + ".glb", TH);
+      meatTpl[size].then((t) => {
+        for (let i = 0; i < m.qty; i++) { const c = t.scene.clone(true); c.position.set((i % 4 - Math.min(m.qty - 1, 3) / 2) * 0.32, 0, Math.floor(i / 4) * 0.24); c.rotation.y = (i % 3 - 1) * 0.3; o.grp.add(c); }
+      }).catch((e) => { console.warn("[store] meat model failed", e); delete meatTpl[size]; storeRoot.remove(o.grp); meats.delete(m.id); });
+    }
+  };
   // ---------- البيض في الحظيرة (يُلمس لجمعه) ----------
   const eggs = new Map(); let eggTpl = null;
   PG.eggObjs = () => [...eggs.values()].map((e) => e.hit);
@@ -637,7 +654,7 @@
   PG.close = function () { UI.open = false; if (UI.el) UI.el.classList.remove("on"); };
   PG.onState = function (l) { PG.money = l.money; PG.inv = l.inv; if (UI.open) render(); if (SP && SP.open) sellRender(); };
   PG.onStore = function (l) {
-    PG.data = l; if (PG.onFarm) { try { PG.onFarm(l); } catch (e) { console.warn("[store] farm objects", e); } } PG.syncAnimals(l.pickup.animals); PG.syncEggs(l.pickup.eggs || []); try { PG.syncSell(l.sell); } catch (e) { console.warn("[store] sell objects", e); }
+    PG.data = l; if (PG.onFarm) { try { PG.onFarm(l); } catch (e) { console.warn("[store] farm objects", e); } } PG.syncAnimals(l.pickup.animals); PG.syncEggs(l.pickup.eggs || []); PG.syncMeat(l.pickup.meat || []); try { PG.syncSell(l.sell); } catch (e) { console.warn("[store] sell objects", e); }
     for (const k of [...UI.cart.keys()]) if (!lineInfo(k)) UI.cart.delete(k);
     if (UI.open) render();
     if (SP && SP.open) sellRender();
