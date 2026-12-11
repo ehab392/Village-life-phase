@@ -303,7 +303,8 @@
       o.grp.position.set(m.x, PG.groundY(m.x, m.z), m.z); storeRoot.add(o.grp);
       if (!meatTpl[size]) meatTpl[size] = instantiate(A + "farm/meat_" + size + ".glb", TH);
       meatTpl[size].then((t) => {
-        for (let i = 0; i < m.qty; i++) { const c = t.scene.clone(true); c.position.set((i % 4 - Math.min(m.qty - 1, 3) / 2) * 0.32, 0, Math.floor(i / 4) * 0.24); c.rotation.y = (i % 3 - 1) * 0.3; o.grp.add(c); }
+        const k = size === "chicken" ? 2.2 : 2.8; // تكبير حتى تُرى من كاميرا اللعبة
+        for (let i = 0; i < m.qty; i++) { const c = t.scene.clone(true); c.scale.setScalar(k); c.position.set((i % 4 - Math.min(m.qty - 1, 3) / 2) * 0.32 * k, 0, Math.floor(i / 4) * (size === "chicken" ? 0.42 : 0.24) * k); c.rotation.y = (i % 3 - 1) * 0.3; o.grp.add(c); }
       }).catch((e) => { console.warn("[store] meat model failed", e); delete meatTpl[size]; storeRoot.remove(o.grp); meats.delete(m.id); });
     }
   };
