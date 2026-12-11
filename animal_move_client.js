@@ -4,8 +4,12 @@
   const BIRDS = ["hen", "rooster", "chick"];
   const btn = document.createElement("button");
   btn.id = "pg-grab"; btn.dir = "rtl";
-  btn.style.cssText = "position:fixed;left:50%;transform:translateX(-50%);bottom:calc(190px + env(safe-area-inset-bottom,0px));z-index:60;padding:12px 22px;border:0;border-radius:24px;background:#2f6b3a;color:#fff;font:bold 16px sans-serif;display:none;touch-action:none;user-select:none";
+  btn.style.cssText = "position:fixed;left:50%;transform:translateX(-50%);z-index:60;padding:7px 14px;border:0;border-radius:18px;background:#2f6b3a;color:#fff;font:bold 13px sans-serif;display:none;touch-action:none;user-select:none";
   document.body.appendChild(btn);
+  // أسفل الشاشة بين عصا التحكم والأزرار في الوضع الأفقي، كي لا يحجب المشهد
+  const css = document.createElement("style");
+  css.textContent = "#pg-grab{bottom:calc(190px + env(safe-area-inset-bottom,0px))}@media (orientation:landscape) and (max-height:500px){#pg-grab{bottom:calc(10px + env(safe-area-inset-bottom,0px))}}";
+  document.head.appendChild(css);
   let target = null, timer = 0, rope = null, trail = [], dir = { x: 0, z: 1 }, prev = null;
   const send = (o) => PG.conn && PG.conn.send(o);
   const cancel = () => { clearTimeout(timer); timer = 0; };

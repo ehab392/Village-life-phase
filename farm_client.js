@@ -145,7 +145,8 @@
   #pgfm-place .row,#pgfm-near .row{display:flex;gap:8px;justify-content:center;flex-wrap:wrap;margin-top:8px}
   #pgfm-place button,#pgfm-near button,.pgfm-use{background:#4caf50;color:#fff;border:0;border-radius:8px;padding:11px 16px;font:700 15px Tahoma,Arial;cursor:pointer;min-width:54px}
   #pgfm-place button.s,#pgfm-near button.s{background:#454a50}#pgfm-place button.x{background:#c62828}
-  .pgfm-use{margin-top:8px;width:100%}`;
+  .pgfm-use{margin-top:8px;width:100%}
+  @media (max-height:500px){#pgfm-place,#pgfm-near{padding:6px 8px;font-size:12px;max-width:min(520px,62vw)}#pgfm-place{bottom:8px}#pgfm-near{bottom:52px}#pgfm-place button,#pgfm-near button{padding:6px 10px;font-size:12px;min-width:0;margin:2px}#pgfm-place div:last-child{display:none}#pgfm-place div{font-size:11px!important;margin-top:2px!important}}`;
   function ensureCss() { if (!document.getElementById("pgfm-css")) document.head.append(h("style", { id: "pgfm-css" }, CSS)); }
   function showPanel() {
     ensureCss();
