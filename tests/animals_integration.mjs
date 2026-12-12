@@ -135,7 +135,7 @@ await test("البقرة تحمل تلقائياً من الثور البالغ 
 });
 await test("بيضة مخصبة تفقس كتكوتاً، ويتحدد جنسه عند النمو ويصبح دجاجة أو ديكاً عند البلوغ", async () => {
   chickSeen = await until(() => c.store.pickup.animals.find((a) => a.type === "chick" || (a.type !== "hen" && a.type !== "rooster" && false)), 60000, "a chick");
-  chickId = chickSeen.id; assert.equal(chickSeen.sex, null); assert.ok(["newborn", "early"].includes(chickSeen.stage));
+  chickId = chickSeen.id; assert.ok(chickSeen.stage !== "adult"); if (["newborn", "early"].includes(chickSeen.stage)) assert.equal(chickSeen.sex, null, "الجنس يُحدَّد عند النمو لا عند الفقس");   // اليوم 1.2 ث: قد تُرى الكتكوت بعد مرحلتها الأولى
   const grown = await until(() => { const a = c.store.pickup.animals.find((x) => x.id === chickId); return a && (a.type === "hen" || a.type === "rooster") ? a : null; }, 90000, "chick growing up");
   assert.ok(grown.sex === "f" || grown.sex === "m"); assert.equal(grown.type, grown.sex === "f" ? "hen" : "rooster");
 });

@@ -120,6 +120,7 @@
   async function startPlacement(item) {
     if (P.on || !PG.T || !PG.worldGroup) return;
     const type = TYPE_OF_ITEM[item]; if (!type) return;
+    const hd = PG.hand && PG.hand(); if (hd && hd !== item) { toast(`في يدك ${PG.HOLD && PG.HOLD[hd] ? PG.HOLD[hd].name : "أداة"}: أفلتها أولاً (يد واحدة)`, true); return; }
     try { const g = ghostOf(await template(type)); P.ghost = new PG.T.Group(); P.ghost.add(g); P.ghost.scale.setScalar(SCALE[type]); PG.worldGroup.add(P.ghost); }
     catch (e) { toast("تعذّر تحميل مجسم المعاينة", true); return; }
     Object.assign(P, { on: true, item, type, dist: 2.6, yaw: 0, busy: false }); showPanel(); updateGhost();

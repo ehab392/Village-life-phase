@@ -24,8 +24,8 @@
 
   // ---------- شارة «في يدك» (لمسة واحدة لإفلات الأداة) ----------
   const css = document.createElement("style");
-  css.textContent = `#pg-hand{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(112px + env(safe-area-inset-bottom,0px));z-index:60;display:none;direction:rtl;font:bold 13px Tahoma,Arial,sans-serif;color:#fff;background:#14181ccc;border-radius:16px;padding:6px 14px;touch-action:manipulation;user-select:none;-webkit-user-select:none;cursor:pointer}
-  @media (orientation:landscape) and (max-height:500px){#pg-hand{bottom:calc(8px + env(safe-area-inset-bottom,0px));left:auto;right:12px;transform:none}}`;
+  css.textContent = `#pg-hand{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(44px + env(safe-area-inset-bottom,0px));z-index:60;display:none;direction:rtl;font:bold 13px Tahoma,Arial,sans-serif;color:#fff;background:#14181ccc;border-radius:16px;padding:6px 14px;touch-action:manipulation;user-select:none;-webkit-user-select:none;cursor:pointer}
+  #pgfm-toast{top:auto !important;bottom:calc(112px + env(safe-area-inset-bottom,0px)) !important}`;
   document.head.append(css);
   const chip = document.createElement("div"); chip.id = "pg-hand"; chip.setAttribute("role", "button"); document.body.append(chip);
   chip.addEventListener("click", () => send({ t: "store.hold", item: null }));

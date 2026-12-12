@@ -3,7 +3,7 @@ import { spawn } from "node:child_process";
 import assert from "node:assert/strict";
 import { loadLayout, buildColliders } from "../store_system.mjs";
 const port = 18100 + Math.floor(Math.random() * 500);
-const srv = spawn("node", ["server.mjs"], { cwd: new URL("..", import.meta.url).pathname, env: { ...process.env, PORT: String(port), DATABASE_URL: "", ANIMAL_DAY_MINUTES: "2.5", ANIMAL_TICK_MS: "400", ANIMAL_CONSUME_SCALE: "0.05", STORE_DEBUG: "1" } });
+const srv = spawn("node", ["server.mjs"], { cwd: new URL("..", import.meta.url).pathname, env: { ...process.env, PORT: String(port), DATABASE_URL: "", ANIMAL_DAY_MINUTES: "1.5", ANIMAL_TICK_MS: "400", ANIMAL_CONSUME_SCALE: "0.05", STORE_DEBUG: "1" } });
 let slog = ""; srv.stdout.on("data", (d) => (slog += d)); srv.stderr.on("data", (d) => (slog += d));
 await new Promise((r) => setTimeout(r, 4000));
 const L = JSON.parse((await import("node:fs")).readFileSync(new URL("../store_layout.json", import.meta.url), "utf8"));
@@ -106,7 +106,7 @@ await test("لا حلب للثور ولا للخروف، وبلا ضرع ممت�
   r = await c.op({ t: "store.milk", animal: "نصاب" }); assert.equal(r.ok, false);
 });
 await test("الضرع يمتلئ مع الزمن الحقيقي للخادم (البقرة أكثر من الماعز)", async () => {
-  await until(() => animal("cow").milk >= 3 && animal("goat_doe").milk >= 0.8, 90000, "udder filling");
+  await until(() => animal("cow").milk >= 5.5 && animal("goat_doe").milk >= 0.8, 90000, "udder filling");
   assert.ok(animal("cow").milk > animal("goat_doe").milk);
 });
 await test("حلب البقرة: الدلو يمتلئ تدريجياً، وطلبات الإغراق أسرع من الحد تُهمل", async () => {

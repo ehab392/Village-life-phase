@@ -126,7 +126,8 @@ export function createAnimalSystem({ cfg, rng = Math.random, uuid, layout }) {
       if (a.sex !== "f" || a.type === "hen" || a.type === "chick" || a.pregnantUntil || a.nextBreedAt > t) continue;
       const sp = SP[speciesOf(a)]; if (!isAdult(a, t) || !needsOk(a)) continue;
       const males = adultMales(farm, a, t); if (!males.length) continue;
-      if (rng() < sp.conceiveChancePerStep) { a.pregnantUntil = t + sp.gestationDays * dayMs(); a.litter = pickLitter(sp.litter); a.sire = males[0].id; ev.push({ t: "conceive", mother: a.id, sire: a.sire }); }
+      if (rng() < 1 - Math.pow(1 - sp.conceiveChancePerStep, cfg.stepDays / 0.25)) {   // الاحتمال معرَّف لخطوة 0.25 يوم ويُحوَّل لحجم الخطوة الحالي
+         a.pregnantUntil = t + sp.gestationDays * dayMs(); a.litter = pickLitter(sp.litter); a.sire = males[0].id; ev.push({ t: "conceive", mother: a.id, sire: a.sire }); }
     }
     // 5) وضع البيض
     for (const h of farm.animals) {

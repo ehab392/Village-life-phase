@@ -14,7 +14,7 @@
   const REAR = { cow: -0.6, goat_doe: -0.27 };                      // موضع الضرع خلف مركز المجسم (قبل الحجم)
 
   const line = document.createElement("div"); line.id = "pgml";
-  line.style.cssText = "position:fixed;left:50%;transform:translateX(-50%);bottom:calc(150px + env(safe-area-inset-bottom,0px));z-index:60;display:none;direction:rtl;font:13px Tahoma,Arial,sans-serif;color:#fff;background:#14181ccc;border-radius:14px;padding:6px 14px;pointer-events:none;text-align:center";
+  line.style.cssText = "position:fixed;left:50%;transform:translateX(-50%);bottom:calc(78px + env(safe-area-inset-bottom,0px));z-index:60;display:none;direction:rtl;font:13px Tahoma,Arial,sans-serif;color:#fff;background:#14181ccc;border-radius:14px;padding:6px 14px;pointer-events:none;text-align:center";
   document.body.append(line);
 
   // ---------- المجسم: الدلو الصغير تحت الحيوان مع سطح الحليب ----------

@@ -1,8 +1,8 @@
 {
   "_note": "كل أرقام الحيوانات هنا للضبط. الزمن بوحدة 'يوم لعبة'. يوم اللعبة = dayRealMinutes دقيقة حقيقية. (متغيرات بيئة للاختبار: ANIMAL_DAY_MINUTES و ANIMAL_TICK_MS)",
   "dayRealMinutes": 12,
-  "stepDays": 0.25,
-  "maxCatchUpSteps": 96,
+  "stepDays": 0.02,
+  "maxCatchUpSteps": 1200,
   "stageFractions": {
     "newborn": 0.1,
     "early": 0.33,

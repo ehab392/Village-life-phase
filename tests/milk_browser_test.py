@@ -16,7 +16,7 @@ with sync_playwright() as p:
         add(c){this.children.push(c);c.parent=this} remove(c){const i=this.children.indexOf(c);if(i>=0)this.children.splice(i,1);if(c.parent===this)c.parent=null} clone(){return new Obj()}
         traverse(f){f(this);this.children.forEach(c=>c.traverse&&c.traverse(f))} }
       class Spr extends Obj { constructor(m){super();this.material=m;this.scale={x:1,y:1,z:1,set(){} }} }
-      window.T = { Group:Obj, Mesh:class extends Obj{constructor(g,m){super();this.geometry=g;this.material=m}}, CylinderGeometry:class{}, MeshLambertMaterial:class{}, Vector3:V3, Sprite:Spr, SpriteMaterial:class{}, CanvasTexture:class{constructor(c){this.image=c}}, Raycaster:class{} };
+      window.T = { Group:Obj, Mesh:class extends Obj{constructor(g,m){super();this.geometry=g;this.material=m}}, CylinderGeometry:class{}, MeshLambertMaterial:class{}, MeshBasicMaterial:class{}, Vector3:V3, Sprite:Spr, SpriteMaterial:class{}, CanvasTexture:class{constructor(c){this.image=c}}, Raycaster:class{} };
       window.world = new Obj(); window.sent = [];
       PG_Store.attach(world, T, (x,z)=>10);
       PG_Store._instantiate = async () => ({ scene: new Obj() });
@@ -123,6 +123,27 @@ with sync_playwright() as p:
     check('ضغط مطوّل حقيقي على حافظة يرفعها مرة واحدة فقط', pg.evaluate("JSON.stringify(sent)") == '[{"t":"store.objPickup","obj":"T1"}]')
     pg.evaluate("window.__pickTarget = ['animal','cow1']; at(3.5,3); sent.length = 0"); pg.mouse.move(450, 300); pg.mouse.down(); pg.wait_for_timeout(850); pg.mouse.up(); pg.wait_for_timeout(100)
     check('ضغط مطوّل على حيوان ليس رفعاً ولا ربطاً', pg.evaluate("sent.length") == 0)
+    # --- دقة اللمس ---
+    pg.evaluate("window.__pickTarget = ['animal','cow1']; at(3.5,3); sent.length = 0")
+    pg.mouse.move(60, 560); pg.mouse.down(); pg.mouse.up(); pg.wait_for_timeout(100)
+    check('لمسة في منطقة عصا الحركة لا تُحسب نقرة على العالم', pg.evaluate("sent.length") == 0)
+    pg.mouse.move(450, 300); pg.mouse.down(); pg.wait_for_timeout(450); pg.mouse.up(); pg.wait_for_timeout(100)
+    check('لمسة أطول من 0.35 ث على حيوان ليست نقرة', pg.evaluate("sent.length") == 0)
+    pg.evaluate("at(30, 3); window.__pickTarget = ['animal','bull1']; sent.length = 0; document.getElementById('pgfm-toast') && (document.getElementById('pgfm-toast').textContent = '')")
+    pg.mouse.move(450, 300); pg.mouse.down(); pg.mouse.up(); pg.wait_for_timeout(100)
+    check('لمسة تقريبية على هدف بعيد لا تُنتج تحذيراً ولا إرسالاً', pg.evaluate("sent.length") == 0 and pg.evaluate("toastText()") == '')
+    pg.evaluate("PG_Store.tap.pick = () => Object.assign(cand('animal','bull1'), { precise: true })"); pg.mouse.move(450, 300); pg.mouse.down(); pg.mouse.up(); pg.wait_for_timeout(100)
+    check('لمسة دقيقة على هدف بعيد تنبّه بالاقتراب', 'اقترب' in pg.evaluate("toastText()"))
+    # --- التخطيط: التلميح والتنبيه في الأسفل ---
+    pos = pg.evaluate("(() => { const h = getComputedStyle(PG_Store.tap.hint), t = getComputedStyle(document.getElementById('pgfm-toast')); return [h.bottom, h.top, t.top, t.bottom]; })()")
+    check('التلميح في أسفل الشاشة وليس في وسطها', pos[0] == '8px', pos)
+    check('التنبيهات في الأسفل (لا في أعلى/وسط الشاشة)', pos[2] == 'auto' or float(pos[3].replace('px','')) > 90, pos)
+    # --- يد واحدة ---
+    r = pg.evaluate("""() => { setHand('milk_bucket_small'); PG_Store.startPlacement('milk_bucket_large'); return [PG_Store._placing.on, /يد واحدة/.test(toastText())]; }""")
+    check('الدلو في اليد: لا يمكن بدء وضع شيء آخر من الحقيبة', r == [False, True], r)
+    r = pg.evaluate("""() => { setHand('milk_bucket_small'); PG_Store.startPlacement('milk_bucket_small'); return PG_Store._placing.on; }""")
+    pg.wait_for_timeout(300); check('وضع الأداة الممسوكة نفسها مسموح', pg.evaluate("PG_Store._placing.on"))
+    pg.evaluate("PG_Store.cancelPlacement(); setHand(null)")
     check('لا أزرار ظاهرة في أي وقت (عدا نوافذ التأكيد)', pg.evaluate(visible_buttons) == 0)
     check('لا أخطاء في الصفحة', not errs, errs)
     b.close()

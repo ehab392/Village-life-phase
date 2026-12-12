@@ -44,7 +44,7 @@ test("الاستهلاك يختلف بالنوع والحجم والعمر: بق
 test("الحافظة الفارغة: يُبلَّغ عنها، ثم يعطش الحيوان؛ وبعد التعبئة يشرب من جديد", () => {
   const S = mk(), f = farmOf([tank(3), feed(1e6)]), cow = add(S, f, "cow"); const ev = run(S, f, 3);
   assert.ok(ev.some((e) => e.t === "bucket_empty" && e.obj === "tank1"), "no empty event"); assert.equal(f.objects.find((o) => o.id === "tank1").level, 0); assert.equal(cow.thirst, 0, "should be thirsty with an empty tank");
-  f.objects.find((o) => o.id === "tank1").level = 20; run(S, f, 1); assert.ok(cow.thirst > 80, "did not drink after refill: " + cow.thirst);
+  f.objects.find((o) => o.id === "tank1").level = 20; run(S, f, 1); assert.ok(cow.thirst > 70, "did not drink after refill: " + cow.thirst);   // يشرب كلما نزل تحت 70 فيبقى بين 70 و98
 });
 test("كومة العلف تنقص ثم تختفي عند النفاد (لا كيس فارغ في الحقيبة ولا في العالم)", () => {
   const S = mk(), f = farmOf([tank(1e6), feed(5)]); add(S, f, "cow"); const ev = run(S, f, 5);
@@ -138,7 +138,7 @@ test("الدلو: تملؤه من الحافظة (تنقص الحافظة)، ت�
   assert.equal(ST.fillBucket({ ...w, inv: {} }, tk.id).code, "no_bucket"); assert.equal(ST.fillBucket({ ...w, pos: { x: -9, z: -9 } }, tk.id).code, "far");
   assert.equal(ST.fillBucket(w, tk.id).code, "no_hand"); w.farm.hand = "milk_bucket_small";
   let r = ST.fillBucket(w, tk.id); assert.ok(r.ok, r.message); assert.equal(w.farm.bucketWater, bc); assert.equal(tk.level, 15 - bc); assert.equal(ST.fillBucket(w, tk.id).code, "full");
-  r = ST.placeObject(w, "milk_bucket_small", -3, 0, 0, rid()); assert.ok(r.ok, r.message); const bk = w.farm.objects.find((o) => o.type === "water_bucket"); assert.equal(bk.level, bc); assert.equal(w.farm.bucketWater, 0); assert.equal(w.inv.milk_bucket_small, 2);
+  r = ST.placeObject(w, "milk_bucket_small", -3, 0, 0, rid()); assert.ok(r.ok, r.message); const bk = w.farm.objects.find((o) => o.type === "water_bucket"); assert.equal(bk.level, bc); assert.equal(w.farm.bucketWater, 0); assert.equal(w.inv.milk_bucket_small, 2); assert.equal(w.farm.hand, null, "وضع الدلو الممسوك يفلته من اليد"); w.farm.hand = "milk_bucket_small";
   assert.equal(ST.pourBucket(w, bk.id).code, "empty"); bk.level = 2; tk.level = 20; ST.fillBucket(w, tk.id); r = ST.pourBucket(w, bk.id); assert.ok(r.ok); assert.equal(bk.level, bc); assert.ok(Math.abs(w.farm.bucketWater - 2) < 1e-6, "poured only what fits: " + w.farm.bucketWater);
   assert.equal(ST.pourBucket(w, bk.id).code, "full"); bk.level = 4; w.farm.bucketWater = 0; assert.ok(ST.pickupTank(w, bk.id).ok); assert.equal(w.farm.bucketWater, 4); assert.equal(w.inv.milk_bucket_small, 3);
   assert.equal(ST.pourBucket(w, "nope").code, "bad_request");

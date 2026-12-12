@@ -7,7 +7,7 @@
 (function () {
   "use strict";
   const PG = window.PG_Store, L = window.PG_STORE_LAYOUT; if (!PG || !L) return;
-  const OB = L.animalCfg.objects, RANGE_A = 3.8, RANGE_M = 3.6, RANGE_O = OB.interactRange + 0.4, PX = 64, LONG_MS = 650;
+  const OB = L.animalCfg.objects, RANGE_A = 3.8, RANGE_M = 3.6, RANGE_O = OB.interactRange + 0.4, PX = 40, LONG_MS = 650, TAP_MS = 350, TAP_PX = 10;
   const BIRDS = ["hen", "rooster", "chick"];
   const NAME = { cow: "البقرة", bull: "الثور", goat_doe: "الماعز", goat_buck: "التيس", ewe: "النعجة", ram: "الكبش", hen: "الدجاجة", rooster: "الديك", chick: "الكتكوت" };
   const send = (o) => { lastSend = performance.now(); if (PG.conn) PG.conn.send(o); };
@@ -25,6 +25,7 @@
     if (PG.meatObjs) for (const m of PG.meatObjs()) if (m.grp) out.push({ kind: "meat", id: m.id, root: m.grp, h: 0.25, qty: m.qty });
     return out;
   }
+  const NEAR = 7;                                                 // لا يُلتقط إلا ما هو قريب من اللاعب فعلاً (يقلل اللمسات الخاطئة)
   // المسافة الأفقية بين اللاعب والمرشَّح (حيوان/لحم: إحداثيات محلية للمتجر، جسم موضوع: إحداثيات العالم)
   function dist(t) {
     if (!PG.pos) return Infinity;
@@ -35,13 +36,14 @@
   // اختيار ما تحت الإصبع: أولاً بالشعاع على المجسمات، ثم الأقرب على الشاشة (المجسمات المتحركة قد يخطئها الشعاع)
   api.pick = function (cx, cy) {
     const T = PG.T, cam = PG.camera, cv = canvas(); if (!T || !cam || !cv) return null;
-    const r = cv.getBoundingClientRect(), ndc = { x: ((cx - r.left) / r.width) * 2 - 1, y: -((cy - r.top) / r.height) * 2 + 1 }, list = candidates();
+    const r = cv.getBoundingClientRect(), ndc = { x: ((cx - r.left) / r.width) * 2 - 1, y: -((cy - r.top) / r.height) * 2 + 1 };
+    const list = candidates().filter((c) => dist(c) <= NEAR);
     let best = null;
     try {
       const ray = new T.Raycaster(); ray.setFromCamera(ndc, cam);
       for (const c of list) { if (c.root.updateMatrixWorld) c.root.updateMatrixWorld(true); const hit = ray.intersectObject(c.root, true)[0]; if (hit && (!best || hit.distance < best.d)) best = { c, d: hit.distance }; }
     } catch (e) { /* يتابع بالإسقاط */ }
-    if (best) return best.c;
+    if (best) return Object.assign(best.c, { precise: true });
     let bp = PX;
     for (const c of list) {
       const v = new T.Vector3(); if (c.root.getWorldPosition) c.root.getWorldPosition(v); else v.copy(c.root.position); v.y += c.h;
@@ -49,7 +51,7 @@
       const d = Math.hypot((v.x * 0.5 + 0.5) * r.width + r.left - cx, (-v.y * 0.5 + 0.5) * r.height + r.top - cy);
       if (d < bp) { bp = d; best = { c }; }
     }
-    return best ? best.c : null;
+    return best ? Object.assign(best.c, { precise: false }) : null;
   };
 
   // ---------- خطة الفعل: النص الذي يُعرض كتلميح + ما يحدث عند النقر ----------
@@ -106,18 +108,22 @@
 
   // ---------- التقاط النقر والضغط المطوّل ----------
   const isUi = (el) => !!(el && el.closest && el.closest("button, a, input, select, textarea, label, #pgst, #pg-hand, #pg-confirm, [role=button]"));
+  // مناطق عصا الحركة وأزرار اللعبة: لا تُحسب لمستها نقرة على العالم
+  const inDeadZone = (x, y) => { const W = innerWidth, H = innerHeight; return (x < 190 && y > H - 210) || (x > W - 190 && y > H - 250) || y < 90; };
   const blocked = () => !!(dlg || (PG.isOpen && PG.isOpen()) || (PG._placing && PG._placing.on));
   let down = null, lp = 0;
   window.addEventListener("pointerdown", (e) => {
-    clearTimeout(lp); down = null; if (isUi(e.target) || blocked()) return;
+    clearTimeout(lp); down = null; if (isUi(e.target) || blocked() || inDeadZone(e.clientX, e.clientY)) return;
     const d = (down = { x: e.clientX, y: e.clientY, t: performance.now(), moved: false, done: false });
     lp = setTimeout(() => { if (down !== d || d.moved) return; const t = api.pick(d.x, d.y); if (t && t.kind === "obj") { d.done = true; api.act(t, true); } }, LONG_MS);
   }, true);
-  window.addEventListener("pointermove", (e) => { if (down && Math.hypot(e.clientX - down.x, e.clientY - down.y) > 14) { down.moved = true; clearTimeout(lp); } }, true);
+  window.addEventListener("pointermove", (e) => { if (down && Math.hypot(e.clientX - down.x, e.clientY - down.y) > TAP_PX) { down.moved = true; clearTimeout(lp); } }, true);
   window.addEventListener("pointerup", (e) => {
     clearTimeout(lp); const d = down; down = null;
-    if (!d || d.done || d.moved || performance.now() - d.t > LONG_MS || isUi(e.target) || blocked()) return;     // سحب الكاميرا أو ضغط مطوّل ليس نقرة
-    const t = api.pick(e.clientX, e.clientY); if (t) api.act(t, false);
+    if (!d || d.done || d.moved || performance.now() - d.t > TAP_MS || isUi(e.target) || blocked()) return;     // سحب الكاميرا أو ضغط مطوّل ليس نقرة
+    const t = api.pick(e.clientX, e.clientY); if (!t) return;
+    const p = api.plan(t, false); if (p && p.warn && !t.precise) return;       // لمسة تقريبية لا تُنتج تحذيراً مزعجاً
+    if (p && p.run) p.run();
   }, true);
   window.addEventListener("pointercancel", () => { clearTimeout(lp); down = null; }, true);
 
@@ -131,7 +137,7 @@
 
   // ---------- سطر التلميح (غير تفاعلي): ماذا تفعل النقرة على أقرب شيء ----------
   const hint = document.createElement("div"); hint.id = "pg-hint";
-  hint.style.cssText = "position:fixed;left:50%;transform:translateX(-50%);bottom:calc(150px + env(safe-area-inset-bottom,0px));z-index:59;display:none;direction:rtl;font:13px Tahoma,Arial,sans-serif;color:#fff;background:#14181caa;border-radius:14px;padding:5px 14px;pointer-events:none;text-align:center;max-width:86vw";
+  hint.style.cssText = "position:fixed;left:50%;transform:translateX(-50%);bottom:calc(8px + env(safe-area-inset-bottom,0px));z-index:59;display:none;direction:rtl;font:13px Tahoma,Arial,sans-serif;color:#fff;background:#14181caa;border-radius:14px;padding:5px 14px;pointer-events:none;text-align:center;max-width:86vw";
   document.body.append(hint);
   setInterval(() => {
     try {
