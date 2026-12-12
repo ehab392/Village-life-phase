@@ -11,7 +11,7 @@ with sync_playwright() as p:
     pg.set_content('<body style="margin:0"><canvas id="c" width="900" height="600" style="width:900px;height:600px"></canvas></body>')
     pg.add_script_tag(path=P + '/store_layout.js'); pg.add_script_tag(path=P + '/store_client.js')
     pg.evaluate("""() => {
-      class V3 { constructor(x=0,y=0,z=0){this.x=x;this.y=y;this.z=z} set(x,y,z){this.x=x;this.y=y;this.z=z;return this} }
+      class V3 { constructor(x=0,y=0,z=0){this.x=x;this.y=y;this.z=z} set(x,y,z){this.x=x;this.y=y;this.z=z;return this} clone(){return new V3(this.x,this.y,this.z)} sub(v){this.x-=v.x;this.y-=v.y;this.z-=v.z;return this} add(v){this.x+=v.x;this.y+=v.y;this.z+=v.z;return this} multiplyScalar(k){this.x*=k;this.y*=k;this.z*=k;return this} addScaledVector(v,k){this.x+=v.x*k;this.y+=v.y*k;this.z+=v.z*k;return this} length(){return Math.hypot(this.x,this.y,this.z)} normalize(){const l=this.length()||1;return this.multiplyScalar(1/l)} lerp(v,k){this.x+=(v.x-this.x)*k;this.y+=(v.y-this.y)*k;this.z+=(v.z-this.z)*k;return this} lerpVectors(a,b,k){this.x=a.x+(b.x-a.x)*k;this.y=a.y+(b.y-a.y)*k;this.z=a.z+(b.z-a.z)*k;return this} copy(v){return this.set(v.x,v.y,v.z)} }
       class Obj { constructor(){this.position=new V3();this.rotation={y:0};this.scale={x:1,y:1,z:1,setScalar(v){this.x=this.y=this.z=v}};this.children=[];this.visible=true;this.userData={};this.parent=null}
         add(c){this.children.push(c);c.parent=this} remove(c){const i=this.children.indexOf(c);if(i>=0)this.children.splice(i,1);if(c.parent===this)c.parent=null} clone(){return new Obj()}
         traverse(f){f(this);this.children.forEach(c=>c.traverse&&c.traverse(f))} }

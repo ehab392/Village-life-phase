@@ -691,7 +691,7 @@ var HARD_MAX_PLAYERS = 100;
 var WORLD_VERSION = 2;
 var SNAP_MS = 100;
 var SAVE_MS = 2e4;
-var STATES = /* @__PURE__ */ new Set(["idle", "walk", "run", "air", "sit", "swim", "bend"]);
+var STATES = /* @__PURE__ */ new Set(["idle", "walk", "run", "air", "sit", "swim", "bend", "crouchwalk"]);
 var GameServer = class {
   repo;
   auth;

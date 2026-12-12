@@ -110,7 +110,7 @@
   const isUi = (el) => !!(el && el.closest && el.closest("button, a, input, select, textarea, label, #pgst, #pg-hand, #pg-confirm, [role=button]"));
   // مناطق عصا الحركة وأزرار اللعبة: لا تُحسب لمستها نقرة على العالم
   const inDeadZone = (x, y) => { const W = innerWidth, H = innerHeight; return (x < 190 && y > H - 210) || (x > W - 190 && y > H - 250) || y < 90; };
-  const blocked = () => !!(dlg || (PG.isOpen && PG.isOpen()) || (PG._placing && PG._placing.on));
+  const blocked = () => !!(dlg || document.querySelector("#modal:not([hidden]), #confirm") || (PG.isOpen && PG.isOpen()) || (PG._placing && PG._placing.on));
   let down = null, lp = 0;
   window.addEventListener("pointerdown", (e) => {
     clearTimeout(lp); down = null; if (isUi(e.target) || blocked() || inDeadZone(e.clientX, e.clientY)) return;

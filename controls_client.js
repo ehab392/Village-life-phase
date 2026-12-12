@@ -15,7 +15,7 @@
 
   // ما الذي يمكن وضعه الآن؟ طائر محمول أو حيوان مربوط، أو الدلو الصغير في اليد
   function target() {
-    if (!PG || !PG.data || (PG.isOpen && PG.isOpen()) || (PG._placing && PG._placing.on)) return null;
+    if (!PG || !PG.data || (PG.isOpen && PG.isOpen()) || document.querySelector("#modal:not([hidden]), #confirm") || (PG._placing && PG._placing.on)) return null;
     const held = PG.data.pickup && PG.data.pickup.held;
     if (held) {
       const o = PG._animals && PG._animals.get(held), bird = o && ["hen", "rooster", "chick"].includes(o.meta.type);

@@ -277,6 +277,32 @@
     tracks.push(new THREE.VectorKeyframeTrack("Hips.position", [0, DUR], [0, 0.62, 0, 0, 0.62, 0]));
     return new THREE.AnimationClip("Milk", DUR, tracks);
   }
+  // الانحناء (ركبتان مثنيتان) واقفاً وأثناء المشي: ارتفاع الحوض يُحسب لتبقى القدم السفلى على الأرض
+  function crouchClip(THREE, name, walk) {
+    const V = (x, y, z) => new THREE.Vector3(x, y, z).normalize(), DUR = walk ? 0.8 : 1, N = 16, times = [], per = {}, hips = [];
+    const X = V(1, 0, 0), rx = (a) => new THREE.Quaternion().setFromAxisAngle(X, a), inv = (q) => q.clone().invert();
+    const put = (b, q) => (per[b] = per[b] || []).push(q.x, q.y, q.z, q.w);
+    for (let i = 0; i <= N; i++) {
+      times.push((DUR * i) / N);
+      const ph = (i / N) * Math.PI * 2;
+      let y = 0;
+      put("Spine", rx(0.36)); put("Head", rx(-0.22));
+      for (const [s, x, off] of [["L", 1, 0], ["R", -1, Math.PI]]) {
+        const a = 0.9 + (walk ? 0.34 * Math.sin(ph + off) : 0), b = 0.65 + (walk ? 0.45 * Math.max(0, Math.cos(ph + off)) : 0);
+        const thigh = rx(-a), shin = rx(b);
+        put("UpLeg_" + s, thigh); put("LowLeg_" + s, inv(thigh).multiply(shin)); put("Foot_" + s, inv(shin));
+        y = Math.max(y, 0.1 + 0.42 * Math.cos(a) + 0.43 * Math.cos(b));
+        const sw = walk ? -0.3 * x * Math.sin(ph) : 0, rest = V(x, 0, 0);
+        const up = new THREE.Quaternion().setFromUnitVectors(rest, V(x * 0.2, -1, 0.12 + sw));
+        const fore = new THREE.Quaternion().setFromUnitVectors(rest, V(x * 0.06, -0.9, 0.45 + sw));
+        put("UpperArm_" + s, inv(rx(0.36)).multiply(up)); put("LowerArm_" + s, inv(up).multiply(fore));
+      }
+      hips.push(0, y, 0);
+    }
+    const tracks = Object.keys(per).map((b) => new THREE.QuaternionKeyframeTrack(b + ".quaternion", times, per[b]));
+    tracks.push(new THREE.VectorKeyframeTrack("Hips.position", times, hips));
+    return new THREE.AnimationClip(name, DUR, tracks);
+  }
   function buildClips(g) {
     const THREE = T(), j = g.json, names = j.nodes.map((n) => n.name), out = {};
     for (const an of j.animations || []) {
@@ -314,6 +340,8 @@
       };
     });
     R.Milk = milkClip(THREE);
+    R.Crouch = crouchClip(THREE, "Crouch", false);
+    R.CrouchWalk = crouchClip(THREE, "CrouchWalk", true);
     return R;
   }
 
@@ -425,7 +453,7 @@
   }
 
   /* ------------------------------ الشخصية ------------------------------ */
-  const STATE_CLIP = { idle: "Idle", walk: "Walk", run: "Run", sit: "Sit", air: "Air", swim: "Swim", bend: "Bend", milk: "Milk" };
+  const STATE_CLIP = { idle: "Idle", walk: "Walk", run: "Run", sit: "Sit", air: "Air", swim: "Swim", bend: "Crouch", crouchwalk: "CrouchWalk", milk: "Milk" };
   const ONCE = { Sit: true, Bend: true };
 
   class CharAvatar {
@@ -454,7 +482,7 @@
       // الحركات
       this.mixer = new THREE.AnimationMixer(this.body);
       this.actions = {};
-      for (const k of ["Idle", "Walk", "Run", "Sit", "Bend", "Air", "Swim", "Milk"]) {
+      for (const k of ["Idle", "Walk", "Run", "Sit", "Bend", "Air", "Swim", "Milk", "Crouch", "CrouchWalk"]) {
         const a = this.mixer.clipAction(S.clips.resolved[k]);
         if (ONCE[k]) { a.setLoop(THREE.LoopOnce, 1); a.clampWhenFinished = true; }
         this.actions[k] = a;
@@ -523,6 +551,7 @@
       const a = this.actions[name];
       if (name === "Walk") a.setEffectiveTimeScale(clamp((speed || 0) / 3.6, 0.5, 1.5));
       else if (name === "Run") a.setEffectiveTimeScale(clamp((speed || 0) / 6.8, 0.7, 1.4));
+      else if (name === "CrouchWalk") a.setEffectiveTimeScale(clamp((speed || 0) / 1.6, 0.5, 1.4));
       this.mixer.update(dt);
       const tgt = state === "swim" ? 1.1 : 0;
       this.body.rotation.x += (tgt - this.body.rotation.x) * Math.min(1, dt * 10);
