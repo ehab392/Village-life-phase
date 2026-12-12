@@ -132,7 +132,8 @@
     "limits": {
       "maxTanks": 6,
       "maxFeed": 24,
-      "maxBuckets": 8
+      "maxBuckets": 8,
+      "maxCans": 4
     },
     "placeRange": 9,
     "interactRange": 3.5,
@@ -142,6 +143,32 @@
       "capacity": 10,
       "scale": 1.2,
       "model": "tools/bucket.glb"
+    },
+    "milk_can": {
+      "capacity": 49,
+      "scale": 1.4,
+      "model": "tools/milk_can.glb"
+    }
+  },
+  "milk": {
+    "_note": "المرحلة 6: الحليب. الضرع يمتلئ مع الزمن (perDay لتر لكل يوم لعبة عند كامل الصحة والتغذية) حتى capacity. الحلب على دفعات (perAction لتر لكل طلب) ويتوقف امتلاء الضرع restDays بعد كل حلب. minFill أقل كمية يُسمح بحلبها. requireBirth=true يجعل الحليب بعد الولادة فقط (lactationDays).",
+    "requireBirth": false,
+    "lactationDays": 40,
+    "restDays": 0.15,
+    "minRate": 0.3,
+    "actionGapMs": 350,
+    "bucketCapacity": 10,
+    "cow": {
+      "capacity": 8,
+      "perDay": 8,
+      "perAction": 1.0,
+      "minFill": 0.5
+    },
+    "goat": {
+      "capacity": 2.4,
+      "perDay": 2.4,
+      "perAction": 0.4,
+      "minFill": 0.2
     }
   }
 }

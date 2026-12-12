@@ -12,6 +12,8 @@ export const TYPE_INFO = {
   hen: { species: "chicken", sex: "f" }, rooster: { species: "chicken", sex: "m" },
   chick: { species: "chicken", sex: null },
 };
+// المرحلة 6: الحليب (بقرة وأنثى الماعز فقط)
+const MILK_SPECIES = { cow: "cow", goat_doe: "goat" };
 export const STAGES = ["newborn", "early", "young", "puberty", "adult"];
 
 export function createAnimalSystem({ cfg, rng = Math.random, uuid, layout }) {
@@ -29,6 +31,10 @@ export function createAnimalSystem({ cfg, rng = Math.random, uuid, layout }) {
   }
   const isAdult = (a, now) => stageOf(a, now) === "adult";
   const NEEDS = createNeedsSystem({ cfg, speciesOf, uuid, ageFrac: (a, now) => Math.min(1, ageDays(a, now) / maturity(a)) });
+  const MK = cfg.milk, milkSp = (a) => MILK_SPECIES[a.type] ?? null;
+  const lactating = (a, t) => !MK.requireBirth || (a.lactatingUntil || 0) > t;
+  const canMilk = (a, t) => !!milkSp(a) && isAdult(a, t) && lactating(a, t);                 // الأنثى البالغة في مرحلة إنتاج الحليب
+  const milkCap = (a) => (milkSp(a) ? MK[milkSp(a)].capacity : 0);
   const needsOk = (a, extra = {}) => a.health >= cfg.needs.minHealth && a.hunger >= Math.max(cfg.needs.minHunger, extra.minHunger ?? 0) && a.thirst >= Math.max(cfg.needs.minThirst, extra.minThirst ?? 0);
 
   // ---- سجلات ----
@@ -38,6 +44,7 @@ export function createAnimalSystem({ cfg, rng = Math.random, uuid, layout }) {
       id: uuid(), type, sex: info.sex, where, slot, bornAt: adult ? now - mat * dayMs() * 1.02 : now,
       health: 100, hunger: 100, thirst: 100, pregnantUntil: 0, litter: 0, sire: null, nextBreedAt: 0, nextEggAt: 0, hiddenSex: null,
     };
+    if (MILK_SPECIES[type]) { a.milk = 0; a.milkRestUntil = 0; a.lactatingUntil = 0; }
     if (type === "hen") a.nextEggAt = now + eggInterval() * rng();      // أول بيضة بعد فترة عشوائية
     return a;
   }
@@ -67,6 +74,12 @@ export function createAnimalSystem({ cfg, rng = Math.random, uuid, layout }) {
   function step(farm, t, ev) {
     // 0) الجوع والعطش والصحة (قبل التكاثر والبيض كي تؤثر حالتهما عليهما فعلاً)
     if (NEEDS.step(farm, t, dayMs(), ev) && !ev._consume) { ev._consume = true; ev.push({ t: "consume" }); }
+    // 0.5) امتلاء الضرع: بقرة/ماعز بالغة سليمة ومُغذّاة، ويتوقف بعد الحلب مدة راحة (فترة بين الحلبات)
+    for (const a of farm.animals) {
+      if (!canMilk(a, t) || !needsOk(a) || (a.milkRestUntil || 0) > t) continue;
+      const m = MK[milkSp(a)], f = MK.minRate + (1 - MK.minRate) * Math.min(1, Math.min(a.hunger, a.thirst, a.health) / 70);
+      a.milk = Math.min(m.capacity, (a.milk || 0) + m.perDay * cfg.stepDays * f);
+    }
     // 1) الولادات
     for (const a of [...farm.animals]) {
       if (a.pregnantUntil && a.pregnantUntil <= t) {
@@ -78,6 +91,7 @@ export function createAnimalSystem({ cfg, rng = Math.random, uuid, layout }) {
           if (a.pos) baby.pos = { ...a.pos };
           farm.animals.push(baby); made++; ev.push({ t: "birth", mother: a.id, baby: baby.id, type: baby.type });
         }
+        if (made > 0 && MILK_SPECIES[a.type]) a.lactatingUntil = t + MK.lactationDays * dayMs();     // الولادة تبدأ موسم الحليب
         if (made === need) { a.pregnantUntil = 0; a.litter = 0; a.sire = null; a.nextBreedAt = t + sp.cooldownDays * dayMs(); }
         else if (made > 0) { a.litter = need - made; ev.push({ t: "birth_partial", mother: a.id }); }
         else if (free < 0) blocked(ev, "b" + a.id, { t: "birth_blocked", mother: a.id });          // الحظيرة ممتلئة: يبقى الحمل قائماً حتى يتوفر مكان
@@ -130,8 +144,8 @@ export function createAnimalSystem({ cfg, rng = Math.random, uuid, layout }) {
     if (!farm.needsSince) farm.needsSince = farm.lastSim || now;   // (الخادم يضبطه عند التحميل؛ هذا احتياط للاستخدام المباشر)
     if (!farm.lastSim || farm.lastSim > now) farm.lastSim = now;
     let t = Math.max(farm.lastSim, now - cap);               // الغياب الأطول من السقف يقدّم العمر فقط
-    while (t < now) { t = Math.min(now, t + S); step(farm, t, ev); }
-    farm.lastSim = now; return ev;
+    while (t + S <= now) { t += S; step(farm, t, ev); }            // خطوات كاملة فقط (تصحيح: كانت تُنفَّذ خطوة كاملة عند كل استدعاء ولو مرّت ثوانٍ، فتجوع الحيوانات أسرع بعشرات المرات)
+    farm.lastSim = t; return ev;                                   // يبقى الباقي من الزمن للاستدعاء التالي
   }
   function collectEgg(farm, eggId) {
     const i = farm.eggs.findIndex((e) => e.id === eggId); if (i < 0) return null;
@@ -140,7 +154,7 @@ export function createAnimalSystem({ cfg, rng = Math.random, uuid, layout }) {
   // ---- وصف للعميل ----
   function describe(a, now) {
     const f = ageDays(a, now) / maturity(a);
-    return { id: a.id, pos: a.pos, where: a.where, type: a.type, sex: a.sex, slot: a.slot, stage: stageOf(a, now), age: Math.round(ageDays(a, now) * dayMs()), mat: Math.round(maturity(a) * dayMs()), pregnant: !!a.pregnantUntil, frac: +Math.min(1, f).toFixed(4), ...NEEDS.describeNeeds(a) };
+    return { id: a.id, pos: a.pos, where: a.where, type: a.type, sex: a.sex, slot: a.slot, stage: stageOf(a, now), age: Math.round(ageDays(a, now) * dayMs()), mat: Math.round(maturity(a) * dayMs()), pregnant: !!a.pregnantUntil, ...(milkSp(a) ? { canMilk: canMilk(a, now), milk: +(a.milk || 0).toFixed(2), milkCap: milkCap(a), milkMin: MK[milkSp(a)].minFill, milkRest: Math.max(0, Math.round((a.milkRestUntil || 0) - now)) } : {}), frac: +Math.min(1, f).toFixed(4), ...NEEDS.describeNeeds(a) };
   }
   // ---- التحقق من البيانات المحفوظة ----
   const num = (v, d = 0) => (Number.isFinite(v) ? v : d);
@@ -150,11 +164,12 @@ export function createAnimalSystem({ cfg, rng = Math.random, uuid, layout }) {
     return { id: a.id, pos: a.pos && Number.isFinite(a.pos.x) && Number.isFinite(a.pos.z) ? { x: a.pos.x, z: a.pos.z } : undefined, type: a.type, sex: a.type === "chick" ? (a.sex === "f" || a.sex === "m" ? a.sex : null) : info.sex, where: a.where === "farm" ? "farm" : "pickup", slot: Number.isInteger(a.slot) ? a.slot : 0,
       bornAt: num(a.bornAt, now - mat * dayMs()), health: Math.min(100, Math.max(1, num(a.health, 100))), hunger: Math.min(100, Math.max(0, num(a.hunger, 100))), thirst: Math.min(100, Math.max(0, num(a.thirst, 100))),
       pregnantUntil: num(a.pregnantUntil), litter: Math.max(0, Math.min(4, num(a.litter))), sire: typeof a.sire === "string" ? a.sire : null, nextBreedAt: num(a.nextBreedAt), nextEggAt: num(a.nextEggAt),
-      hiddenSex: a.hiddenSex === "f" || a.hiddenSex === "m" ? a.hiddenSex : null, boughtAt: num(a.boughtAt) || undefined };
+      hiddenSex: a.hiddenSex === "f" || a.hiddenSex === "m" ? a.hiddenSex : null, boughtAt: num(a.boughtAt) || undefined,
+      ...(MILK_SPECIES[a.type] ? { milk: Math.min(MK[MILK_SPECIES[a.type]].capacity, Math.max(0, num(a.milk))), milkRestUntil: num(a.milkRestUntil), lactatingUntil: num(a.lactatingUntil) } : {}) };
   }
   function sanitizeEgg(e) {
     if (!e || typeof e.id !== "string" || e.id.length > 64) return null;
     return { id: e.id, hen: typeof e.hen === "string" ? e.hen : null, where: e.where === "farm" ? "farm" : "pickup", laidAt: num(e.laidAt), fertile: !!e.fertile, hatchAt: e.fertile ? num(e.hatchAt) : 0, x: num(e.x), z: num(e.z) };
   }
-  return { cfg, needs: NEEDS, dayMs, stageOf, ageDays, isAdult, newAnimal, simulate, collectEgg, describe, freeSlot, slotPos, sanitizeAnimal, sanitizeEgg, speciesOf };
+  return { cfg, milkSp, canMilk, milkCap, needsOk, needs: NEEDS, dayMs, stageOf, ageDays, isAdult, newAnimal, simulate, collectEgg, describe, freeSlot, slotPos, sanitizeAnimal, sanitizeEgg, speciesOf };
 }

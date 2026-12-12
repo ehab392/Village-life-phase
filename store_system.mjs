@@ -8,6 +8,7 @@ import { butcher, collectMeat, sanitizeMeat } from "./animal_meat.mjs";
 import { readFileSync } from "node:fs";
 import { createAnimalSystem, TYPE_INFO } from "./animal_system.mjs";
 import { ITEM_TO_OBJECT } from "./animal_needs.mjs";
+import { milkAnimal, pourMilk, takeMilk, dumpMilk } from "./animal_milk.mjs";
 
 // ---------- تخطيط المتجر في العالم (ملف مشترك بين الخادم والعميل: store_layout.json) ----------
 export function loadAnimalConfig(path, env = process.env) {
@@ -122,12 +123,14 @@ export function createStoreSystem(d) {
 
   // ---------- حالة اللاعب ----------
   function sanitizeFarm(raw) {
-    const out = { items: {}, animals: [], eggs: [], objects: [], bucketWater: 0, lastSim: 0, needsSince: 0, sellArea: {}, rids: [] };
+    const out = { items: {}, animals: [], eggs: [], objects: [], bucketWater: 0, bucketMilk: 0, bucketMilkType: null, lastMilkAt: 0, lastSim: 0, needsSince: 0, sellArea: {}, rids: [] };
     out.needsSince = clock();                                                  // مزرعة جديدة أو قديمة بلا needsSince: يبدأ حساب الجوع والعطش من الآن فقط
     out.meat = sanitizeMeat(raw?.meat);
     if (!raw || typeof raw !== "object") return out;
     if (Number.isFinite(raw.needsSince) && raw.needsSince > 0) out.needsSince = raw.needsSince;
     if (Number.isFinite(raw.bucketWater)) out.bucketWater = Math.min(d.animalCfg.objects.water_bucket.capacity, Math.max(0, raw.bucketWater));   // ماء الدلو الذي يحمله اللاعب
+    if (Number.isFinite(raw.bucketMilk) && raw.bucketMilk > 0.01 && out.bucketWater < 0.05 && (raw.bucketMilkType === "cow" || raw.bucketMilkType === "goat")) { out.bucketMilk = Math.min(d.animalCfg.milk.bucketCapacity, raw.bucketMilk); out.bucketMilkType = raw.bucketMilkType; }   // حليب الدلو الصغير (لا يجتمع مع الماء)
+    if (Number.isFinite(raw.lastMilkAt)) out.lastMilkAt = raw.lastMilkAt;
     if (raw.items && typeof raw.items === "object") {
       for (const [id, v] of Object.entries(raw.items)) {
         if (!ITEMS[id] || !v || !isInt(v.bought) || !Number.isInteger(v.claimed)) continue;
@@ -318,7 +321,7 @@ export function createStoreSystem(d) {
         meat: f.meat,
       },
       objects: f.objects.map((o) => AN.needs.describeObject(o)),
-      carry: { water: +f.bucketWater.toFixed(2), cap: d.animalCfg.objects.water_bucket.capacity },
+      carry: { water: +f.bucketWater.toFixed(2), cap: d.animalCfg.objects.water_bucket.capacity, milk: +f.bucketMilk.toFixed(2), milkType: f.bucketMilkType },
     };
   }
 
@@ -344,14 +347,15 @@ export function createStoreSystem(d) {
     if (!where) return fail("place_zone", "ضعه داخل حظيرة الاستلام أو داخل أرضك فقط");
     if (w.blockedAt && w.blockedAt(x, z)) return fail("place_blocked", "المكان مشغول بمبنى أو جدار، اختر مكاناً آخر");
     if (w.farm.objects.some((o) => dist2(o.x, o.z, x, z) < OB.minGap)) return fail("place_blocked", "يوجد شيء آخر في هذا المكان، ابتعد قليلاً");
-    const lim = type === "water_tank" ? OB.limits.maxTanks : type === "water_bucket" ? OB.limits.maxBuckets : OB.limits.maxFeed;
-    if (w.farm.objects.filter((o) => o.type === type).length >= lim) return fail("limit", type === "water_tank" ? "وصلت للحد الأقصى من الحافظات الموضوعة" : type === "water_bucket" ? "وصلت للحد الأقصى من الدلاء الموضوعة" : "وصلت للحد الأقصى من أكياس العلف الموضوعة");
+    if (type === "water_bucket" && w.farm.bucketMilk > 0.05) return fail("bucket_milk", "في دلوك حليب: أفرغه في الدلو الكبير أولاً");
+    const LIM = { water_tank: [OB.limits.maxTanks, "الحافظات"], water_bucket: [OB.limits.maxBuckets, "الدلاء"], milk_can: [OB.limits.maxCans, "الدلاء الكبيرة"], feed: [OB.limits.maxFeed, "أكياس العلف"] }[type];
+    if (w.farm.objects.filter((o) => o.type === type).length >= LIM[0]) return fail("limit", `وصلت للحد الأقصى من ${LIM[1]} الموضوعة`);
     removeItem(w.inv, itemId, 1);
     const level = type === "water_bucket" ? w.farm.bucketWater : undefined;                 // الدلو الموضوع يحمل ما كان فيه من ماء
     if (type === "water_bucket") w.farm.bucketWater = 0;
     const o = AN.needs.newObject(type, { x: +x.toFixed(2), z: +z.toFixed(2), yaw: Number.isFinite(yaw) ? +yaw.toFixed(3) : 0, where, level });
     w.farm.objects.push(o);
-    return { ok: true, object: o, message: type === "water_tank" ? "وضعت حافظة الماء — اقترب منها لتعبئتها" : type === "water_bucket" ? "وضعت الدلو — اصبّ فيه الماء لتشرب منه الحيوانات" : "وضعت العلف على الأرض — ستأكل منه الحيوانات تلقائياً" };
+    return { ok: true, object: o, message: type === "water_tank" ? "وضعت حافظة الماء — اقترب منها لتعبئتها" : type === "water_bucket" ? "وضعت الدلو — اصبّ فيه الماء لتشرب منه الحيوانات" : type === "milk_can" ? "وضعت الدلو الكبير — أفرغ فيه حليب دلوك الصغير" : "وضعت العلف على الأرض — ستأكل منه الحيوانات تلقائياً" };
   }
   function objectNear(w, id, type) {
     const o = w.farm.objects.find((x) => x.id === id && x.type === type); if (!o) return [null, fail("bad_request", "العنصر غير موجود")];
@@ -366,18 +370,21 @@ export function createStoreSystem(d) {
     return { ok: true, added: add, message: `عبّأت الحافظة بالماء (+${Math.round(add)} لتر)` };
   }
   function pickupTank(w, id) {
-    const o = w.farm.objects.find((x) => x.id === id && (x.type === "water_tank" || x.type === "water_bucket")); if (!o) return fail("bad_request", "العنصر غير موجود");
+    const o = w.farm.objects.find((x) => x.id === id && (x.type === "water_tank" || x.type === "water_bucket" || x.type === "milk_can")); if (!o) return fail("bad_request", "العنصر غير موجود");
     const [, err] = objectNear(w, id, o.type); if (err) return err;
-    const item = o.type === "water_tank" ? "water_tank" : "milk_bucket_small";
+    const item = o.type === "water_tank" ? "water_tank" : o.type === "milk_can" ? "milk_bucket_large" : "milk_bucket_small";
+    if (o.type === "milk_can" && o.level > 0.05) return fail("not_empty", "خذ الحليب من الدلو الكبير أولاً (إلى الحقيبة) ثم ارفعه");
+    if (o.type === "water_bucket" && o.level > 0.05 && w.farm.bucketMilk > 0.05) return fail("bucket_milk", "في دلوك حليب: أفرغه أولاً ثم ارفع دلو الماء");
     if (!canAdd(w.inv, item, 1)) return fail("full", "الحقيبة ممتلئة");
     addItem(w.inv, item, 1); w.farm.objects.splice(w.farm.objects.indexOf(o), 1);
     if (o.type === "water_bucket") w.farm.bucketWater = Math.min(OB.water_bucket.capacity, w.farm.bucketWater + o.level);   // يعود ماؤه إلى دلوك
-    return { ok: true, message: o.type === "water_tank" ? "رفعت الحافظة إلى الحقيبة (يُفرَّغ ما فيها من ماء)" : "رفعت الدلو إلى الحقيبة" };
+    return { ok: true, message: o.type === "water_tank" ? "رفعت الحافظة إلى الحقيبة (يُفرَّغ ما فيها من ماء)" : o.type === "milk_can" ? "رفعت الدلو الكبير إلى الحقيبة" : "رفعت الدلو إلى الحقيبة" };
   }
   // ملء الدلو الذي تحمله من الحافظة (تنقص الحافظة بقدر ما أخذ الدلو)
   function fillBucket(w, id) {
     const [o, err] = objectNear(w, id, "water_tank"); if (err) return err;
     if ((w.inv.milk_bucket_small ?? 0) < 1) return fail("no_bucket", "تحتاج دلواً في حقيبتك (اشتره من المتجر)");
+    if (w.farm.bucketMilk > 0.05) return fail("bucket_milk", "في دلوك حليب: أفرغه في الدلو الكبير أولاً");
     const cap = OB.water_bucket.capacity, room = cap - w.farm.bucketWater;
     if (room < 0.05) return fail("full", "دلوك ممتلئ");
     if (o.level < 0.05) return fail("empty", "الحافظة فارغة، عبّئها أولاً");
@@ -402,6 +409,10 @@ export function createStoreSystem(d) {
     switch (msg.t) {
       case "store.open": return { ok: true, silent: true };
       case "store.grab": case "store.release": return moveAnimal(msg, w, AN, d.layout);
+      case "store.milk": return milkAnimal(msg, w, AN, d.layout, clock());
+      case "store.pourMilk": return pourMilk(msg, w, AN, OB);
+      case "store.takeMilk": return takeMilk(msg, w, AN, OB, canAdd, addItem);
+      case "store.dumpMilk": return dumpMilk(w);
       case "store.butcher": return butcher(msg, w, AN, d.layout, clock());
       case "store.collectMeat": return collectMeat(msg, w, d.layout, canAdd, addItem);
       case "store.collectEgg": return collectEgg(w, msg.egg);

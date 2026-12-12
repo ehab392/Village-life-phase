@@ -190,6 +190,7 @@
   const AMB_BIRD = { idle: [/^idle/i, /^head_look/i, /^peck/i, /^lookaround/i, /^peep/i], walk: /^walk/i, speed: 0.4, radius: 1.2 };
   const AMB = { cow: AMB_COW, bull: { ...AMB_COW, idle: [/^idle/i, /^eat_grass/i, /^tail_swish/i, /^head_shake/i] }, calf: AMB_COW, ewe: AMB_SHEEP, lamb: AMB_SHEEP, goat_doe: AMB_GOAT, goat_buck: AMB_GOAT, kid: AMB_GOAT, hen: AMB_BIRD, rooster: AMB_BIRD, chick1: AMB_BIRD, chick2: AMB_BIRD, chick3: AMB_BIRD };
   PG._AMB = AMB; // للاختبارات
+  PG.fade = (o, a) => fade(o, a);   // المرحلة 6: milk_client.js يشغّل حركة الحلب
   const animals = new Map(); // id -> { wrap, mixer, meta, recv, file, ... }
   PG._animals = animals;     // يستخدمه farm_client.js (أشرطة الجوع والعطش) والاختبارات
   PG.farmObjs = [];          // حافظات الماء وكومات العلف الموضوعة (يملؤها farm_client.js من قائمة الخادم)
@@ -266,7 +267,7 @@
     wrap.position.set(o.x ?? sp.x, PG.groundY(o.x ?? sp.x, o.z ?? sp.z), o.z ?? sp.z); wrap.rotation.y = o.yaw ?? (Math.random() - 0.5) * 2; wrap.scale.setScalar(vis.scale); wrap.add(model.scene); storeRoot.add(wrap);
     const amb = AMB[vis.file], mixer = new TH.AnimationMixer(model.scene), act = (re) => { const c = model.clips.find((c) => re.test(c.name)); return c ? mixer.clipAction(c) : null; };
     const idleActs = amb.idle.map(act).filter(Boolean);
-    Object.assign(o, { wrap, mixer, amb, idleActs: idleActs.length ? idleActs : [mixer.clipAction(model.clips[0])], walkAct: act(amb.walk), drinkAct: act(/^drink/i), eatAct: act(/^(eat_grain|eat_grass|graze|peck_forage|peck|eat)/i), home: sp, x: o.x ?? sp.x, z: o.z ?? sp.z, yaw: o.yaw ?? wrap.rotation.y, mode: "idle", until: 0, cur: null, file: vis.file });
+    Object.assign(o, { wrap, mixer, amb, idleActs: idleActs.length ? idleActs : [mixer.clipAction(model.clips[0])], walkAct: act(amb.walk), drinkAct: act(/^drink/i), milkAct: act(/^milking/i), eatAct: act(/^(eat_grain|eat_grass|graze|peck_forage|peck|eat)/i), home: sp, x: o.x ?? sp.x, z: o.z ?? sp.z, yaw: o.yaw ?? wrap.rotation.y, mode: "idle", until: 0, cur: null, file: vis.file });
     wrap.userData = { animalId: m.id, type: m.type }; ambientPick(o, performance.now()); mixer.update(Math.random() * 2);
   }
   PG.syncAnimals = async function (list) {
@@ -331,7 +332,7 @@
     const far = Math.hypot(PG.pos.x - L.root.x, PG.pos.z - L.root.z);
     if (PG.props) PG.props.visible = far < 60;                  // بضائع الداخل لا تُرسم من بعيد
     if (!animals.size) return;
-    for (const o of animals.values()) if (o.mixer && o.wrap && Math.hypot(o.wrap.position.x - inv2(PG.pos.x, PG.pos.z).lx, o.wrap.position.z - inv2(PG.pos.x, PG.pos.z).lz) < 90) { o.mixer.update(dt); if (o.amb && !o.ext && !o.meta.pos) ambientTick(o, dt, now); const v = visualOf(o.meta, liveAge(o, now)); o.wrap.scale.setScalar(v.scale); }
+    for (const o of animals.values()) if (o.mixer && o.wrap && Math.hypot(o.wrap.position.x - inv2(PG.pos.x, PG.pos.z).lx, o.wrap.position.z - inv2(PG.pos.x, PG.pos.z).lz) < 90) { o.mixer.update(dt); if (o.amb && !o.ext && !o.milking && !o.meta.pos) ambientTick(o, dt, now); const v = visualOf(o.meta, liveAge(o, now)); o.wrap.scale.setScalar(v.scale); }
   })(last);
 
   // ---------- تسجيل العناصر الجديدة في جداول العميل (الحقيبة تنهار إن وجدت معرّفاً لا تعرفه) ----------
