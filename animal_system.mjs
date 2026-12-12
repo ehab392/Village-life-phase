@@ -14,6 +14,8 @@ export const TYPE_INFO = {
 };
 // المرحلة 6: الحليب (بقرة وأنثى الماعز فقط)
 const MILK_SPECIES = { cow: "cow", goat_doe: "goat" };
+// المرحلة 7: الصوف (النعجة والكبش)
+const WOOL_TYPES = { ewe: true, ram: true };
 export const STAGES = ["newborn", "early", "young", "puberty", "adult"];
 
 export function createAnimalSystem({ cfg, rng = Math.random, uuid, layout }) {
@@ -35,6 +37,11 @@ export function createAnimalSystem({ cfg, rng = Math.random, uuid, layout }) {
   const lactating = (a, t) => !MK.requireBirth || (a.lactatingUntil || 0) > t;
   const canMilk = (a, t) => !!milkSp(a) && isAdult(a, t) && lactating(a, t);                 // الأنثى البالغة في مرحلة إنتاج الحليب
   const milkCap = (a) => (milkSp(a) ? MK[milkSp(a)].capacity : 0);
+  const SH = cfg.shear, shearSp = (a) => !!WOOL_TYPES[a.type];
+  const woolOf = (a) => (Number.isFinite(a.wool) ? Math.min(1, Math.max(0, a.wool)) : 1);       // سجل قديم بلا صوف = صوف كامل
+  const shearable = (a, t) => shearSp(a) && isAdult(a, t) && woolOf(a) >= SH.readyAt;           // خروف بالغ وصوفه نما
+  // سرعة نمو الصوف تتأثر بالصحة والجوع والعطش (من minRate عند السوء إلى 1 عند الصحة والتغذية الكاملة)
+  const woolFactor = (a) => SH.minRate + (1 - SH.minRate) * Math.min(1, Math.max(0, Math.min(a.hunger, a.thirst, a.health) / SH.needsFullAt));
   const needsOk = (a, extra = {}) => a.health >= cfg.needs.minHealth && a.hunger >= Math.max(cfg.needs.minHunger, extra.minHunger ?? 0) && a.thirst >= Math.max(cfg.needs.minThirst, extra.minThirst ?? 0);
 
   // ---- سجلات ----
@@ -45,6 +52,7 @@ export function createAnimalSystem({ cfg, rng = Math.random, uuid, layout }) {
       health: 100, hunger: 100, thirst: 100, pregnantUntil: 0, litter: 0, sire: null, nextBreedAt: 0, nextEggAt: 0, hiddenSex: null,
     };
     if (MILK_SPECIES[type]) { a.milk = 0; a.milkRestUntil = 0; a.lactatingUntil = 0; }
+    if (WOOL_TYPES[type]) a.wool = 1;                                                // الخروف يولد بصوف كامل (الصغير لا يُقص قبل بلوغه)
     if (type === "hen") a.nextEggAt = now + eggInterval() * rng();      // أول بيضة بعد فترة عشوائية
     return a;
   }
@@ -79,6 +87,11 @@ export function createAnimalSystem({ cfg, rng = Math.random, uuid, layout }) {
       if (!canMilk(a, t) || !needsOk(a) || (a.milkRestUntil || 0) > t) continue;
       const m = MK[milkSp(a)], f = MK.minRate + (1 - MK.minRate) * Math.min(1, Math.min(a.hunger, a.thirst, a.health) / 70);
       a.milk = Math.min(m.capacity, (a.milk || 0) + m.perDay * cfg.stepDays * f);
+    }
+    // 0.6) نمو الصوف تدريجياً بعد القص (أبطأ مع الجوع والعطش والمرض)
+    for (const a of farm.animals) {
+      if (!shearSp(a) || woolOf(a) >= 1) continue;
+      a.wool = Math.min(1, woolOf(a) + (cfg.stepDays / SH.regrowDays) * woolFactor(a));
     }
     // 1) الولادات
     for (const a of [...farm.animals]) {
@@ -155,7 +168,7 @@ export function createAnimalSystem({ cfg, rng = Math.random, uuid, layout }) {
   // ---- وصف للعميل ----
   function describe(a, now) {
     const f = ageDays(a, now) / maturity(a);
-    return { id: a.id, pos: a.pos, where: a.where, type: a.type, sex: a.sex, slot: a.slot, stage: stageOf(a, now), age: Math.round(ageDays(a, now) * dayMs()), mat: Math.round(maturity(a) * dayMs()), pregnant: !!a.pregnantUntil, ...(milkSp(a) ? { canMilk: canMilk(a, now), milk: +(a.milk || 0).toFixed(2), milkCap: milkCap(a), milkMin: MK[milkSp(a)].minFill, milkRest: Math.max(0, Math.round((a.milkRestUntil || 0) - now)) } : {}), frac: +Math.min(1, f).toFixed(4), ...NEEDS.describeNeeds(a) };
+    return { id: a.id, pos: a.pos, where: a.where, type: a.type, sex: a.sex, slot: a.slot, stage: stageOf(a, now), age: Math.round(ageDays(a, now) * dayMs()), mat: Math.round(maturity(a) * dayMs()), pregnant: !!a.pregnantUntil, ...(shearSp(a) ? { wool: +woolOf(a).toFixed(4), woolReady: SH.readyAt, canShear: shearable(a, now), woolRate: woolOf(a) >= 1 ? 0 : +((cfg.stepDays / SH.regrowDays) * woolFactor(a) / stepMs()).toExponential(4) } : {}), ...(milkSp(a) ? { canMilk: canMilk(a, now), milk: +(a.milk || 0).toFixed(2), milkCap: milkCap(a), milkMin: MK[milkSp(a)].minFill, milkRest: Math.max(0, Math.round((a.milkRestUntil || 0) - now)) } : {}), frac: +Math.min(1, f).toFixed(4), ...NEEDS.describeNeeds(a) };
   }
   // ---- التحقق من البيانات المحفوظة ----
   const num = (v, d = 0) => (Number.isFinite(v) ? v : d);
@@ -166,11 +179,12 @@ export function createAnimalSystem({ cfg, rng = Math.random, uuid, layout }) {
       bornAt: num(a.bornAt, now - mat * dayMs()), health: Math.min(100, Math.max(1, num(a.health, 100))), hunger: Math.min(100, Math.max(0, num(a.hunger, 100))), thirst: Math.min(100, Math.max(0, num(a.thirst, 100))),
       pregnantUntil: num(a.pregnantUntil), litter: Math.max(0, Math.min(4, num(a.litter))), sire: typeof a.sire === "string" ? a.sire : null, nextBreedAt: num(a.nextBreedAt), nextEggAt: num(a.nextEggAt),
       hiddenSex: a.hiddenSex === "f" || a.hiddenSex === "m" ? a.hiddenSex : null, boughtAt: num(a.boughtAt) || undefined,
-      ...(MILK_SPECIES[a.type] ? { milk: Math.min(MK[MILK_SPECIES[a.type]].capacity, Math.max(0, num(a.milk))), milkRestUntil: num(a.milkRestUntil), lactatingUntil: num(a.lactatingUntil) } : {}) };
+      ...(MILK_SPECIES[a.type] ? { milk: Math.min(MK[MILK_SPECIES[a.type]].capacity, Math.max(0, num(a.milk))), milkRestUntil: num(a.milkRestUntil), lactatingUntil: num(a.lactatingUntil) } : {}),
+      ...(WOOL_TYPES[a.type] ? { wool: Math.min(1, Math.max(0, num(a.wool, 1))) } : {}) };
   }
   function sanitizeEgg(e) {
     if (!e || typeof e.id !== "string" || e.id.length > 64) return null;
     return { id: e.id, hen: typeof e.hen === "string" ? e.hen : null, where: e.where === "farm" ? "farm" : "pickup", laidAt: num(e.laidAt), fertile: !!e.fertile, hatchAt: e.fertile ? num(e.hatchAt) : 0, x: num(e.x), z: num(e.z) };
   }
-  return { cfg, milkSp, canMilk, milkCap, needsOk, needs: NEEDS, dayMs, stageOf, ageDays, isAdult, newAnimal, simulate, collectEgg, describe, freeSlot, slotPos, sanitizeAnimal, sanitizeEgg, speciesOf };
+  return { cfg, milkSp, canMilk, shearSp, shearable, woolOf, woolFactor, milkCap, needsOk, needs: NEEDS, dayMs, stageOf, ageDays, isAdult, newAnimal, simulate, collectEgg, describe, freeSlot, slotPos, sanitizeAnimal, sanitizeEgg, speciesOf };
 }

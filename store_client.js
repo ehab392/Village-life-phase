@@ -110,6 +110,9 @@
         const mesh = skinned ? new T.SkinnedMesh(geo, mat) : new T.Mesh(geo, mat);
         mesh.name = (J.meshes[n.mesh].name || "mesh");
         mesh.castShadow = mesh.receiveShadow = false;
+        if (mesh.name === "Wool_Full" && prim.targets && prim.targets.length && prim.targets[0].POSITION !== undefined) {   // المرحلة 7 (معطف الصوف فقط، بقية أهداف التشكيل كالضرع والنمو لم تُستخدم بعد): هدف WoolShrink في مجسم الخروف — يُطبَّق على المعالج المركزي لأن هذا القارئ لا يحمّل أهداف التشكيل
+          const pa = geo.attributes.position; mesh.userData.morph = { base: Float32Array.from(pa.array), delta: readAcc(g, prim.targets[0].POSITION), pos: pa, w: 0 };
+        }
         objs[i].add(mesh);
         if (skinned) { mesh.frustumCulled = false; skinJobs.push({ mesh, skin: J.skins[n.skin] }); }
       }
@@ -191,6 +194,25 @@
   const AMB = { cow: AMB_COW, bull: { ...AMB_COW, idle: [/^idle/i, /^eat_grass/i, /^tail_swish/i, /^head_shake/i] }, calf: AMB_COW, ewe: AMB_SHEEP, lamb: AMB_SHEEP, goat_doe: AMB_GOAT, goat_buck: AMB_GOAT, kid: AMB_GOAT, hen: AMB_BIRD, rooster: AMB_BIRD, chick1: AMB_BIRD, chick2: AMB_BIRD, chick3: AMB_BIRD };
   PG._AMB = AMB; // للاختبارات
   PG.fade = (o, a) => fade(o, a);   // المرحلة 6: milk_client.js يشغّل حركة الحلب
+  // ---------- المرحلة 7: صوف الخراف ----------
+  // الصوف مستوى 0..1 على الحيوان (يرسله الخادم مع معدل نموّه woolRate لكل ملّي ثانية). المجسم: Wool_Full + هدف WoolShrink (0 = صوف كامل، 1 = مقصوص جداً فوق Body_Sheared).
+  const WOOL_STEPS = 40;
+  function setShrink(mesh, w) {
+    const m = mesh && mesh.userData && mesh.userData.morph; if (!m) return false;
+    w = Math.round(Math.max(0, Math.min(1, w)) * WOOL_STEPS) / WOOL_STEPS; if (w === m.w) return false; m.w = w;
+    const a = m.pos.array, b = m.base, d = m.delta; for (let i = 0; i < a.length; i++) a[i] = b[i] + d[i] * w;
+    m.pos.needsUpdate = true; return true;
+  }
+  const woolMeshOf = (scene) => { let f = null; scene.traverse((c) => { if (!f && c.name === "Wool_Full" && c.userData && c.userData.morph) f = c; }); return f; };
+  const woolLive = (o, now) => { const m = o.meta; return m && m.wool !== undefined ? Math.min(1, m.wool + (m.woolRate || 0) * Math.max(0, now - o.recv)) : 1; };
+  PG.setShrink = setShrink; PG.woolLive = woolLive;
+  function updateWool(o, dt, now) {
+    if (!o.woolMesh) return;
+    const t = woolLive(o, now); if (o.woolShown === undefined) o.woolShown = t;
+    const d = t - o.woolShown, step = (o.shearing ? 0.55 : 0.4) * dt;                      // القص يُرى تدريجياً (~2 ث) والنمو يتتبّع الزمن بسلاسة
+    o.woolShown += Math.abs(d) <= step ? d : Math.sign(d) * step;
+    setShrink(o.woolMesh, 1 - o.woolShown);
+  }
   const animals = new Map(); // id -> { wrap, mixer, meta, recv, file, ... }
   PG._animals = animals;     // يستخدمه farm_client.js (أشرطة الجوع والعطش) والاختبارات
   PG.farmObjs = [];          // حافظات الماء وكومات العلف الموضوعة (يملؤها farm_client.js من قائمة الخادم)
@@ -268,6 +290,8 @@
     const amb = AMB[vis.file], mixer = new TH.AnimationMixer(model.scene), act = (re) => { const c = model.clips.find((c) => re.test(c.name)); return c ? mixer.clipAction(c) : null; };
     const idleActs = amb.idle.map(act).filter(Boolean);
     Object.assign(o, { wrap, mixer, amb, idleActs: idleActs.length ? idleActs : [mixer.clipAction(model.clips[0])], walkAct: act(amb.walk), drinkAct: act(/^drink/i), milkAct: act(/^milking/i), eatAct: act(/^(eat_grain|eat_grass|graze|peck_forage|peck|eat)/i), home: sp, x: o.x ?? sp.x, z: o.z ?? sp.z, yaw: o.yaw ?? wrap.rotation.y, mode: "idle", until: 0, cur: null, file: vis.file });
+    o.woolMesh = woolMeshOf(model.scene); o.shearAct = act(/^shear/i);
+    if (o.woolMesh) { o.woolShown = woolLive(o, performance.now()); setShrink(o.woolMesh, 1 - o.woolShown); }
     wrap.userData = { animalId: m.id, type: m.type }; ambientPick(o, performance.now()); mixer.update(Math.random() * 2);
   }
   PG.syncAnimals = async function (list) {
@@ -293,7 +317,15 @@
   };
   // ---------- أكياس اللحم على الأرض (المرحلة 5): قطعة لكل وحدة، والحجم حسب نوع اللحم ----------
   const meats = new Map(), meatTpl = {};
-  PG.meatObjs = () => [...meats.entries()].map(([id, o]) => ({ id, grp: o.grp, qty: o.qty }));   // للنقر على أكياس اللحم (tap_client.js)
+  PG.meatObjs = () => [...meats.entries()].map(([id, o]) => ({ id, grp: o.grp, qty: o.qty, item: o.item }));
+  // كتلة صوف: لم يُرسَل مجسم صوف منفصل، فتُولَّد كتلة بيضاء بسيطة (كرات مفلطحة) — تُستبدل بمجسمك عند إرساله
+  let woolTpl = null;
+  function woolTemplate() {
+    if (woolTpl) return woolTpl;
+    const g = new TH.Group(), mat = new TH.MeshLambertMaterial({ color: 0xf3ecd8 }), geo = new TH.SphereGeometry(0.15, 9, 7);
+    [[0, 0.09, 0, 1], [0.17, 0.07, 0.05, 0.82], [-0.16, 0.07, -0.04, 0.86], [0.04, 0.07, 0.17, 0.78], [-0.05, 0.06, -0.17, 0.8], [0.02, 0.19, 0.01, 0.7]].forEach(([x, y, z, k]) => { const p = new TH.Mesh(geo, mat); p.position.set(x, y, z); p.scale.set(k * 1.1, k * 0.78, k); g.add(p); });
+    return (woolTpl = g);
+  }   // للنقر على أكياس اللحم (tap_client.js)
   PG.syncMeat = function (list) {
     if (!storeRoot || !TH) return;
     const want = new Map(list.map((m) => [m.id, m]));
@@ -301,8 +333,13 @@
     for (const m of list) {
       if (meats.has(m.id)) continue;
       const size = /chicken/.test(m.item) ? "chicken" : /beef/.test(m.item) ? "large" : "medium";
-      const o = { qty: m.qty, grp: new TH.Group() }; meats.set(m.id, o);
+      const o = { qty: m.qty, item: m.item, grp: new TH.Group() }; meats.set(m.id, o);
       o.grp.position.set(m.x, PG.groundY(m.x, m.z), m.z); storeRoot.add(o.grp);
+      if (m.item === "wool") {                                      // المرحلة 7: كتلة صوف لكل وحدة
+        const t = woolTemplate();
+        for (let i = 0; i < m.qty; i++) { const c = t.clone(true); c.scale.setScalar(1.25); c.position.set((i % 3 - Math.min(m.qty - 1, 2) / 2) * 0.55, 0, Math.floor(i / 3) * 0.5); c.rotation.y = i * 0.9; o.grp.add(c); }
+        continue;
+      }
       if (!meatTpl[size]) meatTpl[size] = instantiate(A + "farm/meat_" + size + ".glb", TH);
       meatTpl[size].then((t) => {
         const k = size === "chicken" ? 2.2 : 2.8; // تكبير حتى تُرى من كاميرا اللعبة
@@ -333,7 +370,7 @@
     const far = Math.hypot(PG.pos.x - L.root.x, PG.pos.z - L.root.z);
     if (PG.props) PG.props.visible = far < 60;                  // بضائع الداخل لا تُرسم من بعيد
     if (!animals.size) return;
-    for (const o of animals.values()) if (o.mixer && o.wrap && Math.hypot(o.wrap.position.x - inv2(PG.pos.x, PG.pos.z).lx, o.wrap.position.z - inv2(PG.pos.x, PG.pos.z).lz) < 90) { o.mixer.update(dt); if (o.amb && !o.ext && !o.milking && !o.meta.pos) ambientTick(o, dt, now); const v = visualOf(o.meta, liveAge(o, now)); o.wrap.scale.setScalar(v.scale); }
+    for (const o of animals.values()) if (o.mixer && o.wrap && Math.hypot(o.wrap.position.x - inv2(PG.pos.x, PG.pos.z).lx, o.wrap.position.z - inv2(PG.pos.x, PG.pos.z).lz) < 90) { o.mixer.update(dt); updateWool(o, dt, now); if (o.amb && !o.ext && !o.milking && !o.shearing && !o.meta.pos) ambientTick(o, dt, now); const v = visualOf(o.meta, liveAge(o, now)); o.wrap.scale.setScalar(v.scale); }
   })(last);
 
   // ---------- تسجيل العناصر الجديدة في جداول العميل (الحقيبة تنهار إن وجدت معرّفاً لا تعرفه) ----------

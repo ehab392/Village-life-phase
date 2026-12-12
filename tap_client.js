@@ -22,7 +22,7 @@
     const out = [];
     if (PG._animals) for (const [id, o] of PG._animals) if (o.wrap) out.push({ kind: "animal", id, o, root: o.wrap, h: 0.8 * (o.wrap.scale.x || 1) });
     if (PG.farmObjects) for (const [id, ob] of PG.farmObjects) if (ob.grp && ob.data) out.push({ kind: "obj", id, data: ob.data, root: ob.grp, h: 0.5 });
-    if (PG.meatObjs) for (const m of PG.meatObjs()) if (m.grp) out.push({ kind: "meat", id: m.id, root: m.grp, h: 0.25, qty: m.qty });
+    if (PG.meatObjs) for (const m of PG.meatObjs()) if (m.grp) out.push({ kind: "meat", id: m.id, root: m.grp, h: 0.25, qty: m.qty, item: m.item });
     return out;
   }
   const NEAR = 7;                                                 // لا يُلتقط إلا ما هو قريب من اللاعب فعلاً (يقلل اللمسات الخاطئة)
@@ -65,7 +65,14 @@
     if (held) return say("أفلت ما تمسكه أولاً");
     if (h === "milk_bucket_small") return m.canMilk ? { text: `المس ${nm} لتحلبها`, run: () => PG.milk && PG.milk.toggle(t.id) } : say(notMilkable(m));
     if (h === "butcher_knife") return { text: `المس ${nm} لتجهيزها بالسكين`, run: () => confirmButcher(t.id, nm) };
+    if (h === "shears") return planShear(t, m, nm);
     return go(bird ? `المس ${nm} لتحملها` : `المس ${nm} لربطها بالحبل`, { t: "store.grab", animal: t.id });
+  }
+  // المرحلة 7: المقص في اليد — للخراف البالغة التي نما صوفها فقط (الخادم يتحقق أيضاً)
+  function planShear(t, m, nm) {
+    if (m.type !== "ewe" && m.type !== "ram") return say("المقص للخراف فقط");
+    const why = PG.shear && PG.shear.why(t.o); if (why) return say(why);
+    return { text: `المس ${nm} لقصّ الصوف`, run: () => PG.shear && PG.shear.start(t.id) };
   }
   function planObject(t, long) {
     const b = t.data, c = carry(), h = hand() === "milk_bucket_small";
@@ -89,7 +96,8 @@
     }
   }
   function planMeat(t) {
-    return dist(t) > RANGE_M ? say("اقترب من اللحم أكثر") : go(`المس لتجمع اللحم (${t.qty})`, { t: "store.collectMeat", meat: t.id });
+    const wool = t.item === "wool";
+    return dist(t) > RANGE_M ? say(wool ? "اقترب من الصوف أكثر" : "اقترب من اللحم أكثر") : go(`المس لتجمع ${wool ? "الصوف" : "اللحم"} (${t.qty})`, { t: "store.collectMeat", meat: t.id });
   }
   api.plan = (t, long) => (t.kind === "animal" ? planAnimal(t) : t.kind === "obj" ? planObject(t, long) : planMeat(t));
   api.act = (t, long) => { const p = api.plan(t, long); if (p && p.run) p.run(); return p; };

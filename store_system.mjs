@@ -1,5 +1,6 @@
 import { moveAnimal } from "./animal_move.mjs";
 import { butcher, collectMeat, sanitizeMeat } from "./animal_meat.mjs";
+import { shearAnimal } from "./animal_shear.mjs";
 // store_system.mjs — FARM & ANIMAL SUPPLY STORE (المرحلة 1: منطق الخادم)
 // وحدة مستقلة: تأخذ تبعيات الاقتصاد الحالي (ITEMS/المخزون/السوق) بدل إنشاء نظام موازٍ.
 // كل الحالة تُحفظ في p.extra.farm فتُحفظ مع بيانات اللاعب الحالية دون تغيير قاعدة البيانات.
@@ -428,6 +429,7 @@ export function createStoreSystem(d) {
       case "store.pourMilk": return pourMilk(msg, w, AN, OB);
       case "store.takeMilk": return takeMilk(msg, w, AN, OB, canAdd, addItem);
       case "store.dumpMilk": return dumpMilk(w);
+      case "store.shear": return shearAnimal(msg, w, AN, d.layout, clock());
       case "store.butcher": return butcher(msg, w, AN, d.layout, clock());
       case "store.collectMeat": return collectMeat(msg, w, d.layout, canAdd, addItem);
       case "store.collectEgg": return collectEgg(w, msg.egg);

@@ -569,7 +569,7 @@ var STORE_PEN_RECT = (() => {
   const P = STORE_LAYOUT.animalPen, i = ANIMAL_CFG.objects.penInset, a = worldOf(STORE_LAYOUT, P.x0 + i, P.z0 + i), b = worldOf(STORE_LAYOUT, P.x1 - i, P.z1 - i);
   return { x0: Math.min(a.x, b.x), x1: Math.max(a.x, b.x), z0: Math.min(a.z, b.z), z1: Math.max(a.z, b.z) };
 })();
-var FARM_OBJ_OPS = new Set(["store.grab", "store.release", "store.collectEgg", "store.butcher", "store.collectMeat", "store.place", "store.fill", "store.objPickup", "store.fillBucket", "store.pour", "store.milk", "store.pourMilk", "store.takeMilk", "store.dumpMilk", "store.hold"]);   // تعمل قرب الكائن نفسه لا قرب الجهاز
+var FARM_OBJ_OPS = new Set(["store.grab", "store.release", "store.collectEgg", "store.butcher", "store.collectMeat", "store.place", "store.fill", "store.objPickup", "store.fillBucket", "store.pour", "store.milk", "store.pourMilk", "store.takeMilk", "store.dumpMilk", "store.shear", "store.hold"]);   // تعمل قرب الكائن نفسه لا قرب الجهاز
 function farmZoneOf(room, p, x, z) {
   if (inRect(STORE_PEN_RECT, x, z)) return "pickup";
   for (const [id, o] of room.plots) {
@@ -935,7 +935,7 @@ var GameServer = class {
     p.money = w.money;
     p.inv = w.inv;
     p.extra.farm = w.farm;
-    if (msg.t === "store.milk") { p.milkUntil = Date.now() + 1200; p.milkYaw = Number.isFinite(msg.yaw) ? msg.yaw : null; }   // ليرى بقية اللاعبين وضعية الحلب
+    if (msg.t === "store.milk" || msg.t === "store.shear") { p.milkUntil = Date.now() + (msg.t === "store.shear" ? 2300 : 1200); p.milkYaw = Number.isFinite(msg.yaw) ? msg.yaw : null; }   // ليرى بقية اللاعبين وضعية الحلب
     if (r.silent && r.dirty) p.dirty = true;
     if (!r.silent) {
       await this.savePlayer(room, p);

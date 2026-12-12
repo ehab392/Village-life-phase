@@ -22,13 +22,13 @@ export function butcher(msg, w, AN, L, now) {
 }
 export function collectMeat(msg, w, L, canAdd, addItem) {
   const f = w.farm, d = f.meat.find((x) => x.id === msg.meat);
-  if (!d) return bad("لا يوجد لحم هنا");
+  if (!d) return bad("لا يوجد شيء هنا لتجمعه");
   const me = local(L, w.pos);
-  if (Math.hypot(me.x - d.x, me.z - d.z) > 3.5) return bad("اقترب من اللحم", "far");
+  if (Math.hypot(me.x - d.x, me.z - d.z) > 3.5) return bad(d.item === "wool" ? "اقترب من الصوف" : "اقترب من اللحم", "far");
   let n = d.qty; while (n > 0 && !canAdd(w.inv, d.item, n)) n--;
   if (!n) return bad("الحقيبة ممتلئة", "full");
   addItem(w.inv, d.item, n); d.qty -= n;
   if (!d.qty) f.meat.splice(f.meat.indexOf(d), 1);
-  return { ok: true, message: `جمعت ${n} من أكياس اللحم` };
+  return { ok: true, message: d.item === "wool" ? `جمعت ${n} من الصوف` : `جمعت ${n} من أكياس اللحم` };
 }
-export const sanitizeMeat = (raw) => (Array.isArray(raw) ? raw : []).filter((d) => d && typeof d.id === "string" && /^meat_[a-z]+_(knife|gun)$/.test(d.item) && Number.isInteger(d.qty) && d.qty > 0 && d.qty <= 20 && Number.isFinite(d.x) && Number.isFinite(d.z)).slice(0, 32).map(({ id, item, qty, x, z }) => ({ id, item, qty, x, z }));
+export const sanitizeMeat = (raw) => (Array.isArray(raw) ? raw : []).filter((d) => d && typeof d.id === "string" && /^(meat_[a-z]+_(knife|gun)|wool)$/.test(d.item) && Number.isInteger(d.qty) && d.qty > 0 && d.qty <= 20 && Number.isFinite(d.x) && Number.isFinite(d.z)).slice(0, 32).map(({ id, item, qty, x, z }) => ({ id, item, qty, x, z }));
