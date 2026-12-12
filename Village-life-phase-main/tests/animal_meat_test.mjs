@@ -1,0 +1,14 @@
+import assert from "node:assert";
+import { butcher, collectMeat, sanitizeMeat } from "../animal_meat.mjs";
+const L = { root: { x: 0, z: 0, yaw: 0 }, animalPen: { x0: 0, x1: 5, z0: 0, z1: 5 } };
+const AN = { describe: (a) => ({ stage: a.stage }) };
+const w = { pos: { x: 1, z: 1 }, inv: {}, farm: { meat: [], animals: [{ id: "a", type: "cow", stage: "adult" }, { id: "b", type: "cow", stage: "young" }] } };
+const go = (id) => butcher({ animal: id }, w, AN, L, 0);
+assert.equal(go("a").code, "no_knife"); w.inv.butcher_knife = 1; assert.equal(go("a").code, "no_hand"); w.farm.hand = "butcher_knife";
+w.pos = { x: 50, z: 50 }; assert.equal(go("a").code, "far"); w.pos = { x: 1, z: 1 };
+assert(go("a").ok); assert(!go("a").ok); assert(go("b").ok);
+assert.deepEqual(w.farm.meat.map((m) => m.qty), [8, 4]);
+assert.equal(sanitizeMeat(JSON.parse(JSON.stringify(w.farm.meat))).length, 2);
+const add = (i, k, n) => (i[k] = (i[k] || 0) + n), can = (i, k, n) => (i[k] || 0) + n <= 5, col = () => collectMeat({ meat: "m_a" }, w, L, can, add);
+assert(col().ok); assert.equal(w.farm.meat[0].qty, 3); assert.equal(col().code, "full");
+console.log("animal_meat: PASS");

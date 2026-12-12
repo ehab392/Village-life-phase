@@ -1,0 +1,47 @@
+// المرحلة 4 (معدَّل): لا زر على الشاشة — الربط/الفك/الحمل بالنقر على الحيوان (tap_client.js). هنا فقط الحبل المرئي وتتبّع اللاعب وحمل الطيور. 
+// (قديماً: زر التفاعل، الحبل المرئي، تتبّع اللاعب، وحمل الطيور
+(function () {
+  const PG = window.PG_Store, L = window.PG_STORE_LAYOUT || null; if (!PG) return;
+  const BIRDS = ["hen", "rooster", "chick"];
+  let target = null, rope = null, trail = [], dir = { x: 0, z: 1 }, prev = null;
+  const send = (o) => PG.conn && PG.conn.send(o);
+  let last = performance.now();
+  (function loop(now) {
+    requestAnimationFrame(loop);
+    const dt = Math.min(0.1, (now - last) / 1000); last = now;
+    const an = PG._animals, p = PG.pos, T = PG.T, root = PG.root;
+    if (!an || !p || !T || !root) return;
+    const me = PG.localOf(p.x, p.z), heldId = PG.data && PG.data.pickup.held, h = heldId && an.get(heldId);
+    if (prev) { const dx = me.lx - prev.lx, dz = me.lz - prev.lz, d = Math.hypot(dx, dz); if (d > 0.02) { dir = { x: dx / d, z: dz / d }; prev = me; } } else prev = me;
+    for (const [id, o] of an) o.ext = id === heldId;
+    target = null;
+    if (h && h.wrap) {
+      const bird = BIRDS.includes(h.meta.type); target = { id: heldId, held: true, bird };
+      const gy = PG.groundY(me.lx, me.lz);
+      if (bird) { h.x = me.lx + dir.x * 0.45; h.z = me.lz + dir.z * 0.45; h.wrap.position.set(h.x, gy + 1.0, h.z); h.yaw = h.wrap.rotation.y = Math.atan2(dir.x, dir.z); }
+      else {
+        // يسير على أثر خطوات اللاعب نفسه، فلا يخترق جداراً أو سياجاً
+        if (h.x === undefined) { h.x = h.wrap.position.x; h.z = h.wrap.position.z; }
+        const tail = trail[trail.length - 1];
+        if (!tail || Math.hypot(me.lx - tail.x, me.lz - tail.z) > 0.35) trail.push({ x: me.lx, z: me.lz });
+        if (trail.length > 80) trail.shift();
+        const gap = Math.hypot(me.lx - h.x, me.lz - h.z); let step = gap > 1.6 ? Math.min(gap - 1.6, (gap > 3 ? 9 : 4.5) * dt) : 0;
+        const moving = step > 0.001;
+        while (step > 0 && trail.length) { const q = trail[0], d = Math.hypot(q.x - h.x, q.z - h.z); if (d <= step) { h.x = q.x; h.z = q.z; step -= d; trail.shift(); } else { h.yaw = Math.atan2(q.x - h.x, q.z - h.z); h.x += (q.x - h.x) / d * step; h.z += (q.z - h.z) / d * step; step = 0; } }
+        h.wrap.position.set(h.x, PG.groundY(h.x, h.z), h.z); h.wrap.rotation.y = h.yaw || 0;
+        PG.animate(h, moving);
+      }
+    } else {
+      trail = []; let best = 2.6;
+      for (const [id, o] of an) { if (!o.wrap) continue; const d = Math.hypot(o.wrap.position.x - me.lx, o.wrap.position.z - me.lz); if (d < best) { best = d; target = { id, bird: BIRDS.includes(o.meta.type) }; } }
+    }
+    const roped = h && h.wrap && !target.bird;
+    if (roped) {
+      if (!rope) rope = new T.Mesh(new T.CylinderGeometry(0.025, 0.025, 1, 5), new T.MeshBasicMaterial({ color: 0x8a6a3b }));
+      if (rope.parent !== root) root.add(rope);
+      const a = new T.Vector3(me.lx, PG.groundY(me.lx, me.lz) + 1.0, me.lz), b = h.wrap.position.clone(); b.y += 0.8 * h.wrap.scale.y;
+      const v = a.clone().sub(b); rope.position.copy(b).addScaledVector(v, 0.5); rope.scale.y = v.length(); rope.quaternion.setFromUnitVectors(new T.Vector3(0, 1, 0), v.normalize());
+    }
+    if (rope) rope.visible = !!roped;
+  })(last);
+})();
