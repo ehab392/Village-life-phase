@@ -41,6 +41,14 @@
   }
   function hideBucket(delay = 900) { clearTimeout(hideTimer); hideTimer = setTimeout(() => { if (!milking && bucket) bucket.visible = false; }, delay); }
 
+  // وضعية اللاعب: اتجاه الحيوان في العالم (إحداثيات المتجر المحلية + دوران المتجر)
+  function faceYaw(o) {
+    if (!o || !o.wrap || !PG.pos) return null;
+    const me = PG.localOf(PG.pos.x, PG.pos.z);
+    return Math.atan2(o.wrap.position.x - me.lx, o.wrap.position.z - me.lz) + L.root.yaw;
+  }
+  const pose = (yaw) => { const av = window.PG_Char && window.PG_Char.self; if (av) av.milkYaw = yaw; };
+
   // ---------- الجلسة ----------
   let milking = null, timer = 0, lastSend = 0;                    // milking = { id }
   const animalOf = (id) => PG._animals && PG._animals.get(id);
@@ -57,8 +65,8 @@
     await ensureBucket(); if (milking) { placeBucket(o); paintFill(); }
     tick(); timer = setInterval(tick, REPEAT_MS);
   }
-  function tick() { if (!milking) return; lastSend = performance.now(); send({ t: "store.milk", animal: milking.id }); }
-  function stop() { if (!milking) return; clearInterval(timer); timer = 0; setAnim(animalOf(milking.id), false); milking = null; line.style.display = "none"; hideBucket(); }
+  function tick() { if (!milking) return; lastSend = performance.now(); const yaw = faceYaw(animalOf(milking.id)); pose(yaw); send({ t: "store.milk", animal: milking.id, yaw }); }
+  function stop() { if (!milking) return; clearInterval(timer); timer = 0; setAnim(animalOf(milking.id), false); milking = null; pose(null); line.style.display = "none"; hideBucket(); }
   const toggle = (id) => (milking && milking.id === id ? stop() : start(id));
 
   // نتائج الخادم: الخطأ يوقف الحلب ويُعرض؛ ونجاح النهاية (الدلو ممتلئ/الضرع فارغ) يوقفه أيضاً

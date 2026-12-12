@@ -935,6 +935,7 @@ var GameServer = class {
     p.money = w.money;
     p.inv = w.inv;
     p.extra.farm = w.farm;
+    if (msg.t === "store.milk") { p.milkUntil = Date.now() + 1200; p.milkYaw = Number.isFinite(msg.yaw) ? msg.yaw : null; }   // ليرى بقية اللاعبين وضعية الحلب
     if (r.silent && r.dirty) p.dirty = true;
     if (!r.silent) {
       await this.savePlayer(room, p);
@@ -992,7 +993,7 @@ var GameServer = class {
       if (room.players.size < 2) continue;
       const all = [...room.players.values()];
       for (const p of all) {
-        const list2 = all.filter((o) => o !== p).map((o) => [o.userId, +o.x.toFixed(2), +o.y.toFixed(2), +o.z.toFixed(2), +o.yaw.toFixed(2), o.state]);
+        const list2 = all.filter((o) => o !== p).map((o) => [o.userId, +o.x.toFixed(2), +o.y.toFixed(2), +o.z.toFixed(2), ...(o.state === "idle" && o.milkUntil > Date.now() ? [+(o.milkYaw ?? o.yaw).toFixed(2), "milk"] : [+o.yaw.toFixed(2), o.state])]);
         p.conn.send(JSON.stringify({ t: "snap", p: list2 }));
       }
     }

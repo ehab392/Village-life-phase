@@ -251,6 +251,32 @@
     }
     return new THREE.AnimationClip(name, dur, tracks);
   }
+  // حركة الحلب (قرفصاء + يدان تتناوبان). غير موجودة في الحزمة، وتُبنى من اتجاهات العظام (دوران الراحة = صفر، +Z للأمام)
+  function milkClip(THREE) {
+    const V = (x, y, z) => new THREE.Vector3(x, y, z).normalize(), DUR = 0.9, N = 12, times = [], per = {};
+    const put = (b, q) => (per[b] = per[b] || []).push(q.x, q.y, q.z, q.w);
+    const lean = new THREE.Quaternion().setFromAxisAngle(V(1, 0, 0), 0.38);
+    for (let i = 0; i <= N; i++) {
+      times.push((DUR * i) / N);
+      const wave = Math.sin((i / N) * Math.PI * 2);
+      put("Spine", lean);
+      for (const [s, x] of [["L", 1], ["R", -1]]) {
+        const rest = V(x, 0, 0), down = V(0, -1, 0), w = wave * x * 0.22;
+        const up = new THREE.Quaternion().setFromUnitVectors(rest, V(x * 0.22, -0.72 + w * 0.4, 0.66));
+        const fore = new THREE.Quaternion().setFromUnitVectors(rest, V(-x * 0.08, -0.3 + w, 0.95));
+        put("UpperArm_" + s, lean.clone().invert().multiply(up));
+        put("LowerArm_" + s, up.clone().invert().multiply(fore));
+        const thigh = new THREE.Quaternion().setFromUnitVectors(down, V(x * 0.28, -0.25, 0.93));
+        const shin = new THREE.Quaternion().setFromUnitVectors(down, V(0, -0.97, -0.25));
+        put("UpLeg_" + s, thigh);
+        put("LowLeg_" + s, thigh.clone().invert().multiply(shin));
+        put("Foot_" + s, shin.clone().invert());
+      }
+    }
+    const tracks = Object.keys(per).map((b) => new THREE.QuaternionKeyframeTrack(b + ".quaternion", times, per[b]));
+    tracks.push(new THREE.VectorKeyframeTrack("Hips.position", [0, DUR], [0, 0.62, 0, 0, 0.62, 0]));
+    return new THREE.AnimationClip("Milk", DUR, tracks);
+  }
   function buildClips(g) {
     const THREE = T(), j = g.json, names = j.nodes.map((n) => n.name), out = {};
     for (const an of j.animations || []) {
@@ -287,6 +313,7 @@
         Head: [-0.6, 0, 0],
       };
     });
+    R.Milk = milkClip(THREE);
     return R;
   }
 
@@ -398,7 +425,7 @@
   }
 
   /* ------------------------------ الشخصية ------------------------------ */
-  const STATE_CLIP = { idle: "Idle", walk: "Walk", run: "Run", sit: "Sit", air: "Air", swim: "Swim", bend: "Bend" };
+  const STATE_CLIP = { idle: "Idle", walk: "Walk", run: "Run", sit: "Sit", air: "Air", swim: "Swim", bend: "Bend", milk: "Milk" };
   const ONCE = { Sit: true, Bend: true };
 
   class CharAvatar {
@@ -427,7 +454,7 @@
       // الحركات
       this.mixer = new THREE.AnimationMixer(this.body);
       this.actions = {};
-      for (const k of ["Idle", "Walk", "Run", "Sit", "Bend", "Air", "Swim"]) {
+      for (const k of ["Idle", "Walk", "Run", "Sit", "Bend", "Air", "Swim", "Milk"]) {
         const a = this.mixer.clipAction(S.clips.resolved[k]);
         if (ONCE[k]) { a.setLoop(THREE.LoopOnce, 1); a.clampWhenFinished = true; }
         this.actions[k] = a;
@@ -478,6 +505,10 @@
     }
     update(dt, state, speed) {
       if (this.disposed) return;
+      // اللاعب نفسه: أثناء الحلب وهو واقف يقرفص ويواجه الحيوان (الحركة نفسها لا تتغيّر)
+      const milking = this.milkYaw != null && state === "idle";
+      if (milking) state = "milk";
+      this.body.rotation.y = milking ? this.milkYaw - this.root.rotation.y : 0;
       const name = STATE_CLIP[state] || "Idle";
       if (name !== this.curName) {
         const next = this.actions[name], prev = this.curName && this.actions[this.curName];
@@ -527,6 +558,7 @@
         const outfit = kind === "self" ? S.myOutfit : sanitizeOutfit(app && app.outfit) || { ...DEFAULT_OUTFIT };
         const av = new CharAvatar(kind === "self" ? 0 : 1);
         av.setOutfit(outfit);
+        if (kind === "self") window.PG_Char.self = av;
         return av;
       } catch (e) { console.error("[PG_Char]", e); }
     }

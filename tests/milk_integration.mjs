@@ -31,7 +31,7 @@ class Client {
       if (m.t === "welcome") this.you = m.you; if (m.t === "state") this.state = m; if (m.t === "store") { this.store = m; this.storeMsgs++; }
       if (m.t === "result") this.results.push(m); if (m.t === "correct") { if (process.env.DEBUG) console.log("   correct", JSON.stringify(m)); this.corrections++; this.you.x = m.x; this.you.z = m.z; } };
     await new Promise((r) => (this.ws.onopen = r));
-    this.ws.send(JSON.stringify({ t: "hello", token: tok, worldId }));
+    this.ws.send(JSON.stringify({ t: "hello", token: this.tok ?? tok, worldId }));
     for (let i = 0; i < 50 && !this.you; i++) await sleep(100);
     assert.ok(this.you, "welcome not received: " + JSON.stringify(this.msgs.slice(-2)));
   }
@@ -143,6 +143,16 @@ await test("أخذ الحليب إلى الحقيبة: أعداد صحيحة ب�
   await sleep(300); const lvl = c.store.objects.find((o) => o.id === canId).level; let r = await c.op({ t: "store.objPickup", obj: canId }); assert.equal(r.code, "not_empty");
   r = await c.op({ t: "store.takeMilk", obj: canId, qty: 2 }); assert.ok(r.ok, r.message); await sleep(300); assert.equal(c.state.inv.milk_cow, 2); assert.ok(Math.abs(c.store.objects.find((o) => o.id === canId).level - (lvl - 2)) < 0.02);
   r = await c.op({ t: "store.takeMilk", obj: canId, qty: 1.5 }); assert.ok(r.ok && c.state.inv.milk_cow >= 3, "fractional qty becomes all/ints: " + JSON.stringify(c.state.inv));
+});
+await test("لاعب ثانٍ يرى وضعية الحلب", async () => {
+  const b = await api("/api/register", { email: "b@test.com", password: "Passw0rd!xyz", name: "Other", appearance }), c2 = new Client(); c2.tok = b.j.token;
+  assert.equal((await api("/api/worlds/join", { code: wr.j.world.inviteCode }, c2.tok)).s, 200); await c2.connect();
+  await sleep(12000);   // يمتلئ الضرع من جديد
+  c.send({ t: "move", x: c.you.x, y: c.you.y, z: c.you.z, yaw: 0, s: "idle" }); await sleep(200);
+  await c.op({ t: "store.dumpMilk" }); await c.op({ t: "store.hold", item: "milk_bucket_small" });
+  const r = await c.op({ t: "store.milk", animal: c.store.pickup.animals.find((a) => a.type === "cow").id, yaw: 1.23 }); await sleep(300);
+  assert.ok(c2.msgs.some((m) => m.t === "snap" && m.p.some((e) => e[5] === "milk" && e[4] === 1.23)), "لم يصل: " + JSON.stringify(r));
+  c2.ws.close();
 });
 if (fails) console.log("--- server log tail ---\n" + slog.slice(-1500));
 srv.kill(); console.log(`\n${pass} passed, ${fails} failed`); process.exit(fails ? 1 : 0);
