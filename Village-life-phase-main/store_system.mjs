@@ -346,6 +346,7 @@ export function createStoreSystem(d) {
     if (!type || !Number.isFinite(x) || !Number.isFinite(z) || Math.abs(x) > 5000 || Math.abs(z) > 5000) return fail("bad_request", "طلب غير صحيح");
     if (!w.pos || dist2(w.pos.x, w.pos.z, x, z) > OB.placeRange) return fail("far", "المكان بعيد عنك، اقترب أكثر");
     if ((w.inv[itemId] ?? 0) < 1) return fail("missing", "لا تملك هذا العنصر في حقيبتك");
+    if (w.farm.hand && w.farm.hand !== itemId) return fail("hand_busy", `في يدك ${HOLDABLE[w.farm.hand]}: أفلتها أولاً (يد واحدة)`);
     if (seenRid(w.farm, rid)) return fail("dup", "تمت معالجة هذا الطلب مسبقاً");
     const where = w.zoneOf ? w.zoneOf(x, z) : null;
     if (!where) return fail("place_zone", "ضعه داخل حظيرة الاستلام أو داخل أرضك فقط");
@@ -359,6 +360,7 @@ export function createStoreSystem(d) {
     if (type === "water_bucket") w.farm.bucketWater = 0;
     const o = AN.needs.newObject(type, { x: +x.toFixed(2), z: +z.toFixed(2), yaw: Number.isFinite(yaw) ? +yaw.toFixed(3) : 0, where, level });
     w.farm.objects.push(o);
+    if (w.farm.hand === itemId) w.farm.hand = null;                                   // وضعتَ ما في يدك على الأرض
     return { ok: true, object: o, message: type === "water_tank" ? "وضعت حافظة الماء — اقترب منها لتعبئتها" : type === "water_bucket" ? "وضعت الدلو — اصبّ فيه الماء لتشرب منه الحيوانات" : type === "milk_can" ? "وضعت الدلو الكبير — أفرغ فيه حليب دلوك الصغير" : "وضعت العلف على الأرض — ستأكل منه الحيوانات تلقائياً" };
   }
   function objectNear(w, id, type) {
