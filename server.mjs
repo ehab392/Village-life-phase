@@ -691,7 +691,7 @@ var HARD_MAX_PLAYERS = 100;
 var WORLD_VERSION = 2;
 var SNAP_MS = 100;
 var SAVE_MS = 2e4;
-var STATES = /* @__PURE__ */ new Set(["idle", "walk", "run", "air", "sit", "swim"]);
+var STATES = /* @__PURE__ */ new Set(["idle", "walk", "run", "air", "sit", "swim", "bend"]);
 var GameServer = class {
   repo;
   auth;
@@ -993,7 +993,7 @@ var GameServer = class {
       if (room.players.size < 2) continue;
       const all = [...room.players.values()];
       for (const p of all) {
-        const list2 = all.filter((o) => o !== p).map((o) => [o.userId, +o.x.toFixed(2), +o.y.toFixed(2), +o.z.toFixed(2), ...(o.state === "idle" && o.milkUntil > Date.now() ? [+(o.milkYaw ?? o.yaw).toFixed(2), "milk"] : [+o.yaw.toFixed(2), o.state])]);
+        const list2 = all.filter((o) => o !== p).map((o) => [o.userId, +o.x.toFixed(2), +o.y.toFixed(2), +o.z.toFixed(2), ...((o.state === "idle" || o.state === "bend") && o.milkUntil > Date.now() ? [+(o.milkYaw ?? o.yaw).toFixed(2), "milk"] : [+o.yaw.toFixed(2), o.state])]);
         p.conn.send(JSON.stringify({ t: "snap", p: list2 }));
       }
     }

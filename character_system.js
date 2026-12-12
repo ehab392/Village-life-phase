@@ -506,7 +506,7 @@
     update(dt, state, speed) {
       if (this.disposed) return;
       // اللاعب نفسه: أثناء الحلب وهو واقف يقرفص ويواجه الحيوان (الحركة نفسها لا تتغيّر)
-      const milking = this.milkYaw != null && state === "idle";
+      const milking = this.milkYaw != null && (state === "idle" || state === "bend");
       if (milking) state = "milk";
       this.body.rotation.y = milking ? this.milkYaw - this.root.rotation.y : 0;
       const name = STATE_CLIP[state] || "Idle";
