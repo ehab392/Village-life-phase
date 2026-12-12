@@ -600,6 +600,15 @@ var STORE_PAD = (() => {
 function pushStore(room, p) {
   try { const w = { money: p.money, inv: { ...p.inv }, farm: STORE.farmOf(p.extra) }; p.conn.send(JSON.stringify({ t: "store", shop: STORE_SHOP.id, name: STORE_SHOP.name, ...STORE.listing(STORE_SHOP, w, room.market) })); } catch {}
 }
+// المرحلة 8: كل لاعب يرى مزارع الآخرين (عرض فقط؛ أي عملية عليها يرفضها الخادم لأنها ليست في مزرعته)
+function publicFarm(p) {
+  const f = STORE.farmOf(p.extra), now = Date.now();
+  return { owner: p.userId, name: p.name, held: f.held || null, animals: f.animals.map((a) => STORE.animal.describe(a, now)), objects: f.objects.map((o) => STORE.animal.needs.describeObject(o)), eggs: f.eggs.map((e) => ({ id: e.id, x: e.x, z: e.z })), meat: f.meat };
+}
+function pushFarms(room) {
+  const all = [...room.players.values()].filter((p) => p.extra).map((p) => [p, publicFarm(p)]);
+  for (const p of room.players.values()) p.conn.send(JSON.stringify({ t: "farms", list: all.filter(([o]) => o !== p).map(([, v]) => v) }));
+}
 function animalTick(room) {      // محاكاة المزرعة للاعبين المتصلين؛ يُدفع التحديث عند وقوع حدث وكل دقيقة تقريباً
   room._animTicks = (room._animTicks ?? 0) + 1; const now = Date.now();
   for (const p of room.players.values()) {
@@ -608,6 +617,7 @@ function animalTick(room) {      // محاكاة المزرعة للاعبين �
     if (changed) p.dirty = true;
     if (changed || room._animTicks % 2 === 0) pushStore(room, p);
   }
+  if (room.players.size > 1) pushFarms(room);
 }
 function storePadHeight(x, z, h) {
   const P = STORE_PAD; if (!P) return h;
@@ -782,7 +792,11 @@ var GameServer = class {
       old.conn.send(JSON.stringify({ t: "kicked", reason: "replaced" }));
       old.conn.close(4002, "replaced");
       room.players.delete(user.id);
+      old.replaced = true;
+      await old.chain;
+      await this.savePlayer(room, old).catch((e) => console.error("save failed", e));
     }
+    await this.leaving.get(world.id + ":" + user.id);
     const max = Math.min(world.settings.maxPlayers, HARD_MAX_PLAYERS);
     if (room.players.size >= max) {
       this.err(conn, "full", `\u0627\u0644\u0639\u0627\u0644\u0645 \u0645\u0645\u062A\u0644\u0626 (${max} \u0644\u0627\u0639\u0628\u0627\u064B)`);
@@ -832,6 +846,7 @@ var GameServer = class {
       serverTime: now
     }));
     this.sendAll(room, { t: "join", p: this.describe(p) }, p);
+    pushFarms(room);
     return { player: p, room };
   }
   reconciling = /* @__PURE__ */ new Map();
@@ -943,6 +958,7 @@ var GameServer = class {
     }
     this.state(p);
     p.conn.send(JSON.stringify({ t: "store", shop: shop.id, name: shop.name, ...STORE.listing(shop, w, room.market) }));
+    if (room.players.size > 1) pushFarms(room);
   }
   async plotOp(room, p, msg) {
     const id = typeof msg.id === "string" ? msg.id : "";
@@ -995,12 +1011,16 @@ var GameServer = class {
       for (const p of all) {
         const list2 = all.filter((o) => o !== p).map((o) => [o.userId, +o.x.toFixed(2), +o.y.toFixed(2), +o.z.toFixed(2), ...((o.state === "idle" || o.state === "bend") && o.milkUntil > Date.now() ? [+(o.milkYaw ?? o.yaw).toFixed(2), "milk"] : [+o.yaw.toFixed(2), o.state])]);
         p.conn.send(JSON.stringify({ t: "snap", p: list2 }));
+        const drag = all.filter((o) => o !== p && o.extra?.farm?.held).map((o) => [o.extra.farm.held, +o.x.toFixed(2), +o.z.toFixed(2)]);
+        if (drag.length) p.conn.send(JSON.stringify({ t: "drag", list: drag }));
       }
     }
   }
   async savePlayer(room, p) {
     p.dirty = false;
-    await this.repo.savePlayer(room.world.id, p.userId, this.snapshot(p));
+    const snap = this.snapshot(p);
+    p.saving = (p.saving ?? Promise.resolve()).catch(() => {}).then(() => this.repo.savePlayer(room.world.id, p.userId, snap)).catch((e) => { p.dirty = true; throw e; });
+    return p.saving;
   }
   snapshot(p) {
     return { x: p.x, y: p.y, z: p.z, yaw: p.yaw, data: { ...p.extra, money: p.money, inv: p.inv }, updatedAt: Date.now() };
@@ -1008,11 +1028,21 @@ var GameServer = class {
   async saveAll() {
     for (const room of this.rooms.values()) for (const p of room.players.values()) if (p.dirty) await this.savePlayer(room, p).catch((e) => console.error("save failed", e));
   }
+  leaving = /* @__PURE__ */ new Map();
   async leave(room, p) {
+    if (p.replaced) return;
+    const key = room.world.id + ":" + p.userId;
+    const job = this.finishLeave(room, p);
+    this.leaving.set(key, job);
+    try { await job; } finally { if (this.leaving.get(key) === job) this.leaving.delete(key); }
+  }
+  async finishLeave(room, p) {
     if (room.players.get(p.userId) === p) {
       room.players.delete(p.userId);
       this.sendAll(room, { t: "leave", id: p.userId });
+      pushFarms(room);
     }
+    await p.chain;
     await this.savePlayer(room, p).catch((e) => console.error("save failed", e));
     this.dropIfEmpty(room);
   }
