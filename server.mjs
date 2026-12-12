@@ -569,7 +569,7 @@ var STORE_PEN_RECT = (() => {
   const P = STORE_LAYOUT.animalPen, i = ANIMAL_CFG.objects.penInset, a = worldOf(STORE_LAYOUT, P.x0 + i, P.z0 + i), b = worldOf(STORE_LAYOUT, P.x1 - i, P.z1 - i);
   return { x0: Math.min(a.x, b.x), x1: Math.max(a.x, b.x), z0: Math.min(a.z, b.z), z1: Math.max(a.z, b.z) };
 })();
-var FARM_OBJ_OPS = new Set(["store.grab", "store.release", "store.collectEgg", "store.butcher", "store.collectMeat", "store.place", "store.fill", "store.objPickup", "store.fillBucket", "store.pour", "store.milk", "store.pourMilk", "store.takeMilk", "store.dumpMilk"]);   // تعمل قرب الكائن نفسه لا قرب الجهاز
+var FARM_OBJ_OPS = new Set(["store.grab", "store.release", "store.collectEgg", "store.butcher", "store.collectMeat", "store.place", "store.fill", "store.objPickup", "store.fillBucket", "store.pour", "store.milk", "store.pourMilk", "store.takeMilk", "store.dumpMilk", "store.hold"]);   // تعمل قرب الكائن نفسه لا قرب الجهاز
 function farmZoneOf(room, p, x, z) {
   if (inRect(STORE_PEN_RECT, x, z)) return "pickup";
   for (const [id, o] of room.plots) {

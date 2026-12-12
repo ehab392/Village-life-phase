@@ -97,10 +97,11 @@ await test("تجهيز القطيع: حافظة ودلو شرب وعلف (كي �
   r = await c.op({ t: "store.place", rid: "t2", item: "milk_bucket_small", x: b[0], z: b[1], yaw: 0 }); assert.ok(r.ok, r.message);
   r = await c.op({ t: "store.place", rid: "t3", item: "feed_bag", x: f[0], z: f[1], yaw: 0 }); assert.ok(r.ok, r.message);
   await sleep(300); const tank = c.store.objects.find((o) => o.type === "water_tank"), wb = c.store.objects.find((o) => o.type === "water_bucket");
-  r = await c.op({ t: "store.fill", obj: tank.id }); assert.ok(r.ok, r.message); r = await c.op({ t: "store.fillBucket", obj: tank.id }); assert.ok(r.ok, r.message); r = await c.op({ t: "store.pour", obj: wb.id }); assert.ok(r.ok, r.message);
+  r = await c.op({ t: "store.fill", obj: tank.id }); assert.ok(r.ok, r.message); assert.equal((await c.op({ t: "store.fillBucket", obj: tank.id })).code, "no_hand"); r = await c.op({ t: "store.hold", item: "milk_bucket_small" }); assert.ok(r.ok, r.message); r = await c.op({ t: "store.fillBucket", obj: tank.id }); assert.ok(r.ok, r.message); r = await c.op({ t: "store.pour", obj: wb.id }); assert.ok(r.ok, r.message);
   assert.equal(c.state.inv.milk_bucket_small, 1, "بقي دلو واحد للحلب");
 });
 await test("لا حلب للثور ولا للخروف، وبلا ضرع ممتلئ ينتظر", async () => {
+  c.send({ t: "store.hold", item: null }); await sleep(300); assert.equal((await c.op({ t: "store.milk", animal: animal("cow").id })).code, "no_hand", "الدلو ليس في اليد"); assert.ok((await c.op({ t: "store.hold", item: "milk_bucket_small" })).ok);
   let r = await c.op({ t: "store.milk", animal: animal("bull").id }); assert.equal(r.ok, false); r = await c.op({ t: "store.milk", animal: animal("ewe").id }); assert.equal(r.ok, false);
   r = await c.op({ t: "store.milk", animal: "نصاب" }); assert.equal(r.ok, false);
 });

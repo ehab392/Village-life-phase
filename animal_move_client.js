@@ -1,25 +1,10 @@
-// المرحلة 4: زر التفاعل، الحبل المرئي، تتبّع اللاعب، وحمل الطيور
+// المرحلة 4 (معدَّل): لا زر على الشاشة — الربط/الفك/الحمل بالنقر على الحيوان (tap_client.js). هنا فقط الحبل المرئي وتتبّع اللاعب وحمل الطيور. 
+// (قديماً: زر التفاعل، الحبل المرئي، تتبّع اللاعب، وحمل الطيور
 (function () {
   const PG = window.PG_Store, L = window.PG_STORE_LAYOUT || null; if (!PG) return;
   const BIRDS = ["hen", "rooster", "chick"];
-  const btn = document.createElement("button");
-  btn.id = "pg-grab"; btn.dir = "rtl";
-  btn.style.cssText = "position:fixed;left:50%;transform:translateX(-50%);z-index:60;padding:7px 14px;border:0;border-radius:18px;background:#2f6b3a;color:#fff;font:bold 13px sans-serif;display:none;touch-action:none;user-select:none";
-  document.body.appendChild(btn);
-  // أسفل الشاشة بين عصا التحكم والأزرار في الوضع الأفقي، كي لا يحجب المشهد
-  const css = document.createElement("style");
-  css.textContent = "#pg-grab{bottom:calc(190px + env(safe-area-inset-bottom,0px))}@media (orientation:landscape) and (max-height:500px){#pg-grab{bottom:calc(10px + env(safe-area-inset-bottom,0px))}}";
-  document.head.appendChild(css);
-  let target = null, timer = 0, rope = null, trail = [], dir = { x: 0, z: 1 }, prev = null;
+  let target = null, rope = null, trail = [], dir = { x: 0, z: 1 }, prev = null;
   const send = (o) => PG.conn && PG.conn.send(o);
-  const cancel = () => { clearTimeout(timer); timer = 0; };
-  btn.addEventListener("pointerdown", (e) => {
-    e.preventDefault(); if (!target) return;
-    if (target.held) return send({ t: "store.release" });
-    const id = target.id; if (target.bird) return send({ t: "store.grab", animal: id });
-    btn.textContent = "استمر بالضغط…"; timer = setTimeout(() => { timer = 0; send({ t: "store.grab", animal: id }); }, 600);   // ضغط مطوّل للربط
-  });
-  for (const ev of ["pointerup", "pointercancel", "pointerleave"]) btn.addEventListener(ev, cancel);
   let last = performance.now();
   (function loop(now) {
     requestAnimationFrame(loop);
@@ -58,7 +43,5 @@
       const v = a.clone().sub(b); rope.position.copy(b).addScaledVector(v, 0.5); rope.scale.y = v.length(); rope.quaternion.setFromUnitVectors(new T.Vector3(0, 1, 0), v.normalize());
     }
     if (rope) rope.visible = !!roped;
-    btn.style.display = target ? "block" : "none";
-    if (target && !timer) { const t = target.held ? (target.bird ? "ضع الطائر" : "فكّ الحبل") : target.bird ? "احمل الطائر" : "اربط الحبل (ضغط مطوّل)"; if (btn.textContent !== t) btn.textContent = t; }
   })(last);
 })();

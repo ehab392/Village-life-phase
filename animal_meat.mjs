@@ -7,6 +7,7 @@ export function butcher(msg, w, AN, L, now) {
   const f = w.farm, a = f.animals.find((x) => x.id === msg.animal);
   if (!a) return bad("هذا الحيوان ليس لك");
   if ((w.inv.butcher_knife ?? 0) < 1) return bad("تحتاج سكين التجهيز", "no_knife");
+  if (f.hand !== "butcher_knife") return bad("أمسك السكين في يدك أولاً (من الحقيبة: إمساك)", "no_hand");
   if (f.held) return bad("أفلت الحيوان الذي تمسكه أولاً");
   const me = local(L, w.pos), P = L.animalPen;
   const near = a.pos ? Math.hypot(me.x - a.pos.x, me.z - a.pos.z) <= 4 : me.x >= P.x0 - 2.5 && me.x <= P.x1 + 2.5 && me.z >= P.z0 - 2.5 && me.z <= P.z1 + 2.5;

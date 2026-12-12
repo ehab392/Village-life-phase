@@ -95,6 +95,9 @@ export const LIMITS = {
 };
 
 const fail = (code, message) => ({ ok: false, code, message });
+// الأدوات التي تُمسَك في اليد (تُشترط في الحلب وتعبئة الماء والتجهيز). الحالة محفوظة في farm.hand ويتحقق منها الخادم دائماً.
+export const HOLDABLE = { milk_bucket_small: "الدلو الصغير", butcher_knife: "سكين التجهيز", shears: "مقص الصوف" };
+export const needHand = (w, item) => (w.farm.hand === item && (w.inv[item] ?? 0) > 0 ? null : fail("no_hand", `أمسك ${HOLDABLE[item]} في يدك أولاً (من الحقيبة: إمساك)`));
 const isInt = (n) => Number.isInteger(n) && n > 0;
 
 export function createStoreSystem(d) {
@@ -123,7 +126,7 @@ export function createStoreSystem(d) {
 
   // ---------- حالة اللاعب ----------
   function sanitizeFarm(raw) {
-    const out = { items: {}, animals: [], eggs: [], objects: [], bucketWater: 0, bucketMilk: 0, bucketMilkType: null, lastMilkAt: 0, lastSim: 0, needsSince: 0, sellArea: {}, rids: [] };
+    const out = { items: {}, animals: [], eggs: [], objects: [], hand: null, bucketWater: 0, bucketMilk: 0, bucketMilkType: null, lastMilkAt: 0, lastSim: 0, needsSince: 0, sellArea: {}, rids: [] };
     out.needsSince = clock();                                                  // مزرعة جديدة أو قديمة بلا needsSince: يبدأ حساب الجوع والعطش من الآن فقط
     out.meat = sanitizeMeat(raw?.meat);
     if (!raw || typeof raw !== "object") return out;
@@ -131,6 +134,7 @@ export function createStoreSystem(d) {
     if (Number.isFinite(raw.bucketWater)) out.bucketWater = Math.min(d.animalCfg.objects.water_bucket.capacity, Math.max(0, raw.bucketWater));   // ماء الدلو الذي يحمله اللاعب
     if (Number.isFinite(raw.bucketMilk) && raw.bucketMilk > 0.01 && out.bucketWater < 0.05 && (raw.bucketMilkType === "cow" || raw.bucketMilkType === "goat")) { out.bucketMilk = Math.min(d.animalCfg.milk.bucketCapacity, raw.bucketMilk); out.bucketMilkType = raw.bucketMilkType; }   // حليب الدلو الصغير (لا يجتمع مع الماء)
     if (Number.isFinite(raw.lastMilkAt)) out.lastMilkAt = raw.lastMilkAt;
+    if (typeof raw.hand === "string" && HOLDABLE[raw.hand]) out.hand = raw.hand;
     if (raw.items && typeof raw.items === "object") {
       for (const [id, v] of Object.entries(raw.items)) {
         if (!ITEMS[id] || !v || !isInt(v.bought) || !Number.isInteger(v.claimed)) continue;
@@ -321,7 +325,7 @@ export function createStoreSystem(d) {
         meat: f.meat,
       },
       objects: f.objects.map((o) => AN.needs.describeObject(o)),
-      carry: { water: +f.bucketWater.toFixed(2), cap: d.animalCfg.objects.water_bucket.capacity, milk: +f.bucketMilk.toFixed(2), milkType: f.bucketMilkType },
+      carry: { water: +f.bucketWater.toFixed(2), cap: d.animalCfg.objects.water_bucket.capacity, milk: +f.bucketMilk.toFixed(2), milkType: f.bucketMilkType, hand: f.hand },
     };
   }
 
@@ -384,6 +388,7 @@ export function createStoreSystem(d) {
   function fillBucket(w, id) {
     const [o, err] = objectNear(w, id, "water_tank"); if (err) return err;
     if ((w.inv.milk_bucket_small ?? 0) < 1) return fail("no_bucket", "تحتاج دلواً في حقيبتك (اشتره من المتجر)");
+    { const nh = needHand(w, "milk_bucket_small"); if (nh) return nh; }
     if (w.farm.bucketMilk > 0.05) return fail("bucket_milk", "في دلوك حليب: أفرغه في الدلو الكبير أولاً");
     const cap = OB.water_bucket.capacity, room = cap - w.farm.bucketWater;
     if (room < 0.05) return fail("full", "دلوك ممتلئ");
@@ -395,6 +400,7 @@ export function createStoreSystem(d) {
   function pourBucket(w, id) {
     const [o, err] = objectNear(w, id, "water_bucket"); if (err) return err;
     if ((w.inv.milk_bucket_small ?? 0) < 1) return fail("no_bucket", "تحتاج دلواً تحمله في حقيبتك");
+    { const nh = needHand(w, "milk_bucket_small"); if (nh) return nh; }
     if (w.farm.bucketWater < 0.05) return fail("empty", "دلوك فارغ، املأه من الحافظة أولاً");
     const cap = OB.water_bucket.capacity, room = cap - o.level; if (room < 0.05) return fail("full", "الدلو الموضوع ممتلئ");
     const put = Math.min(room, w.farm.bucketWater); o.level += put; w.farm.bucketWater -= put;
@@ -406,7 +412,14 @@ export function createStoreSystem(d) {
   // ---------- موزّع الرسائل ----------
   function handle(msg, w, shop, market) {
     const rid = msg.rid;
+    if (w.farm.hand && (w.inv[w.farm.hand] ?? 0) < 1) w.farm.hand = null;            // الأداة لم تعد معه (وُضعت أو بيعت)
     switch (msg.t) {
+      case "store.hold": {                                                              // إمساك أداة من الحقيبة أو إفلاتها (item: null)
+        if (msg.item == null) { const had = w.farm.hand; w.farm.hand = null; return { ok: true, silent: !had, message: had ? `أفلتَّ ${HOLDABLE[had]}` : "" }; }
+        if (typeof msg.item !== "string" || !HOLDABLE[msg.item]) return fail("bad_request", "لا يمكن إمساك هذا العنصر");
+        if ((w.inv[msg.item] ?? 0) < 1) return fail("missing", "هذه الأداة ليست في حقيبتك");
+        w.farm.hand = msg.item; return { ok: true, message: `أمسكتَ ${HOLDABLE[msg.item]}` };
+      }
       case "store.open": return { ok: true, silent: true };
       case "store.grab": case "store.release": return moveAnimal(msg, w, AN, d.layout);
       case "store.milk": return milkAnimal(msg, w, AN, d.layout, clock());

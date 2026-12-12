@@ -136,6 +136,7 @@ test("قائمة الجهاز تشمل الكائنات والحيوانات ب�
 test("الدلو: تملؤه من الحافظة (تنقص الحافظة)، تضعه على الأرض بما فيه، تصبّ فيه، ترفعه فيعود ماؤه", () => {
   const w = penW(0, 0), bc = cfg.objects.water_bucket.capacity; ST.placeObject(w, "water_tank", 3, 0, 0, rid()); const tk = w.farm.objects[0]; tk.level = 15;
   assert.equal(ST.fillBucket({ ...w, inv: {} }, tk.id).code, "no_bucket"); assert.equal(ST.fillBucket({ ...w, pos: { x: -9, z: -9 } }, tk.id).code, "far");
+  assert.equal(ST.fillBucket(w, tk.id).code, "no_hand"); w.farm.hand = "milk_bucket_small";
   let r = ST.fillBucket(w, tk.id); assert.ok(r.ok, r.message); assert.equal(w.farm.bucketWater, bc); assert.equal(tk.level, 15 - bc); assert.equal(ST.fillBucket(w, tk.id).code, "full");
   r = ST.placeObject(w, "milk_bucket_small", -3, 0, 0, rid()); assert.ok(r.ok, r.message); const bk = w.farm.objects.find((o) => o.type === "water_bucket"); assert.equal(bk.level, bc); assert.equal(w.farm.bucketWater, 0); assert.equal(w.inv.milk_bucket_small, 2);
   assert.equal(ST.pourBucket(w, bk.id).code, "empty"); bk.level = 2; tk.level = 20; ST.fillBucket(w, tk.id); r = ST.pourBucket(w, bk.id); assert.ok(r.ok); assert.equal(bk.level, bc); assert.ok(Math.abs(w.farm.bucketWater - 2) < 1e-6, "poured only what fits: " + w.farm.bucketWater);

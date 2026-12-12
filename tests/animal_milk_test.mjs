@@ -21,7 +21,7 @@ let rn = 0; const rid = () => "r" + ++rn;
 const world = (S, inv = {}) => ({ money: 100000, inv, farm: S.sanitizeFarm(), pos: { ...pen }, zoneOf: zone, blockedAt: () => false });
 const buy = (S, w, type) => { const r = S.buyAnimal(w, type, rid()); assert.ok(r.ok, r.message); return r.animal; };
 const run = (S, w, days) => { now += days * S.animal.dayMs(); return S.animal.simulate(w.farm, now); };
-const H = (S, w, t, msg) => S.handle({ t, ...msg }, w, shop, market);
+const H = (S, w, t, msg) => { if (w.autoHold !== false && t !== "store.hold" && (w.inv.milk_bucket_small ?? 0) > 0 && w.farm.hand !== "milk_bucket_small") S.handle({ t: "store.hold", item: "milk_bucket_small" }, w, shop, market); return S.handle({ t, ...msg }, w, shop, market); };
 const supplies = (w) => w.farm.objects.push({ id: "wb", type: "water_bucket", x: 0, z: 0, yaw: 0, where: "pickup", level: 1e6 }, { id: "fd", type: "feed", x: 1, z: 1, yaw: 0, where: "pickup", level: 1e6 });
 const T = []; const test = (n, f) => T.push([n, f]);
 
@@ -134,6 +134,22 @@ test("إعداد requireBirth: لا حليب قبل الولادة، وبعد ا
   assert.equal(S.animal.describe(cow, now).canMilk, false); run(S, w, 0.1);
   for (let i = 0; i < 400 && !cow.lactatingUntil; i++) run(S, w, 1);
   assert.ok(cow.lactatingUntil > now, "لم تبدأ فترة الحليب بعد الولادة"); assert.equal(S.animal.describe(cow, now).canMilk, true);
+});
+
+test("الأداة في اليد: بلا إمساك لا حلب ولا تعبئة ولا تفريغ؛ الإمساك للأدوات القابلة فقط ويُحفظ ويسقط إن نفدت الأداة", () => {
+  const { S } = mkSys(), w = world(S, { milk_bucket_small: 1, milk_bucket_large: 1, axe: 1 }); w.autoHold = false; const cow = buy(S, w, "cow"); cow.milk = 5; now += 1000;
+  assert.equal(H(S, w, "store.milk", { animal: cow.id }).code, "no_hand");
+  assert.equal(H(S, w, "store.hold", { item: "axe" }).ok, false, "الفأس غير قابل للإمساك هنا"); assert.equal(H(S, w, "store.hold", { item: "shears" }).code, "missing", "ليس في الحقيبة");
+  let r = H(S, w, "store.hold", { item: "milk_bucket_small" }); assert.ok(r.ok); assert.equal(w.farm.hand, "milk_bucket_small"); assert.equal(S.listing ? 1 : 1, 1);
+  assert.ok(H(S, w, "store.milk", { animal: cow.id }).ok); assert.ok(w.farm.bucketMilk > 0);
+  assert.equal(S.sanitizeFarm(JSON.parse(JSON.stringify(w.farm))).hand, "milk_bucket_small", "الحفظ");
+  assert.equal(S.sanitizeFarm({ hand: "hacker_tool" }).hand, null, "قيمة تالفة");
+  H(S, w, "store.place", { item: "milk_bucket_large", x: pen.x + 1, z: pen.z + 1, yaw: 0, rid: rid() }); const can = w.farm.objects[0];
+  w.farm.hand = null; assert.equal(H(S, w, "store.pourMilk", { obj: can.id }).code, "no_hand"); w.farm.hand = "milk_bucket_small"; assert.ok(H(S, w, "store.pourMilk", { obj: can.id }).ok);
+  w.farm.objects.push({ id: "tk", type: "water_tank", x: pen.x, z: pen.z, yaw: 0, where: "pickup", level: 20 }); w.farm.hand = null;
+  assert.equal(H(S, w, "store.fillBucket", { obj: "tk" }).code, "no_hand");
+  r = H(S, w, "store.hold", { item: null }); assert.ok(r.ok); assert.equal(w.farm.hand, null);
+  H(S, w, "store.hold", { item: "milk_bucket_small" }); w.inv.milk_bucket_small = 0; delete w.inv.milk_bucket_small; H(S, w, "store.open", {}); assert.equal(w.farm.hand, null, "الأداة نفدت فسقطت من اليد");
 });
 
 let ok = 0; for (const [n, f] of T) { try { f(); console.log("  ✓", n); ok++; } catch (e) { console.log("  ✗", n, "\n   ", e.message.split("\n").slice(0, 6).join("\n    ")); } }

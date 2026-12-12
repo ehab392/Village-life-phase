@@ -140,13 +140,13 @@
   }
   function confirmPlacement() { if (!P.on || P.busy) return; P.busy = true; send({ t: "store.place", rid: rid(), item: P.item, x: +P.x.toFixed(2), z: +P.z.toFixed(2), yaw: +P.yaw.toFixed(3) }); setTimeout(() => (P.busy = false), 600); }
   const CSS = `
-  #pgfm-place,#pgfm-near{position:fixed;left:50%;transform:translateX(-50%);z-index:8000;display:none;direction:rtl;font-family:Tahoma,Arial,sans-serif;color:#fff;background:#14181cdd;border-radius:12px;padding:10px 12px;box-shadow:0 4px 14px #0008;text-align:center}
+  #pgfm-place{position:fixed;left:50%;transform:translateX(-50%);z-index:8000;display:none;direction:rtl;font-family:Tahoma,Arial,sans-serif;color:#fff;background:#14181cdd;border-radius:12px;padding:10px 12px;box-shadow:0 4px 14px #0008;text-align:center}
   #pgfm-place{bottom:96px}#pgfm-near{bottom:168px}
-  #pgfm-place .row,#pgfm-near .row{display:flex;gap:8px;justify-content:center;flex-wrap:wrap;margin-top:8px}
-  #pgfm-place button,#pgfm-near button,.pgfm-use{background:#4caf50;color:#fff;border:0;border-radius:8px;padding:11px 16px;font:700 15px Tahoma,Arial;cursor:pointer;min-width:54px}
-  #pgfm-place button.s,#pgfm-near button.s{background:#454a50}#pgfm-place button.x{background:#c62828}
+  #pgfm-place .row{display:flex;gap:8px;justify-content:center;flex-wrap:wrap;margin-top:8px}
+  #pgfm-place button,.pgfm-use{background:#4caf50;color:#fff;border:0;border-radius:8px;padding:11px 16px;font:700 15px Tahoma,Arial;cursor:pointer;min-width:54px}
+  #pgfm-place button.s{background:#454a50}#pgfm-place button.x{background:#c62828}
   .pgfm-use{margin-top:8px;width:100%}
-  @media (max-height:500px){#pgfm-place,#pgfm-near{padding:6px 8px;font-size:12px;max-width:min(520px,62vw)}#pgfm-place{bottom:8px}#pgfm-near{bottom:52px}#pgfm-place button,#pgfm-near button{padding:6px 10px;font-size:12px;min-width:0;margin:2px}#pgfm-place div:last-child{display:none}#pgfm-place div{font-size:11px!important;margin-top:2px!important}}`;
+  @media (max-height:500px){#pgfm-place{padding:6px 8px;font-size:12px;max-width:min(520px,62vw)}#pgfm-place{bottom:8px}#pgfm-near{bottom:52px}#pgfm-place button,#pgfm-near button{padding:6px 10px;font-size:12px;min-width:0;margin:2px}#pgfm-place div:last-child{display:none}#pgfm-place div{font-size:11px!important;margin-top:2px!important}}`;
   function ensureCss() { if (!document.getElementById("pgfm-css")) document.head.append(h("style", { id: "pgfm-css" }, CSS)); }
   function showPanel() {
     ensureCss();
@@ -154,7 +154,6 @@
       P.hint = h("div", { style: "font-size:13px;color:#cfe8cf" }, ""); P.title = h("b", {}, "");
       P.panel = h("div", { id: "pgfm-place" }, P.title, P.hint, h("div", { class: "row" },
         h("button", { onclick: confirmPlacement }, "✔ وضع هنا"), h("button", { class: "s", onclick: () => { P.yaw += Math.PI / 4; updateGhost(); } }, "⟳ تدوير"),
-        h("button", { class: "s", onclick: () => { P.dist = Math.min(7, P.dist + 0.5); updateGhost(); } }, "أبعد ＋"), h("button", { class: "s", onclick: () => { P.dist = Math.max(1.2, P.dist - 0.5); updateGhost(); } }, "أقرب －"),
         h("button", { class: "x", onclick: endPlacement }, "✖ إلغاء")), h("div", { style: "font-size:12px;color:#aab;margin-top:6px" }, "تحرّك وانظر إلى المكان المطلوب — Enter للتأكيد · R للتدوير · Esc للإلغاء"));
       document.body.append(P.panel);
     }
@@ -176,43 +175,7 @@
   };
 
   // ---------- لوحة القرب من الحافظة/العلف: تعبئة ورفع ----------
-  let nearPanel = null, nearKey = "";
-  function nearest() {
-    const p = PG.pos; if (!p) return null; let best = null, bd = OB_RANGE;
-    for (const o of objs.values()) { const b = o.data, d = Math.hypot(p.x - b.x, p.z - b.z); if (d < bd) { bd = d; best = b; } }
-    return best;
-  }
-  const OB_RANGE = OB.interactRange;
-  function updateNearPanel() {
-    const b = P.on || (PG.isOpen && PG.isOpen()) ? null : nearest();
-    if (!b) { if (nearPanel) nearPanel.style.display = "none"; nearKey = ""; return; }
-    ensureCss(); if (!nearPanel) { nearPanel = h("div", { id: "pgfm-near" }); document.body.append(nearPanel); }
-    const c = carry(), key = [b.id, Math.round(b.level * 2), Math.round(c.water * 2), invCount("milk_bucket_small"), Math.round(c.milk * 2), b.milkType || ""].join(":"); if (key === nearKey && nearPanel.style.display === "block") return; nearKey = key;
-    nearPanel.textContent = "";
-    const hasBucket = invCount("milk_bucket_small") > 0, carryLine = hasBucket ? h("div", { style: "font-size:12.5px;color:#b9e6b0;margin-top:4px" }, `🪣 ماء دلوك: ${fmt(c.water)} / ${fmt(c.cap)} لتر`) : null;
-    if (b.type === "water_tank") {
-      const full = b.level >= b.cap - 0.05;
-      nearPanel.append(h("b", {}, `💧 حافظة الماء: ${fmt(b.level)} / ${fmt(b.cap)} لتر`), carryLine, h("div", { class: "row" },
-        h("button", { onclick: () => send({ t: "store.fill", obj: b.id }), disabled: full ? "disabled" : null }, full ? "ممتلئة" : "💧 تعبئة الحافظة"),
-        hasBucket ? h("button", { onclick: () => send({ t: "store.fillBucket", obj: b.id }), disabled: c.water >= c.cap - 0.05 || b.level < 0.05 ? "disabled" : null }, "🪣 ملء الدلو") : null,
-        h("button", { class: "s", onclick: () => send({ t: "store.objPickup", obj: b.id }) }, "رفع الحافظة")));
-      if (!hasBucket) nearPanel.append(h("div", { style: "font-size:12px;color:#b9bcc2;margin-top:4px" }, "اشترِ دلواً من المتجر لتنقل الماء إلى الحيوانات"));
-    } else if (b.type === "water_bucket") {
-      const full = b.level >= b.cap - 0.05;
-      nearPanel.append(h("b", {}, `🪣 دلو الشرب: ${fmt(b.level)} / ${fmt(b.cap)} لتر`), carryLine, h("div", { class: "row" },
-        hasBucket ? h("button", { onclick: () => send({ t: "store.pour", obj: b.id }), disabled: full || c.water < 0.05 ? "disabled" : null }, full ? "ممتلئ" : "💧 صبّ الماء") : null, h("button", { class: "s", onclick: () => send({ t: "store.objPickup", obj: b.id }) }, "رفع الدلو")));
-      if (!hasBucket) nearPanel.append(h("div", { style: "font-size:12px;color:#b9bcc2;margin-top:4px" }, "لصب الماء تحتاج دلواً آخر في حقيبتك"));
-    } else if (b.type === "milk_can") {
-      const kindAr = b.milkType === "goat" ? "ماعز" : b.milkType === "cow" ? "بقر" : "فارغ", haveMilk = c.milk > 0.05;
-      nearPanel.append(h("b", {}, `🥛 الدلو الكبير: ${fmt(b.level)} / ${fmt(b.cap)} لتر (${kindAr})`), hasBucket ? h("div", { style: "font-size:12.5px;color:#f3e9c8;margin-top:4px" }, `🪣 حليب دلوك: ${(Math.round(c.milk * 10) / 10)} لتر`) : null, h("div", { class: "row" },
-        haveMilk ? h("button", { onclick: () => send({ t: "store.pourMilk", obj: b.id }), disabled: b.level >= b.cap - 0.05 ? "disabled" : null }, "🥛 تفريغ دلوي هنا") : null,
-        b.level >= 1 ? h("button", { onclick: () => send({ t: "store.takeMilk", obj: b.id }) }, "📦 أخذ الحليب للحقيبة") : null,
-        b.level >= 10 ? h("button", { class: "s", onclick: () => send({ t: "store.takeMilk", obj: b.id, qty: 10 }) }, "أخذ ١٠ لتر") : null,
-        b.level < 0.05 ? h("button", { class: "s", onclick: () => send({ t: "store.objPickup", obj: b.id }) }, "رفع الدلو") : null));
-      if (b.level >= 0.5) nearPanel.append(h("div", { style: "font-size:12px;color:#b9bcc2;margin-top:4px" }, "بعد أخذه للحقيبة ضعه في منطقة البيع ثم بعه من الجهاز اللوحي"));
-    } else nearPanel.append(h("b", {}, `🌾 علف: ${fmt(b.level)} / ${fmt(b.cap)} كجم`), h("div", { style: "font-size:12px;color:#b9bcc2;margin-top:4px" }, "تأكل منه الحيوانات تلقائياً"));
-    nearPanel.style.display = "block";
-  }
+  // (قديماً: لوحة أزرار القرب من الحافظة/الدلو/العلف — حُذفت؛ التفاعل الآن بالنقر على الجسم في العالم: tap_client.js)
 
   // ---------- ربط رسائل الخادم ----------
   const prevResult = PG.onResult;
@@ -230,6 +193,6 @@
     if (!PG.pos) return;
     if (P.on) updateGhost();
     if (now - last < 120) return; last = now;                       // الواجهة والأشرطة لا تحتاج 60 إطاراً/ثانية
-    try { updateObjectVisuals(); updateAnimalBars(); updateNearPanel(); } catch (e) { console.warn("[farm] update", e); }
+    try { updateObjectVisuals(); updateAnimalBars(); } catch (e) { console.warn("[farm] update", e); }
   })(0);
 })();

@@ -98,7 +98,9 @@ await test("المرحلة 3: ضع الحافظة والعلف: رفض الوض�
   await sleep(300); const b = c.store.objects.find((o) => o.type === "water_bucket"); assert.ok(b, "bucket not placed"); bucketId = b.id; assert.equal(b.level, 0, "empty bucket placed"); assert.equal(c.state.inv.milk_bucket_small, 1);
 });
 await test("تعبئة الحافظة: ترتفع إلى السعة، ثم تنخفض بفعل شرب الحيوانات؛ والحيوانات لا تعطش", async () => {
-  let r = await c.op({ t: "store.pour", obj: bucketId }); assert.equal(r.code, "empty", "pour with empty carried bucket: " + JSON.stringify(r));
+  let r = await c.op({ t: "store.pour", obj: bucketId }); assert.equal(r.code, "no_hand", "الدلو ليس في اليد: " + JSON.stringify(r));
+  r = await c.op({ t: "store.hold", item: "milk_bucket_small" }); assert.ok(r.ok, r.message);
+  r = await c.op({ t: "store.pour", obj: bucketId }); assert.equal(r.code, "empty", "pour with empty carried bucket: " + JSON.stringify(r));
   r = await c.op({ t: "store.fillBucket", obj: tankId }); assert.equal(r.code, "empty", "empty source tank must not fill buckets: " + JSON.stringify(r));
   r = await c.op({ t: "store.fill", obj: tankId }); assert.ok(r.ok, r.message); await sleep(200); assert.equal(c.store.objects.find((o) => o.id === tankId).level, c.store.objects.find((o) => o.id === tankId).cap);
   r = await c.op({ t: "store.fillBucket", obj: tankId }); assert.ok(r.ok, r.message); await sleep(200); assert.ok(c.store.carry.water > 9.9, "carry " + JSON.stringify(c.store.carry)); assert.ok(c.store.objects.find((o) => o.id === tankId).level < 11, "source tank did not drop");

@@ -293,6 +293,7 @@
   };
   // ---------- أكياس اللحم على الأرض (المرحلة 5): قطعة لكل وحدة، والحجم حسب نوع اللحم ----------
   const meats = new Map(), meatTpl = {};
+  PG.meatObjs = () => [...meats.entries()].map(([id, o]) => ({ id, grp: o.grp, qty: o.qty }));   // للنقر على أكياس اللحم (tap_client.js)
   PG.syncMeat = function (list) {
     if (!storeRoot || !TH) return;
     const want = new Map(list.map((m) => [m.id, m]));

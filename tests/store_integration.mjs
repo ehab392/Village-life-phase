@@ -182,6 +182,8 @@ await test("المرحلة 5: تجهيز بقرة بالسكين وجمع الل
   c2.corrections = 0; await c2.walkPath([W(10, 2.2)]);
   const r0 = await c2.op({ t: "store.butcher", animal: "none" }); assert.ok(!r0.ok);
   const cow = c2.store?.pickup?.animals.find((a) => a.type === "cow")?.id; assert.ok(cow, "no cow: " + JSON.stringify(c2.store).slice(0, 100) + JSON.stringify(c2.store?.pickup?.animals).slice(0, 300));
+  assert.equal((await c2.op({ t: "store.butcher", animal: cow })).code, "no_hand", "السكين ليست في اليد");
+  assert.ok((await c2.op({ t: "store.hold", item: "butcher_knife" })).ok);
   const r = await c2.op({ t: "store.butcher", animal: cow }); assert.ok(r.ok, r.message);
   assert.ok(!(await c2.op({ t: "store.butcher", animal: cow })).ok);
   const c1 = await c2.op({ t: "store.collectMeat", meat: "m_" + cow }); assert.ok(c1.ok, c1.message);

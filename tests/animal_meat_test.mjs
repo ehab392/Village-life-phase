@@ -4,7 +4,7 @@ const L = { root: { x: 0, z: 0, yaw: 0 }, animalPen: { x0: 0, x1: 5, z0: 0, z1: 
 const AN = { describe: (a) => ({ stage: a.stage }) };
 const w = { pos: { x: 1, z: 1 }, inv: {}, farm: { meat: [], animals: [{ id: "a", type: "cow", stage: "adult" }, { id: "b", type: "cow", stage: "young" }] } };
 const go = (id) => butcher({ animal: id }, w, AN, L, 0);
-assert.equal(go("a").code, "no_knife"); w.inv.butcher_knife = 1;
+assert.equal(go("a").code, "no_knife"); w.inv.butcher_knife = 1; assert.equal(go("a").code, "no_hand"); w.farm.hand = "butcher_knife";
 w.pos = { x: 50, z: 50 }; assert.equal(go("a").code, "far"); w.pos = { x: 1, z: 1 };
 assert(go("a").ok); assert(!go("a").ok); assert(go("b").ok);
 assert.deepEqual(w.farm.meat.map((m) => m.qty), [8, 4]);

@@ -14,6 +14,7 @@ export function milkAnimal(msg, w, AN, L, now) {
   if (!AN.isAdult(a, now)) return bad("هذا الحيوان صغير ولا يُحلب");
   if (!AN.canMilk(a, now)) return bad("ليست في مرحلة إنتاج الحليب");
   if ((w.inv.milk_bucket_small ?? 0) < 1) return bad("تحتاج الدلو الصغير (اشتره من المتجر)", "no_bucket");
+  if (f.hand !== "milk_bucket_small") return bad("أمسك الدلو الصغير في يدك أولاً (من الحقيبة: إمساك)", "no_hand");
   const me = local(L, w.pos), P = L.animalPen;
   const near = a.pos ? Math.hypot(me.x - a.pos.x, me.z - a.pos.z) <= 4 : me.x >= P.x0 - 2.5 && me.x <= P.x1 + 2.5 && me.z >= P.z0 - 2.5 && me.z <= P.z1 + 2.5;
   if (!near) return bad("اقترب من الحيوان", "far");
@@ -43,6 +44,7 @@ export function pourMilk(msg, w, AN, OB) {
   const [o, err] = canNear(w, msg.obj, OB); if (err) return err;
   const f = w.farm, MK = AN.cfg.milk;
   if ((w.inv.milk_bucket_small ?? 0) < 1) return bad("تحتاج الدلو الصغير في حقيبتك", "no_bucket");
+  if (f.hand !== "milk_bucket_small") return bad("أمسك الدلو الصغير في يدك أولاً (من الحقيبة: إمساك)", "no_hand");
   if ((f.bucketMilk ?? 0) < 0.05) return bad("دلوك لا يحوي حليباً", "empty");
   if (o.level > 0.05 && o.milkType && o.milkType !== f.bucketMilkType) return bad(`الدلو الكبير فيه حليب ${NAME[o.milkType]} — لا يُخلط`, "mixed");
   const cap = AN.needs.capacityOf("milk_can"), room = cap - o.level; if (room < 0.05) return bad("الدلو الكبير ممتلئ", "full");
