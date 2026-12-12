@@ -97,7 +97,7 @@ export const LIMITS = {
 
 const fail = (code, message) => ({ ok: false, code, message });
 // الأدوات التي تُمسَك في اليد (تُشترط في الحلب وتعبئة الماء والتجهيز). الحالة محفوظة في farm.hand ويتحقق منها الخادم دائماً.
-export const HOLDABLE = { milk_bucket_small: "الدلو الصغير", butcher_knife: "سكين التجهيز", shears: "مقص الصوف" };
+export const HOLDABLE = { axe: "الفأس", milk_bucket_small: "الدلو الصغير", butcher_knife: "سكين التجهيز", shears: "مقص الصوف" };
 export const needHand = (w, item) => (w.farm.hand === item && (w.inv[item] ?? 0) > 0 ? null : fail("no_hand", `أمسك ${HOLDABLE[item]} في يدك أولاً (من الحقيبة: إمساك)`));
 const isInt = (n) => Number.isInteger(n) && n > 0;
 

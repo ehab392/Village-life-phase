@@ -139,7 +139,7 @@ test("إعداد requireBirth: لا حليب قبل الولادة، وبعد ا
 test("الأداة في اليد: بلا إمساك لا حلب ولا تعبئة ولا تفريغ؛ الإمساك للأدوات القابلة فقط ويُحفظ ويسقط إن نفدت الأداة", () => {
   const { S } = mkSys(), w = world(S, { milk_bucket_small: 1, milk_bucket_large: 1, axe: 1 }); w.autoHold = false; const cow = buy(S, w, "cow"); cow.milk = 5; now += 1000;
   assert.equal(H(S, w, "store.milk", { animal: cow.id }).code, "no_hand");
-  assert.equal(H(S, w, "store.hold", { item: "axe" }).ok, false, "الفأس غير قابل للإمساك هنا"); assert.equal(H(S, w, "store.hold", { item: "shears" }).code, "missing", "ليس في الحقيبة");
+  assert.equal(H(S, w, "store.hold", { item: "pickaxe" }).ok, false, "المعول غير قابل للإمساك هنا"); assert.equal(H(S, w, "store.hold", { item: "shears" }).code, "missing", "ليس في الحقيبة");
   let r = H(S, w, "store.hold", { item: "milk_bucket_small" }); assert.ok(r.ok); assert.equal(w.farm.hand, "milk_bucket_small"); assert.equal(S.listing ? 1 : 1, 1);
   assert.ok(H(S, w, "store.milk", { animal: cow.id }).ok); assert.ok(w.farm.bucketMilk > 0);
   assert.equal(S.sanitizeFarm(JSON.parse(JSON.stringify(w.farm))).hand, "milk_bucket_small", "الحفظ");

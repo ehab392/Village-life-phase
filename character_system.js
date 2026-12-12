@@ -277,6 +277,19 @@
     tracks.push(new THREE.VectorKeyframeTrack("Hips.position", [0, DUR], [0, 0.62, 0, 0, 0.62, 0]));
     return new THREE.AnimationClip("Milk", DUR, tracks);
   }
+  // ضربة الفأس: رفع ثم هوي، واتجاه المقبض محسوب في كل إطار (محور القبضة المحلي +Z والنصل -X)
+  function chopClip(THREE) {
+    const V = (x, y, z) => new THREE.Vector3(x, y, z).normalize(), per = {}, times = [0, 0.3, 0.45, 0.8];
+    const put = (b, q) => (per[b] = per[b] || []).push(q.x, q.y, q.z, q.w);
+    const low = [V(-0.2, -0.8, 0.5), V(0, -0.5, 0.9), V(0, 0.3, 1)], up = [V(-0.4, 0.6, -0.2), V(0, 1, 0), V(0, 0.4, -1)], hit = [V(-0.1, -0.35, 1), V(0.15, -0.15, 1), V(0.1, 0.05, 1)];
+    for (const [arm, fore, handle] of [low, up, hit, low]) {
+      const blade = V(0, -0.7, 0.7).projectOnPlane(handle).normalize(), x = blade.clone().negate(), y = handle.clone().cross(x);
+      const h = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(x, y, handle));
+      const rest = V(-1, 0, 0), u = new THREE.Quaternion().setFromUnitVectors(rest, arm), f = new THREE.Quaternion().setFromUnitVectors(rest, fore);
+      put("UpperArm_R", u); put("LowerArm_R", u.clone().invert().multiply(f)); put("Hand_R", f.clone().invert().multiply(h));
+    }
+    return new THREE.AnimationClip("Chop", 0.8, Object.keys(per).map((b) => new THREE.QuaternionKeyframeTrack(b + ".quaternion", times, per[b])));
+  }
   // الانحناء (ركبتان مثنيتان) واقفاً وأثناء المشي: ارتفاع الحوض يُحسب لتبقى القدم السفلى على الأرض
   function crouchClip(THREE, name, walk) {
     const V = (x, y, z) => new THREE.Vector3(x, y, z).normalize(), DUR = walk ? 0.8 : 1, N = 16, times = [], per = {}, hips = [];
@@ -340,6 +353,7 @@
       };
     });
     R.Milk = milkClip(THREE);
+    R.Chop = chopClip(THREE);
     R.Crouch = crouchClip(THREE, "Crouch", false);
     R.CrouchWalk = crouchClip(THREE, "CrouchWalk", true);
     return R;
@@ -482,7 +496,7 @@
       // الحركات
       this.mixer = new THREE.AnimationMixer(this.body);
       this.actions = {};
-      for (const k of ["Idle", "Walk", "Run", "Sit", "Bend", "Air", "Swim", "Milk", "Crouch", "CrouchWalk"]) {
+      for (const k of ["Idle", "Walk", "Run", "Sit", "Bend", "Air", "Swim", "Milk", "Chop", "Crouch", "CrouchWalk"]) {
         const a = this.mixer.clipAction(S.clips.resolved[k]);
         if (ONCE[k]) { a.setLoop(THREE.LoopOnce, 1); a.clampWhenFinished = true; }
         this.actions[k] = a;
@@ -492,6 +506,19 @@
       f.play(); f.time = S.clips.resolved.Fingers.duration; f.paused = true; f.setEffectiveWeight(0.32);
       this.curName = null;
       this.phase = 0;
+    }
+    chop(yaw) { this.chopYaw = yaw; this.chopEnd = performance.now() + 800; }
+    _axe(on) {
+      const PG = window.PG_Store, hand = this.skeleton.bones.find((b) => b.name === "Hand_R");
+      if (on && !this.axe && hand && PG && PG._instantiate) {
+        const g = (this.axe = new (T().Group)()); hand.add(g);
+        PG._instantiate("store_assets/tools/axe.glb", T()).then((r) => {
+          const m = r.scene.clone(true), THREE = T(), s = new THREE.Vector3(); hand.getWorldScale(s); g.scale.setScalar(1 / (s.x || 1));
+          m.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(new THREE.Vector3(0, -1, 0), new THREE.Vector3(0, 0, 1), new THREE.Vector3(-1, 0, 0)));
+          m.position.set(-0.08, -0.02, 0.3); g.add(m);
+        }).catch((e) => console.warn("[axe]", e));
+      }
+      if (this.axe) this.axe.visible = on;
     }
     _mesh(p, isBody) {
       const THREE = T(), m = new THREE.SkinnedMesh(p.geom, p.mat);
@@ -537,7 +564,11 @@
       const milking = this.milkYaw != null && (state === "idle" || state === "bend");
       if (milking) state = "milk";
       this.body.rotation.y = milking ? this.milkYaw - this.root.rotation.y : 0;
-      const name = STATE_CLIP[state] || "Idle";
+      const PG = window.PG_Store, remote = state.endsWith("+axe"); if (remote) state = state.slice(0, -4);
+      this._axe(remote || (window.PG_Char.self === this && PG?.hand?.() === "axe"));
+      const chopping = this.chopEnd > performance.now();
+      if (chopping) this.body.rotation.y = this.chopYaw - this.root.rotation.y;
+      const name = chopping || state === "chop" ? "Chop" : STATE_CLIP[state] || "Idle";
       if (name !== this.curName) {
         const next = this.actions[name], prev = this.curName && this.actions[this.curName];
         let frac = 0;

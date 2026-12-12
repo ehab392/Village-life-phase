@@ -626,6 +626,7 @@ function storePadHeight(x, z, h) {
   const t = d / P.blend, k = t * t * (3 - 2 * t);
   return h + (P.padH - h) * (1 - k);
 }
+import { ensureTrees, treeOp, treeMsg, regrow } from "./tree_system.mjs";
 var STORE_SHOP = STORE.applyToShops(SHOPS);
 
 // server/src/game/validate.ts
@@ -710,7 +711,7 @@ var GameServer = class {
   constructor(repo2, auth) {
     this.repo = repo2;
     this.auth = auth;
-    this.timers.push(setInterval(() => this.broadcastSnaps(), SNAP_MS), setInterval(() => void this.saveAll(), SAVE_MS), setInterval(() => { for (const room of this.rooms.values()) { try { animalTick(room); } catch (e) { console.error("animal tick failed", e); } } }, Number(process.env.ANIMAL_TICK_MS) || 30000));
+    this.timers.push(setInterval(() => this.broadcastSnaps(), SNAP_MS), setInterval(() => void this.saveAll(), SAVE_MS), setInterval(() => { for (const room of this.rooms.values()) { try { animalTick(room); if (regrow(this.repo, room, (x, z) => farmBlockedAt(room, null, x, z))) this.sendAll(room, JSON.parse(treeMsg(room))); } catch (e) { console.error("animal tick failed", e); } } }, Number(process.env.ANIMAL_TICK_MS) || 30000));
     for (const t of this.timers) t.unref();
   }
   online(worldId) {
@@ -847,6 +848,8 @@ var GameServer = class {
     }));
     this.sendAll(room, { t: "join", p: this.describe(p) }, p);
     pushFarms(room);
+    await ensureTrees(this.repo, room);
+    conn.send(treeMsg(room));
     return { player: p, room };
   }
   reconciling = /* @__PURE__ */ new Map();
@@ -934,6 +937,16 @@ var GameServer = class {
     p.conn.send(JSON.stringify({ t: "shop", shop: shop.id, name: shop.name, ...listing(shop, p.inv, room.market) }));
   }
   async storeOp(room, p, msg) {
+    if (msg.t === "store.chop" || msg.t === "store.takeLog") {
+      await ensureTrees(this.repo, room);
+      const r = await treeOp(msg, p, room, { repo: this.repo, trees: TREES, radius: (t) => TREE_INFO[t].radius, addItem });
+      if (!r.ok) return this.result(p, false, r.message);
+      if (r.silent) return;
+      this.result(p, true, r.message);
+      if (msg.t === "store.takeLog") { await this.savePlayer(room, p); this.state(p); }
+      for (const o of room.players.values()) o.conn.send(treeMsg(room, r.fell));
+      return;
+    }
     const shop = STORE_SHOP;
     if (STORE.tick(p.extra, Date.now()).some((e) => !e.t.endsWith("_blocked"))) p.dirty = true;                 // محاكاة الزمن (نمو وتكاثر وبيض) قبل أي عملية
     if (msg.t === "store.debugGrant") { // للاختبارات فقط: لا يعمل إلا مع STORE_DEBUG=1
@@ -1009,7 +1022,7 @@ var GameServer = class {
       if (room.players.size < 2) continue;
       const all = [...room.players.values()];
       for (const p of all) {
-        const list2 = all.filter((o) => o !== p).map((o) => [o.userId, +o.x.toFixed(2), +o.y.toFixed(2), +o.z.toFixed(2), ...((o.state === "idle" || o.state === "bend") && o.milkUntil > Date.now() ? [+(o.milkYaw ?? o.yaw).toFixed(2), "milk"] : [+o.yaw.toFixed(2), o.state])]);
+        const list2 = all.filter((o) => o !== p).map((o) => [o.userId, +o.x.toFixed(2), +o.y.toFixed(2), +o.z.toFixed(2), ...((o.state === "idle" || o.state === "bend") && o.milkUntil > Date.now() ? [+(o.milkYaw ?? o.yaw).toFixed(2), "milk"] : [+o.yaw.toFixed(2), o.extra?.farm?.hand === "axe" ? (o.chopUntil > Date.now() ? "chop" : o.state) + "+axe" : o.state])]);
         p.conn.send(JSON.stringify({ t: "snap", p: list2 }));
         const drag = all.filter((o) => o !== p && o.extra?.farm?.held).map((o) => [o.extra.farm.held, +o.x.toFixed(2), +o.z.toFixed(2)]);
         if (drag.length) p.conn.send(JSON.stringify({ t: "drag", list: drag }));

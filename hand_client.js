@@ -9,6 +9,7 @@
   const PG = window.PG_Store; if (!PG) return;
   const A = "store_assets/";
   const HOLD = {
+    axe: { name: "الفأس", icon: "🪓", model: "tools/axe.glb", size: 0.8 },
     milk_bucket_small: { name: "الدلو الصغير", icon: "🪣", model: "tools/bucket.glb", size: 0.36 },
     butcher_knife: { name: "سكين التجهيز", icon: "🔪", model: "tools/knife.glb", size: 0.42 },
     shears: { name: "مقص الصوف", icon: "✂️", model: "tools/scissors.glb", size: 0.34 },
@@ -55,7 +56,7 @@
   }
   let loading = null;
   function frame() {
-    const id = hand(), T = PG.T, root = PG.worldGroup;
+    const id = hand() === "axe" ? null : hand(), T = PG.T, root = PG.worldGroup;   // الفأس تُربط بعظمة اليد
     if (!id || !T || !root || !PG.pos || (PG.isOpen && PG.isOpen())) { if (model) model.visible = false; return; }
     if (modelId !== id && loading !== id) {
       loading = id;
