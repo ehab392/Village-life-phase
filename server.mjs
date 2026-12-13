@@ -7,6 +7,7 @@ import { existsSync } from "node:fs";
 
 // server/src/auth.ts
 import { randomBytes, randomUUID, scrypt, createHash, timingSafeEqual } from "node:crypto";
+import { loadBuildConfig, createBuildSystem } from "./build_store_system.mjs";
 import { createStoreSystem, STORE_SHOP_ID, loadAnimalConfig, loadLayout, worldOf, buildColliders, sellZoneRect, inRect } from "./store_system.mjs";
 var SESSION_MS = 30 * 24 * 3600 * 1e3;
 var EMAIL_RE = /^[^\s@]{1,64}@[^\s@]{1,190}\.[^\s@]{2,}$/;
@@ -257,8 +258,8 @@ var SHOP_RANGE = 10;
 var shopById = (id) => SHOPS.find((s) => s.id === id);
 var HALF_LIFE_MS = 30 * 60 * 1e3;
 var PRESSURE_PER_UNIT = 0.01;
-function quoteFromPressure(id, qty, side, v0) {
-  const base = ITEMS[id].base, sign = side === "buy" ? 1 : -1;
+function quoteFromPressure(id, qty, side, v0, baseOverride) {
+  const base = baseOverride ?? ITEMS[id].base, sign = side === "buy" ? 1 : -1;
   let v = v0, total = 0;
   for (let i = 0; i < qty; i++) {
     const m = Math.min(1.6, Math.max(0.6, 1 + v * PRESSURE_PER_UNIT));
@@ -563,6 +564,12 @@ var STORE = createStoreSystem({ ITEMS, def, canAdd, addItem, removeItem, MAX_MON
   Object.assign(farm, { x: k.x, z: k.z, w: kc.hw * 2, d: kc.hd * 2, rot: 0 });
 })();
 var STORE_COLLIDERS = buildColliders(STORE_LAYOUT, ["kiosk"]);
+// متجر FARM & BUILDING SUPPLY (build_store_system.mjs): وحدة مستقلة؛ تصادماتها تُضاف لنفس قائمة التصادم، وتسوية أرضها تُسلسَل مع تسوية المتجر القديم
+var BUILD_CFG = loadBuildConfig(join3(dirname(fileURLToPath(import.meta.url)), "build_store_config.json"));
+var BUILD = createBuildSystem({ ITEMS, def, canAdd, addItem, removeItem, MAX_MONEY, randomUUID, cfg: BUILD_CFG,
+  quoteBuy: (id, price, qty, v) => quoteFromPressure(id, qty, "buy", v, price) });
+var BUILD_PAD = BUILD.padHeight;
+STORE_COLLIDERS.push(...BUILD.colliders);
 var STORE_SELL_RECT = sellZoneRect(STORE_LAYOUT);
 // المرحلة 3: أين يجوز وضع حافظة الماء وكيس العلف؟ داخل حظيرة الاستلام (بهامش عن السياج) أو داخل أرض يملكها اللاعب
 var STORE_PEN_RECT = (() => {
@@ -605,6 +612,30 @@ function publicFarm(p) {
   const f = STORE.farmOf(p.extra), now = Date.now();
   return { owner: p.userId, name: p.name, held: f.held || null, animals: f.animals.map((a) => STORE.animal.describe(a, now)), objects: f.objects.map((o) => STORE.animal.needs.describeObject(o)), eggs: f.eggs.map((e) => ({ id: e.id, x: e.x, z: e.z })), meat: f.meat };
 }
+// ---- متجر مواد البناء: بضائع اللاعب ومناشيره (قائمته الخاصة + عرض الآخرين للقراءة فقط) ----
+function pushBuild(room, p) {
+  try {
+    const stock = (room.buildStock ??= BUILD.newStock());
+    const w = { inv: p.inv, build: BUILD.buildOf(p.extra) };
+    p.conn.send(JSON.stringify({ t: "build", ...BUILD.listing(w, room.market, stock) }));
+  } catch (e) { console.error("pushBuild failed", e); }
+}
+function pushBuildNet(room) {
+  const pubs = [...room.players.values()].filter((p) => p.extra).map((p) => [p, { owner: p.userId, name: p.name, ...BUILD.publicView(p.extra) }]);
+  for (const p of room.players.values()) {
+    const list = pubs.filter(([o]) => o !== p).map(([, v]) => v);
+    p.conn.send(JSON.stringify({ t: "buildnet", list }));
+  }
+}
+function buildTickRoom(room) {
+  const now = Date.now();
+  for (const p of room.players.values()) {
+    if (!p.extra) continue;
+    const ev = BUILD.tick(p.extra, now);
+    if (ev.length) { p.dirty = true; room.buildDirty = true; pushBuild(room, p); }
+  }
+  if (room.buildDirty) { room.buildDirty = false; pushBuildNet(room); }
+}
 function pushFarms(room) {
   const all = [...room.players.values()].filter((p) => p.extra).map((p) => [p, publicFarm(p)]);
   for (const p of room.players.values()) p.conn.send(JSON.stringify({ t: "farms", list: all.filter(([o]) => o !== p).map(([, v]) => v) }));
@@ -620,6 +651,7 @@ function animalTick(room) {      // محاكاة المزرعة للاعبين �
   if (room.players.size > 1) pushFarms(room);
 }
 function storePadHeight(x, z, h) {
+  if (typeof BUILD_PAD === "function") h = BUILD_PAD(x, z, h);
   const P = STORE_PAD; if (!P) return h;
   const dx = Math.max(P.x0 - x, 0, x - P.x1), dz = Math.max(P.z0 - z, 0, z - P.z1), d = Math.max(0, Math.hypot(dx, dz) - P.flat);
   if (d >= P.blend) return h;
@@ -711,7 +743,7 @@ var GameServer = class {
   constructor(repo2, auth) {
     this.repo = repo2;
     this.auth = auth;
-    this.timers.push(setInterval(() => this.broadcastSnaps(), SNAP_MS), setInterval(() => void this.saveAll(), SAVE_MS), setInterval(() => { for (const room of this.rooms.values()) { try { animalTick(room); if (regrow(this.repo, room, (x, z) => farmBlockedAt(room, null, x, z))) this.sendAll(room, JSON.parse(treeMsg(room))); } catch (e) { console.error("animal tick failed", e); } } }, Number(process.env.ANIMAL_TICK_MS) || 30000));
+    this.timers.push(setInterval(() => this.broadcastSnaps(), SNAP_MS), setInterval(() => void this.saveAll(), SAVE_MS), setInterval(() => { for (const room of this.rooms.values()) { try { buildTickRoom(room); } catch (e) { console.error("build tick failed", e); } } }, Number(process.env.BUILD_TICK_MS) || 1000), setInterval(() => { for (const room of this.rooms.values()) { try { animalTick(room); if (regrow(this.repo, room, (x, z) => farmBlockedAt(room, null, x, z))) this.sendAll(room, JSON.parse(treeMsg(room))); } catch (e) { console.error("animal tick failed", e); } } }, Number(process.env.ANIMAL_TICK_MS) || 30000));
     for (const t of this.timers) t.unref();
   }
   online(worldId) {
@@ -848,6 +880,7 @@ var GameServer = class {
     }));
     this.sendAll(room, { t: "join", p: this.describe(p) }, p);
     pushFarms(room);
+    if (p.extra) { try { const yard = (room.buildYard ??= BUILD.newYard()); BUILD.tick(p.extra, Date.now()); yard.sync(BUILD.cfg, p.userId, BUILD.buildOf(p.extra).goods); pushBuild(room, p); room.buildDirty = true; } catch (e) { console.error("build join failed", e); } }
     await ensureTrees(this.repo, room);
     conn.send(treeMsg(room));
     return { player: p, room };
@@ -879,7 +912,7 @@ var GameServer = class {
     p.lastRefill = now;
     if (p.tokens < 1) return;
     p.tokens -= 1;
-    if (msg.t === "shop.open" || msg.t === "buy" || msg.t === "sell" || msg.t === "plot.buy" || msg.t === "plot.sell" || typeof msg.t === "string" && msg.t.startsWith("store.")) {
+    if (msg.t === "shop.open" || msg.t === "buy" || msg.t === "sell" || msg.t === "plot.buy" || msg.t === "plot.sell" || typeof msg.t === "string" && (msg.t.startsWith("store.") || msg.t.startsWith("build."))) {
       p.chain = p.chain.then(() => this.economyOp(room, p, msg)).catch((e) => console.error("economy error", e));
       return;
     }
@@ -918,6 +951,7 @@ var GameServer = class {
     if (p.conn.closed) return;
     if (msg.t === "plot.buy" || msg.t === "plot.sell") return this.plotOp(room, p, msg);
     if (msg.t.startsWith("store.")) return this.storeOp(room, p, msg);
+    if (msg.t.startsWith("build.")) return this.buildOp(room, p, msg);
     const shop = typeof msg.shop === "string" ? shopById(msg.shop) : void 0;
     if (!shop) return this.result(p, false, "\u0627\u0644\u0645\u062A\u062C\u0631 \u063A\u064A\u0631 \u0645\u0648\u062C\u0648\u062F", "no_shop");
     if (Math.hypot(p.x - shop.x, p.z - shop.z) > SHOP_RANGE) return this.result(p, false, "\u0627\u0628\u062A\u0639\u062F\u062A \u0639\u0646 \u0627\u0644\u0645\u062A\u062C\u0631", "far");
@@ -935,6 +969,29 @@ var GameServer = class {
     this.result(p, true, r.message);
     this.state(p);
     p.conn.send(JSON.stringify({ t: "shop", shop: shop.id, name: shop.name, ...listing(shop, p.inv, room.market) }));
+  }
+  async buildOp(room, p, msg) {
+    const now = Date.now();
+    const yard = (room.buildYard ??= BUILD.newYard()), stock = (room.buildStock ??= BUILD.newStock());
+    if (BUILD.tick(p.extra, now).length) p.dirty = true;                                         // محاكاة المناشير قبل أي عملية
+    yard.sync(BUILD.cfg, p.userId, BUILD.buildOf(p.extra).goods);
+    if (msg.t === "build.checkout") {
+      const k = BUILD.kioskWorld();
+      if (Math.hypot(p.x - k.x, p.z - k.z) > BUILD_CFG.site.range) return this.result(p, false, "اقترب من جهاز المتجر لإتمام الشراء", "far");
+    }
+    const w = { money: p.money, inv: { ...p.inv }, build: structuredClone(BUILD.buildOf(p.extra)), pos: { x: p.x, z: p.z }, yard,
+      inOwnPlot: (x, z) => farmZoneOf(room, p, x, z) === "farm", blockedAt: (x, z) => farmBlockedAt(room, p, x, z) };
+    const r = BUILD.handle(msg, w, room.market, stock, now);
+    if (!r.ok) { if (r.code === "dup") pushBuild(room, p); return this.result(p, false, r.message, r.code); }
+    p.money = w.money; p.inv = w.inv; p.extra.build = w.build;
+    yard.sync(BUILD.cfg, p.userId, w.build.goods);
+    room.buildDirty = true;
+    if (!r.silent) {
+      await this.savePlayer(room, p);
+      this.result(p, true, r.message);
+    }
+    this.state(p);
+    pushBuild(room, p);
   }
   async storeOp(room, p, msg) {
     if (msg.t === "store.chop" || msg.t === "store.takeLog") {
@@ -1054,6 +1111,7 @@ var GameServer = class {
       room.players.delete(p.userId);
       this.sendAll(room, { t: "leave", id: p.userId });
       pushFarms(room);
+      room.buildYard?.release(p.userId); room.buildDirty = true;
     }
     await p.chain;
     await this.savePlayer(room, p).catch((e) => console.error("save failed", e));
@@ -1198,7 +1256,7 @@ var WorldService = class {
 };
 
 // server/src/http.ts
-var MIME = { ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".json": "application/json", ".webmanifest": "application/manifest+json", ".svg": "image/svg+xml", ".png": "image/png", ".ico": "image/x-icon", ".jpg": "image/jpeg", ".glb": "model/gltf-binary", ".bin": "application/octet-stream", ".r16": "application/octet-stream" };
+var MIME = { ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".json": "application/json", ".webmanifest": "application/manifest+json", ".svg": "image/svg+xml", ".png": "image/png", ".ico": "image/x-icon", ".jpg": "image/jpeg", ".glb": "model/gltf-binary", ".webp": "image/webp", ".bin": "application/octet-stream", ".r16": "application/octet-stream" };
 var RateLimiter = class {
   hits = /* @__PURE__ */ new Map();
   max;

@@ -1,0 +1,9 @@
+<!doctype html><meta charset="utf-8"><body style="background:#345"><base href="/"><canvas width=300 height=200></canvas>
+<script src="tests/build_client_harness.js"></script>
+<script>
+window.sent = [];
+window.PG_Store = { colliders: [], pos: { x: 64 + 6, y: 64, z: -2 + 0 }, money: 5000, inv: {}, heightFn: () => 64.26, camera: {},
+  _instantiate: async () => { const g = new THREE.Group(); const m = new THREE.Mesh({}, {}); m.name = "x"; g.add(m); const sc = new THREE.Group(); sc.add(g); return { scene: sc, clips: [] }; },
+  attach() {}, hook() {}, onState() {}, onResult() {}, registerItems() {}, onNet() {}, invTip() {}, height: (x, z, h) => h, camBlocked: () => false, isOpen: () => false };
+</script>
+<script src="build_store_config.js"></script><script src="build_store_client.js"></script>

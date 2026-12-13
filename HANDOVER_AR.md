@@ -57,3 +57,7 @@
 
 ## المرحلة 3 (الجوع والعطش والحافظة والعلف)
 سُلِّمت. التفاصيل في `CHANGES_PHASE3_AR.md`. قيمة `dayRealMinutes` يضبطها صاحب المشروع بنفسه (القيمة في الأرشيف 0.1 للاختبار).
+
+
+## متجر المعدات ومواد البناء (جديد)
+راجع `CHANGES_BUILD_STORE_AR.md`. الأسعار والمنتجات كلها في `build_store_config.json` (ثم `node tools/gen_build_config.mjs`).
