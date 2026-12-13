@@ -69,6 +69,9 @@ export function buildColliders(cfg) {
   add("bs_kiosk", S.kiosk.lx, S.kiosk.lz, S.kiosk.w, S.kiosk.d);
   add("bs_npc", S.npc.lx, S.npc.lz, 0.6, 0.4);
   for (const [i, d] of S.interiorDisplays.entries()) add("bs_disp" + i, d.lx, d.lz, d.w, d.d);
+  const sd = S.sawDisplay, ed = S.equipDisplay;
+  for (const [i, m] of (sd.saws || []).entries()) add("bs_saw" + i, sd.lx + m.dx, sd.lz + 0.2, m.w, m.d);   // المناشير المعروضة صلبة
+  add("bs_table", ed.lx, ed.lz, ed.w, ed.tableD ?? 1.8);   // طاولة المعدات
   return out;
 }
 // موقع الكشك في العالم (نقطة تفاعل الشراء)

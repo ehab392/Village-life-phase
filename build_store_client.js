@@ -158,6 +158,7 @@
   /* ===================== بناء المتجر في العالم ===================== */
   let root2 = null, floor = null, lamps = [];
   const mkTex = (w, h, draw) => { const c = document.createElement("canvas"); c.width = w; c.height = h; draw(c.getContext("2d"), w, h); const t = new TH.CanvasTexture(c); return t; };
+  const gltfTex = (w, h, draw) => { const t = mkTex(w, h, draw); t.flipY = false; return t; };   // خامات GLB: UV من الأعلى
   const board = (w, h, lines, bg) => {
     const tex = mkTex(1024, Math.round(1024 * h / w), (x, W, H) => {
       x.fillStyle = bg || "#143d27"; x.fillRect(0, 0, W, H); x.strokeStyle = "#f2c230"; x.lineWidth = 14; x.strokeRect(10, 10, W - 20, H - 20);
@@ -184,12 +185,12 @@
       } catch (e) { console.warn("[build] building failed", e); }
       try {
         const k = await S._instantiate(A + "Village_Store_Kiosk.glb", T);
-        k.scene.traverse((o) => { if (o.isMesh && o.material && o.material.name === "Mat_Screen") o.material = new T.MeshBasicMaterial({ map: mkTex(512, 320, (x, W, H) => { x.fillStyle = "#0e2a1b"; x.fillRect(0, 0, W, H); x.textAlign = "center"; x.fillStyle = "#fff"; x.font = "bold 34px Tahoma"; x.fillText("FARM & BUILDING SUPPLY", W / 2, 90); x.fillStyle = "#8be28b"; x.font = "bold 64px Tahoma"; x.fillText("المس الشاشة", W / 2, 190); x.fillStyle = "#f2c230"; x.font = "40px Tahoma"; x.fillText("للشراء", W / 2, 260); }) }); });
+        k.scene.traverse((o) => { if (o.isMesh && o.material && o.material.name === "Mat_Screen") o.material = new T.MeshBasicMaterial({ map: gltfTex(512, 320, (x, W, H) => { x.fillStyle = "#0e2a1b"; x.fillRect(0, 0, W, H); x.textAlign = "center"; x.fillStyle = "#fff"; x.font = "bold 34px Tahoma"; x.fillText("FARM & BUILDING SUPPLY", W / 2, 90); x.fillStyle = "#8be28b"; x.font = "bold 64px Tahoma"; x.fillText("المس الشاشة", W / 2, 190); x.fillStyle = "#f2c230"; x.font = "40px Tahoma"; x.fillText("للشراء", W / 2, 260); }) }); });
         k.scene.position.set(...L(SITE.kiosk.lx, SITE.kiosk.lz)); k.scene.rotation.y = SITE.kiosk.yaw || 0; floor.add(k.scene);
         B.kioskObj = k.scene; B.kioskWorld = worldOf(SITE.kiosk.lx, SITE.kiosk.lz);
       } catch (e) { console.warn("[build] kiosk failed", e); }
       try {   // البائع: مجسم ثابت للزينة فقط (لا حوار ولا تفاعل ولا حركة)
-        const n = await S._instantiate(A + "Villager_Male_Base.glb", T); n.scene.position.set(...L(SITE.npc.lx, SITE.npc.lz)); n.scene.rotation.y = SITE.npc.yaw || 0; floor.add(n.scene); B.npc = n.scene;
+        const n = await S._instantiate("store_assets/Villager_Male_Shopkeeper.glb", T); n.scene.position.set(...L(SITE.npc.lx, SITE.npc.lz)); n.scene.rotation.y = SITE.npc.yaw || 0; floor.add(n.scene); B.npc = n.scene;
       } catch (e) { console.warn("[build] seller failed", e); }
       try { buildYards(T); buildDisplays(T); buildLights(T); } catch (e) { console.warn("[build] decor failed", e); }
       syncSaws(); goodsDirty = true;
@@ -219,7 +220,7 @@
     const plat = flatBox(sw.w, 0.15, sw.d, "#77736b"); plat.position.set(sw.lx, 0.075, sw.lz); floor.add(plat);
     const sb = board(3.4, 0.9, [{ t: sw.label, s: 90 }, { t: sw.labelAr, s: 54, c: "#f2c230" }]); sb.position.set(sw.lx, 1.9, sw.lz - sw.d / 2 + 0.1); floor.add(sb);
     const sp = flatBox(0.1, 1.5, 0.1, "#3a2c1c"); sp.position.set(sw.lx, 0.9, sw.lz - sw.d / 2 + 0.05); floor.add(sp);
-    B.displaySaws = [["saw_basic", sw.lx - 2, sw.lz + 0.2], ["saw_pro", sw.lx + 2, sw.lz + 0.2]];
+    B.displaySaws = (sw.saws || []).map((m) => [m.item, sw.lx + m.dx, sw.lz + 0.2]);
     for (const [id, lx, lz] of B.displaySaws) { const w = worldOf(lx, lz); makeDisplaySaw(id, w.x, SITE.groundY + 0.17, w.z); }
     const tb = flatBox(e.w, 0.1, e.d * 0.6, "#6b4a2b"); tb.position.set(e.lx, 0.9, e.lz); floor.add(tb);
     for (const lg of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) { const l = flatBox(0.1, 0.85, 0.1, "#4a331d"); l.position.set(e.lx + lg[0] * (e.w / 2 - 0.2), 0.45, e.lz + lg[1] * (e.d * 0.3 - 0.1)); floor.add(l); }
@@ -269,7 +270,7 @@
   css.textContent = `
   #pgb{position:fixed;inset:0;z-index:9050;background:rgba(0,0,0,.6);display:none;font-family:Tahoma,Arial,sans-serif;direction:rtl;color:#fff;-webkit-user-select:none;user-select:none}
   #pgb.on{display:flex}
-  #pgb .win{margin:auto;width:min(1100px,100%);height:min(680px,100%);background:#1b1c20;display:grid;grid-template-columns:190px 1fr 280px;grid-template-rows:56px 1fr;border-radius:10px;overflow:hidden}
+  #pgb .win{margin:auto;width:min(1180px,100%);height:min(720px,100%);background:#1b1c20;display:grid;grid-template-columns:190px 1fr 280px;grid-template-rows:56px 1fr;border-radius:10px;overflow:hidden}
   #pgb .top{grid-column:1/4;display:flex;align-items:center;gap:12px;padding:0 14px;background:#17181b;border-bottom:1px solid #000}
   #pgb .ttl{font-size:21px;font-weight:700;white-space:nowrap}#pgb .ttl small{display:block;font-size:11px;color:#8ba;font-weight:400}
   #pgb .bal{flex:1;max-width:300px;margin:0 auto;text-align:center;background:#2c2d32;border-radius:8px;padding:7px;color:#f2c230;font-weight:700}
@@ -298,6 +299,7 @@
   #pgb .st{min-height:20px;font-size:13px;text-align:center;color:#8be28b}#pgb .st.bad{color:#ff8a8a}
   #pgb .empty{color:#99a;text-align:center;padding:24px 4px;font-size:14px}
   #pgb .rcv{background:#2e2f35;border-radius:8px;padding:10px;display:flex;justify-content:space-between;font-size:14px}
+  @media (max-height:520px) and (min-width:761px){#pgb .win{width:100%;height:100%;border-radius:0;grid-template-columns:150px 1fr 240px;grid-template-rows:44px 1fr}#pgb .top{padding:0 8px}#pgb .ttl{font-size:16px}#pgb .ttl small{display:none}#pgb .x{height:34px;width:48px;font-size:18px}#pgb .bal{padding:5px;font-size:13px}#pgb .cats{padding:6px;gap:5px}#pgb .cat{font-size:12px;padding:7px 4px;min-height:38px}#pgb .mid{padding:8px;gap:6px}#pgb .tab{min-height:36px;padding:6px;font-size:13px}#pgb .grid{grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:7px}#pgb .card{padding:7px;gap:4px}#pgb .card img{aspect-ratio:1/0.55}#pgb .ds{min-height:0;font-size:11px}#pgb .qb{width:36px;height:36px}#pgb .add{padding:8px;min-height:38px}#pgb .cart{padding:8px}#pgb .ok{padding:11px;min-height:44px}}
   @media (max-width:760px){#pgb .win{grid-template-columns:1fr;grid-template-rows:56px auto 1fr auto;height:100%;border-radius:0}
    #pgb .top{grid-column:1}#pgb .cats{flex-direction:row;overflow-x:auto}#pgb .cat{white-space:nowrap;flex:0 0 auto;padding:10px 12px}
    #pgb .cart{max-height:34vh}#pgb .ttl small{display:none}#pgb .ttl{font-size:13px}#pgb .bal{font-size:12px;white-space:nowrap;padding:6px 4px;max-width:none}#pgb .x{width:44px}#pgb .grid{grid-template-columns:repeat(auto-fill,minmax(150px,1fr))}}

@@ -43,7 +43,7 @@ const cat = (id) => A.build.catalog.find((c) => c.id === id);
 assert.equal(cat("cement_25").price, 45); assert.equal(cat("iron_sack_100").weight, 100); assert.ok(cat("saw_pro").stock > 0);
 
 // المشي إلى الباب ثم إلى جهاز المتجر (تصادم الخادم الحقيقي يشمل جدران المبنى)
-for (const wp of [[118, -45], [118, -26], [98, -25.5], [92, -10]]) await A.walk(wp[0], wp[1]); await A.walk(...W(0, 24)); await A.walk(...W(0, 11)); await A.walk(...W(0, 3.5)); ok("المشي من الساحة عبر باب المتجر إلى الداخل بلا اصطدام بالجدران");
+for (const wp of [[118, -45], [118, -8.2], [110, -8.2], [102, -8], [96, -3.8], [88, -2]]) await A.walk(wp[0], wp[1]); await A.walk(...W(0, 24)); await A.walk(...W(0, 11)); await A.walk(...W(0, 3.5)); ok("المشي من الساحة عبر باب المتجر إلى الداخل بلا اصطدام بالجدران");
 const m0 = A.state?.money ?? 5000;
 // الشراء من خارج المدى مرفوض
 let far = await (async () => { const c = new Cl(tokB); return c; })();
@@ -64,7 +64,7 @@ r = await A.op({ t: "build.checkout", rid: "i3", lines: [{ id: "cement_25", qty:
 const B = new Cl(tokB); await B.connect(); await sleep(1300);
 assert.ok(B.net && B.net.list.some((o) => o.name === "Alpha" && o.goods.length === 7), "B must see A's goods " + JSON.stringify(B.net).slice(0, 200)); ok("لاعب آخر يرى بضائع المشتري في منطقة الاستلام (مزامنة)");
 const gid = A.build.goods[0][0];
-for (const wp of [[118, -45], [118, -26], [98, -25.5], [92, -10]]) await B.walk(wp[0], wp[1]); await B.walk(...W(0, 24)); await B.walk(...W(14, 14)); await B.walk(...W(15, 0));
+for (const wp of [[118, -45], [118, -8.2], [110, -8.2], [102, -8], [96, -3.8], [88, -2]]) await B.walk(wp[0], wp[1]); await B.walk(...W(0, 24)); await B.walk(...W(14, 14)); await B.walk(...W(15, 0));
 r = await B.op({ t: "build.pickup", id: gid }); assert.equal(r.ok, false); r = await B.op({ t: "build.stow", id: gid }); assert.equal(r.ok, false);
 r = await B.op({ t: "build.sawFeed", saw: gid }); assert.equal(r.ok, false); ok("لاعب آخر لا يستطيع أخذ بضاعة غيره ولا استعمال معداته");
 // B لا يستطيع الشراء بعيداً عن الجهاز
@@ -86,7 +86,7 @@ const plaza = W(-2, 16); for (const p of [[11.5, -4], [11.5, 12]]) await A.walk(
 assert.equal(A.build.carried.length, 0); assert.ok(A.build.goods.some((g) => g[0] === gh[0] && Math.abs(g[2] - plaza[0]) < 0.02)); ok("وضع البضاعة في ساحة المتجر وتثبيت مكانها");
 // منشار متطور
 const sp = tuple("saw_pro"); await A.walk(sp[2] - 1.5, sp[3]); r = await A.op({ t: "build.pickup", id: sp[0] }); assert.ok(r.ok, JSON.stringify(r));
-const sawSpot = W(-8, 18); await A.walk(sawSpot[0] - 1.5, sawSpot[1]); r = await A.op({ t: "build.drop", id: sp[0], x: sawSpot[0], z: sawSpot[1], yaw: 0 }); assert.ok(r.ok, JSON.stringify(r));
+const sawSpot = W(-3, 19); await A.walk(sawSpot[0] - 1.5, sawSpot[1]); r = await A.op({ t: "build.drop", id: sp[0], x: sawSpot[0], z: sawSpot[1], yaw: 0 }); assert.ok(r.ok, JSON.stringify(r));
 assert.equal(A.build.saws.length, 1); ok("المنشار المشترى: التقاطه وسحبه ووضعه في مكان مناسب");
 r = await A.op({ t: "build.sawFeed", saw: sp[0] }); assert.equal(r.ok, false); assert.equal(r.code, "no_logs");
 A.send({ t: "store.debugGrant", item: "wood", qty: 3 }); await sleep(400);
