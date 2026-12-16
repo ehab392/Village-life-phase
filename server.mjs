@@ -8,6 +8,7 @@ import { existsSync } from "node:fs";
 // server/src/auth.ts
 import { randomBytes, randomUUID, scrypt, createHash, timingSafeEqual } from "node:crypto";
 import { loadBuildConfig, createBuildSystem } from "./build_store_system.mjs";
+import { loadBook } from "./build_book_system.mjs";
 import { createStoreSystem, STORE_SHOP_ID, loadAnimalConfig, loadLayout, worldOf, buildColliders, sellZoneRect, inRect } from "./store_system.mjs";
 var SESSION_MS = 30 * 24 * 3600 * 1e3;
 var EMAIL_RE = /^[^\s@]{1,64}@[^\s@]{1,190}\.[^\s@]{2,}$/;
@@ -681,6 +682,15 @@ function publicFarm(p) {
   return { owner: p.userId, name: p.name, held: f.held || null, animals: f.animals.map((a) => STORE.animal.describe(a, now)), objects: f.objects.map((o) => STORE.animal.needs.describeObject(o)), eggs: f.eggs.map((e) => ({ id: e.id, x: e.x, z: e.z })), meat: f.meat };
 }
 // ---- متجر مواد البناء: بضائع اللاعب ومناشيره (قائمته الخاصة + عرض الآخرين للقراءة فقط) ----
+var BOOK_DIR = dirname(fileURLToPath(import.meta.url));
+var BOOK = loadBook(join3(BOOK_DIR, "build_book_config.json"), join3(BOOK_DIR, "book_assets/geometry.json"));
+function pushBook(room, p) {
+  try { const b = BOOK.bookOf(p.extra); p.conn.send(JSON.stringify({ t: "book", sites: b.sites, have: BOOK.have(b, p.inv, BUILD.buildOf(p.extra).goods) })); } catch (e) { console.error("pushBook failed", e); }
+}
+function pushBookNet(room) {
+  const all = [...room.players.values()].filter((p) => p.extra);
+  for (const p of room.players.values()) p.conn.send(JSON.stringify({ t: "booknet", list: all.filter((o) => o !== p).map((o) => ({ owner: o.userId, sites: BOOK.bookOf(o.extra).sites })) }));
+}
 function pushBuild(room, p) {
   try {
     const stock = (room.buildStock ??= BUILD.newStock());
@@ -948,7 +958,7 @@ var GameServer = class {
     }));
     this.sendAll(room, { t: "join", p: this.describe(p) }, p);
     pushFarms(room);
-    if (p.extra) { try { const yard = (room.buildYard ??= BUILD.newYard()); BUILD.tick(p.extra, Date.now()); yard.sync(BUILD.cfg, p.userId, BUILD.buildOf(p.extra).goods); pushBuild(room, p); room.buildDirty = true; } catch (e) { console.error("build join failed", e); } }
+    if (p.extra) { try { const yard = (room.buildYard ??= BUILD.newYard()); BUILD.tick(p.extra, Date.now()); yard.sync(BUILD.cfg, p.userId, BUILD.buildOf(p.extra).goods); pushBuild(room, p); room.buildDirty = true; pushBook(room, p); pushBookNet(room); } catch (e) { console.error("build join failed", e); } }
     await ensureTrees(this.repo, room);
     conn.send(treeMsg(room));
     return { player: p, room };
@@ -980,7 +990,7 @@ var GameServer = class {
     p.lastRefill = now;
     if (p.tokens < 1) return;
     p.tokens -= 1;
-    if (msg.t === "shop.open" || msg.t === "buy" || msg.t === "sell" || msg.t === "plot.buy" || msg.t === "plot.sell" || typeof msg.t === "string" && (msg.t.startsWith("store.") || msg.t.startsWith("build."))) {
+    if (msg.t === "shop.open" || msg.t === "buy" || msg.t === "sell" || msg.t === "plot.buy" || msg.t === "plot.sell" || typeof msg.t === "string" && (msg.t.startsWith("store.") || msg.t.startsWith("build.") || msg.t.startsWith("book."))) {
       p.chain = p.chain.then(() => this.economyOp(room, p, msg)).catch((e) => console.error("economy error", e));
       return;
     }
@@ -1020,6 +1030,7 @@ var GameServer = class {
     if (msg.t === "plot.buy" || msg.t === "plot.sell") return this.plotOp(room, p, msg);
     if (msg.t.startsWith("store.")) return this.storeOp(room, p, msg);
     if (msg.t.startsWith("build.")) return this.buildOp(room, p, msg);
+    if (msg.t.startsWith("book.")) return this.bookOp(room, p, msg);
     const shop = typeof msg.shop === "string" ? shopById(msg.shop) : void 0;
     if (!shop) return this.result(p, false, "\u0627\u0644\u0645\u062A\u062C\u0631 \u063A\u064A\u0631 \u0645\u0648\u062C\u0648\u062F", "no_shop");
     if (Math.hypot(p.x - shop.x, p.z - shop.z) > SHOP_RANGE) return this.result(p, false, "\u0627\u0628\u062A\u0639\u062F\u062A \u0639\u0646 \u0627\u0644\u0645\u062A\u062C\u0631", "far");
@@ -1037,6 +1048,23 @@ var GameServer = class {
     this.result(p, true, r.message);
     this.state(p);
     p.conn.send(JSON.stringify({ t: "shop", shop: shop.id, name: shop.name, ...listing(shop, p.inv, room.market) }));
+  }
+  async bookOp(room, p, msg) {
+    BOOK.bookOf(p.extra);
+    const build = structuredClone(BUILD.buildOf(p.extra)), book = structuredClone(p.extra.book);
+    const w = { book, inv: { ...p.inv }, goods: build.goods, pos: { x: p.x, z: p.z },
+      inOwnPlot: (x, z) => farmZoneOf(room, p, x, z) === "farm", blockedAt: (x, z) => farmBlockedAt(room, p, x, z),
+      others: [...room.players.values()].filter((o) => o !== p && o.extra).flatMap((o) => BOOK.footprints(o.extra)) };
+    const r = BOOK.handle(msg, w);
+    if (!r.ok) return this.result(p, false, r.message, r.code);
+    if (!r.silent) {
+      p.inv = w.inv; p.extra.build = build; p.extra.book = book;
+      await this.savePlayer(room, p);
+      if (!r.silentMsg) this.result(p, true, r.message);
+      this.state(p);
+      pushBuild(room, p); room.buildDirty = true;
+    }
+    pushBook(room, p); pushBookNet(room);
   }
   async buildOp(room, p, msg) {
     const now = Date.now();

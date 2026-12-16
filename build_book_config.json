@@ -1,0 +1,554 @@
+{
+ "version": 1,
+ "_doc": "مصدر كتاب البناء. cost=null يعني مقفل. بعد إضافة مجسم شغّل: python3 tools/convert_book_models.py <مجلد المصادر>",
+ "limits": {
+  "maxSites": 150,
+  "placeRange": 8,
+  "useRange": 4,
+  "groundRange": 8
+ },
+ "categories": [
+  [
+   "houses",
+   "البيوت السكنية",
+   "🏠"
+  ],
+  [
+   "coops",
+   "بيوت الدجاج",
+   "🐔"
+  ],
+  [
+   "barns",
+   "حضائر الحيوانات",
+   "🐄"
+  ],
+  [
+   "fences",
+   "الأسوار والبوابات",
+   "🚧"
+  ],
+  [
+   "equipment",
+   "المعدات الزراعية",
+   "🚜"
+  ],
+  [
+   "water",
+   "المنشآت المائية",
+   "💧"
+  ]
+ ],
+ "materials": {
+  "wood": {
+   "name": "الألواح الخشبية",
+   "items": {
+    "plank_single": 1,
+    "plank_bundle8": 8
+   }
+  },
+  "concrete": {
+   "name": "الخرسانة",
+   "items": {
+    "cement_25": 25,
+    "cement_50": 50,
+    "cement_100": 100
+   }
+  },
+  "metal": {
+   "name": "المعدن",
+   "items": {
+    "iron_sack_25": 25,
+    "iron_sack_50": 50,
+    "iron_sack_100": 100
+   }
+  }
+ },
+ "items": [
+  {
+   "id": "Farmhouse_PH2",
+   "category": "houses",
+   "name": "بيت مزرعة PH-2",
+   "desc": "منزل سكني يُبنى على مراحل.",
+   "cost": {
+    "wood": 23,
+    "concrete": 80,
+    "metal": 15
+   },
+   "src": "houses/بيوت البناء/1/Farmhouse_PH2.glb",
+   "blueprint": "houses/بيوت البناء/1/Farmhouse_PH2_Blueprint.glb",
+   "collider": "houses/بيوت البناء/1/Farmhouse_PH2_Collision.glb",
+   "thumbSrc": "houses/بيوت البناء/1/Farmhouse_PH2_preview.png"
+  },
+  {
+   "id": "Farmhouse_PH4",
+   "category": "houses",
+   "name": "بيت مزرعة PH-4",
+   "desc": "منزل سكني يُبنى على مراحل.",
+   "cost": {
+    "wood": 28,
+    "concrete": 155,
+    "metal": 30
+   },
+   "src": "houses/بيوت البناء/2/Farmhouse_PH4.glb",
+   "blueprint": "houses/بيوت البناء/2/Farmhouse_PH4_Blueprint.glb",
+   "collider": "houses/بيوت البناء/2/Farmhouse_PH4_Collision.glb",
+   "thumbSrc": "houses/بيوت البناء/2/PH4_perspective.png"
+  },
+  {
+   "id": "Farmhouse_PH6",
+   "category": "houses",
+   "name": "بيت مزرعة PH-6",
+   "desc": "منزل سكني يُبنى على مراحل.",
+   "cost": {
+    "wood": 35,
+    "concrete": 175,
+    "metal": 45
+   },
+   "src": "houses/بيوت البناء/3/Farmhouse_PH6.glb",
+   "blueprint": "houses/بيوت البناء/3/Farmhouse_PH6_Blueprint.glb",
+   "collider": "houses/بيوت البناء/3/Farmhouse_PH6_Collision.glb",
+   "thumbSrc": "houses/بيوت البناء/3/Farmhouse_PH6_angle.png"
+  },
+  {
+   "id": "Retro_Farmhouse",
+   "category": "houses",
+   "name": "بيت المزرعة الكلاسيكي",
+   "desc": "منزل سكني يُبنى على مراحل.",
+   "cost": {
+    "wood": 64,
+    "concrete": 365,
+    "metal": 140
+   },
+   "src": "houses/بيوت البناء/4/Retro_Farmhouse.glb",
+   "blueprint": "houses/بيوت البناء/4/Retro_Farmhouse_Blueprint.glb",
+   "collider": "houses/بيوت البناء/4/Retro_Farmhouse_Collision.glb",
+   "thumbSrc": "houses/بيوت البناء/4/Retro_Farmhouse_3q.png"
+  },
+  {
+   "id": "Small_Chicken_Coop",
+   "category": "coops",
+   "name": "بيت دجاج صغير",
+   "desc": "بيت دجاج خشبي بأبواب متحركة.",
+   "cost": {
+    "wood": 15
+   },
+   "src": "ConstructionBook/Models/ChickenCoops/Small_Chicken_Coop/Small_Chicken_Coop.obj",
+   "collider": "ConstructionBook/Models/ChickenCoops/Small_Chicken_Coop/Small_Chicken_Coop_Colliders.obj",
+   "pivots": "ConstructionBook/Models/ChickenCoops/Small_Chicken_Coop/Small_Chicken_Coop_pivots.json",
+   "thumbId": "small_chicken_coop"
+  },
+  {
+   "id": "Medium_Chicken_Coop",
+   "category": "coops",
+   "name": "بيت دجاج متوسط",
+   "desc": "بيت دجاج خشبي بأبواب متحركة.",
+   "cost": {
+    "wood": 20,
+    "metal": 7
+   },
+   "src": "ConstructionBook/Models/ChickenCoops/Medium_Chicken_Coop/Medium_Chicken_Coop.obj",
+   "collider": "ConstructionBook/Models/ChickenCoops/Medium_Chicken_Coop/Medium_Chicken_Coop_Colliders.obj",
+   "pivots": "ConstructionBook/Models/ChickenCoops/Medium_Chicken_Coop/Medium_Chicken_Coop_pivots.json",
+   "thumbId": "medium_chicken_coop"
+  },
+  {
+   "id": "Big_Chicken_Coop",
+   "category": "coops",
+   "name": "بيت دجاج كبير",
+   "desc": "بيت دجاج خشبي بأبواب متحركة.",
+   "cost": {
+    "wood": 50,
+    "metal": 25
+   },
+   "src": "ConstructionBook/Models/ChickenCoops/Big_Chicken_Coop/Big_Chicken_Coop.obj",
+   "collider": "ConstructionBook/Models/ChickenCoops/Big_Chicken_Coop/Big_Chicken_Coop_Colliders.obj",
+   "pivots": "ConstructionBook/Models/ChickenCoops/Big_Chicken_Coop/Big_Chicken_Coop_pivots.json",
+   "thumbId": "big_chicken_coop"
+  },
+  {
+   "id": "Premium_Chicken_Coop",
+   "category": "coops",
+   "name": "بيت دجاج فاخر",
+   "desc": "بيت دجاج خشبي بأبواب متحركة.",
+   "cost": {
+    "wood": 65,
+    "metal": 35
+   },
+   "src": "ConstructionBook/Models/ChickenCoops/Premium_Chicken_Coop/Premium_Chicken_Coop.obj",
+   "collider": "ConstructionBook/Models/ChickenCoops/Premium_Chicken_Coop/Premium_Chicken_Coop_Colliders.obj",
+   "pivots": "ConstructionBook/Models/ChickenCoops/Premium_Chicken_Coop/Premium_Chicken_Coop_pivots.json",
+   "thumbId": "premium_chicken_coop"
+  },
+  {
+   "id": "Expensive_Chicken_Coop",
+   "category": "coops",
+   "name": "بيت دجاج الأغلى",
+   "desc": "بيت دجاج خشبي بأبواب متحركة.",
+   "cost": {
+    "wood": 100,
+    "metal": 52
+   },
+   "src": "ConstructionBook/Models/ChickenCoops/Expensive_Chicken_Coop/Expensive_Chicken_Coop.obj",
+   "collider": "ConstructionBook/Models/ChickenCoops/Expensive_Chicken_Coop/Expensive_Chicken_Coop_Colliders.obj",
+   "pivots": "ConstructionBook/Models/ChickenCoops/Expensive_Chicken_Coop/Expensive_Chicken_Coop_pivots.json",
+   "thumbId": "expensive_chicken_coop"
+  },
+  {
+   "id": "Barn_Front_Section",
+   "category": "barns",
+   "name": "حظيرة: القسم الأمامي",
+   "desc": "قطعة من نظام الحظيرة المعياري (تلتصق بنقاط الاتصال).",
+   "cost": {
+    "wood": 19
+   },
+   "src": "ConstructionBook/Models/AnimalBarns/Barn_Modular_Kit/Solid/OBJ/Barn_Front_Section.obj",
+   "collider": "ConstructionBook/Models/AnimalBarns/Barn_Modular_Kit/Colliders/OBJ/Barn_Front_Section_COL.obj",
+   "tags": [],
+   "sockets": [
+    {
+     "x": 0,
+     "z": 4,
+     "yaw": 0,
+     "accepts": [
+      "barn_next"
+     ]
+    },
+    {
+     "x": 0,
+     "z": 0,
+     "yaw": 0,
+     "accepts": [
+      "maindoor"
+     ]
+    }
+   ],
+   "thumbId": "barn_front_section"
+  },
+  {
+   "id": "Barn_Middle_Section",
+   "category": "barns",
+   "name": "حظيرة: القسم الأوسط",
+   "desc": "قطعة من نظام الحظيرة المعياري (تلتصق بنقاط الاتصال).",
+   "cost": {
+    "wood": 20
+   },
+   "src": "ConstructionBook/Models/AnimalBarns/Barn_Modular_Kit/Solid/OBJ/Barn_Middle_Section.obj",
+   "collider": "ConstructionBook/Models/AnimalBarns/Barn_Modular_Kit/Colliders/OBJ/Barn_Middle_Section_COL.obj",
+   "tags": [
+    "barn_next"
+   ],
+   "sockets": [
+    {
+     "x": 0,
+     "z": 4,
+     "yaw": 0,
+     "accepts": [
+      "barn_next"
+     ]
+    },
+    {
+     "x": -3.8,
+     "z": 1,
+     "yaw": 0,
+     "accepts": [
+      "stall"
+     ]
+    },
+    {
+     "x": -3.8,
+     "z": 3,
+     "yaw": 0,
+     "accepts": [
+      "stall"
+     ]
+    },
+    {
+     "x": 3.8,
+     "z": 1,
+     "yaw": 3.14159265,
+     "accepts": [
+      "stall"
+     ]
+    },
+    {
+     "x": 3.8,
+     "z": 3,
+     "yaw": 3.14159265,
+     "accepts": [
+      "stall"
+     ]
+    }
+   ],
+   "thumbId": "barn_middle_section"
+  },
+  {
+   "id": "Barn_Middle_Section_SideDoor",
+   "category": "barns",
+   "name": "حظيرة: أوسط بفتحة باب",
+   "desc": "قطعة من نظام الحظيرة المعياري (تلتصق بنقاط الاتصال).",
+   "cost": null,
+   "src": "ConstructionBook/Models/AnimalBarns/Barn_Modular_Kit/Solid/OBJ/Barn_Middle_Section_SideDoor.obj",
+   "collider": "ConstructionBook/Models/AnimalBarns/Barn_Modular_Kit/Colliders/OBJ/Barn_Middle_Section_SideDoor_COL.obj",
+   "tags": [
+    "barn_next"
+   ],
+   "sockets": [
+    {
+     "x": 0,
+     "z": 4,
+     "yaw": 0,
+     "accepts": [
+      "barn_next"
+     ]
+    },
+    {
+     "x": 3.9,
+     "z": 2,
+     "yaw": 0,
+     "accepts": [
+      "sidedoor"
+     ]
+    },
+    {
+     "x": -3.8,
+     "z": 1,
+     "yaw": 0,
+     "accepts": [
+      "stall"
+     ]
+    },
+    {
+     "x": -3.8,
+     "z": 3,
+     "yaw": 0,
+     "accepts": [
+      "stall"
+     ]
+    },
+    {
+     "x": 3.8,
+     "z": 1,
+     "yaw": 3.14159265,
+     "accepts": [
+      "stall"
+     ]
+    },
+    {
+     "x": 3.8,
+     "z": 3,
+     "yaw": 3.14159265,
+     "accepts": [
+      "stall"
+     ]
+    }
+   ],
+   "thumbId": "barn_middle_section_sidedoor"
+  },
+  {
+   "id": "Barn_Rear_Section",
+   "category": "barns",
+   "name": "حظيرة: القسم الخلفي",
+   "desc": "قطعة من نظام الحظيرة المعياري (تلتصق بنقاط الاتصال).",
+   "cost": {
+    "wood": 21
+   },
+   "src": "ConstructionBook/Models/AnimalBarns/Barn_Modular_Kit/Solid/OBJ/Barn_Rear_Section.obj",
+   "collider": "ConstructionBook/Models/AnimalBarns/Barn_Modular_Kit/Colliders/OBJ/Barn_Rear_Section_COL.obj",
+   "tags": [
+    "barn_next"
+   ],
+   "sockets": [],
+   "thumbId": "barn_rear_section"
+  },
+  {
+   "id": "Barn_Side_Door",
+   "category": "barns",
+   "name": "الباب الجانبي",
+   "desc": "قطعة من نظام الحظيرة المعياري (تلتصق بنقاط الاتصال).",
+   "cost": {
+    "wood": 12,
+    "metal": 1
+   },
+   "src": "ConstructionBook/Models/AnimalBarns/Barn_Modular_Kit/Solid/OBJ/Barn_Side_Door.obj",
+   "collider": "ConstructionBook/Models/AnimalBarns/Barn_Modular_Kit/Colliders/OBJ/Barn_Side_Door_COL.obj",
+   "tags": [
+    "sidedoor"
+   ],
+   "sockets": [],
+   "thumbId": "barn_side_door",
+   "doors": [
+    {
+     "node": "Barn_Side_Door",
+     "pivot": [
+      0,
+      0,
+      -0.58
+     ],
+     "axis": "y",
+     "deg": 100
+    }
+   ]
+  },
+  {
+   "id": "Barn_Main_Door",
+   "category": "barns",
+   "name": "الباب الرئيسي",
+   "desc": "قطعة من نظام الحظيرة المعياري (تلتصق بنقاط الاتصال).",
+   "cost": {
+    "wood": 16,
+    "metal": 3
+   },
+   "src": "ConstructionBook/Models/AnimalBarns/Barn_Modular_Kit/Solid/OBJ/Barn_Main_Door.obj",
+   "collider": "ConstructionBook/Models/AnimalBarns/Barn_Modular_Kit/Colliders/OBJ/Barn_Main_Door_COL.obj",
+   "tags": [
+    "maindoor"
+   ],
+   "sockets": [],
+   "thumbId": "barn_main_door",
+   "doors": [
+    {
+     "node": "Door_Left",
+     "pivot": [
+      -1.7,
+      0,
+      -0.1
+     ],
+     "axis": "y",
+     "deg": 100
+    },
+    {
+     "node": "Door_Right",
+     "pivot": [
+      1.7,
+      0,
+      -0.1
+     ],
+     "axis": "y",
+     "deg": -100
+    }
+   ]
+  },
+  {
+   "id": "Barn_Stall",
+   "category": "barns",
+   "name": "حاجز الحيوانات الداخلي",
+   "desc": "قطعة من نظام الحظيرة المعياري (تلتصق بنقاط الاتصال).",
+   "cost": {
+    "wood": 20,
+    "metal": 10
+   },
+   "src": "ConstructionBook/Models/AnimalBarns/Barn_Modular_Kit/Solid/OBJ/Barn_Stall.obj",
+   "collider": "ConstructionBook/Models/AnimalBarns/Barn_Modular_Kit/Colliders/OBJ/Barn_Stall_COL.obj",
+   "tags": [
+    "stall"
+   ],
+   "sockets": [],
+   "thumbId": "barn_stall"
+  },
+  {
+   "id": "WoodFence_Segment",
+   "category": "fences",
+   "name": "قطعة سياج",
+   "desc": "قطعة 2 م تتكرر وتتصل عند العمود.",
+   "cost": {
+    "wood": 4
+   },
+   "src": "ConstructionBook/Models/Fences/RanchFence/OBJ/WoodFence_Segment.obj",
+   "tags": [
+    "fence"
+   ],
+   "sockets": [
+    {
+     "x": 2,
+     "z": 0,
+     "yaw": 0,
+     "accepts": [
+      "fence"
+     ],
+     "freeYaw": true
+    }
+   ],
+   "endPost": "ConstructionBook/Models/Fences/RanchFence/OBJ/WoodFence_EndPost.obj",
+   "thumbId": "wood_fence",
+   "repeat": true
+  },
+  {
+   "id": "WoodFenceGate",
+   "category": "fences",
+   "name": "بوابة سياج",
+   "desc": "بوابة متحركة طولها 2 م.",
+   "cost": {
+    "wood": 7
+   },
+   "src": "ConstructionBook/Models/Fences/RanchFence/OBJ/WoodFenceGate_Post.obj",
+   "extra": [
+    {
+     "src": "ConstructionBook/Models/Fences/RanchFence/OBJ/WoodFenceGate_Leaf_PivotAtHinge.obj",
+     "offset": [
+      0.09,
+      0,
+      0
+     ]
+    }
+   ],
+   "tags": [
+    "fence"
+   ],
+   "sockets": [
+    {
+     "x": 2,
+     "z": 0,
+     "yaw": 0,
+     "accepts": [
+      "fence"
+     ],
+     "freeYaw": true
+    }
+   ],
+   "endPost": "ConstructionBook/Models/Fences/RanchFence/OBJ/WoodFence_EndPost.obj",
+   "doors": [
+    {
+     "node": "Gate_Leaf",
+     "pivot": [
+      0.09,
+      0,
+      0
+     ],
+     "axis": "y",
+     "deg": 95
+    }
+   ],
+   "thumbId": "wood_gate",
+   "repeat": true
+  },
+  {
+   "id": "Windmill",
+   "category": "water",
+   "name": "طاحونة المياه الهوائية",
+   "desc": "برج بمروحة تدور بعد اكتمال البناء.",
+   "cost": {
+    "metal": 150
+   },
+   "src": "ConstructionBook/Models/Equipment/Windmill_Pack/Windmill.obj",
+   "spin": {
+    "node": "Windmill_Rotor",
+    "axis": "z"
+   },
+   "thumbId": "windmill"
+  },
+  {
+   "id": "Fertilizer_Spreader",
+   "category": "equipment",
+   "name": "آلة نشر السماد",
+   "desc": "صومعة على قوائم بأنبوب تفريغ.",
+   "cost": {
+    "concrete": 50,
+    "metal": 125
+   },
+   "src": "ConstructionBook/Models/Storage/Granary/Granary.obj",
+   "collider": "ConstructionBook/Models/Storage/Granary/Granary_Collider.obj",
+   "thumbId": "granary"
+  }
+ ]
+}
