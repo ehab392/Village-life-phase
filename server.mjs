@@ -102,8 +102,8 @@ var AuthService = class {
 };
 
 // shared/config.ts
-var WORLD_HALF = 2048;
-var HEIGHT_N = 1025;
+var WORLD_HALF = 4096;
+var HEIGHT_N = 2049;
 var HEIGHT_SCALE = 640;
 var WATER_LEVEL = 28;
 var VILLAGE = { x: 118, z: -66 };
@@ -139,9 +139,24 @@ var TREES = [];
 var treeGrid = /* @__PURE__ */ new Map();
 var TG = 32;
 var tgKey = (cx, cz) => (cx + 200) * 1e3 + (cz + 200);
+var HEIGHT_RAW = null;
+var TILE_CACHE = new Map();
+/** 256 m detail tile (65x65 u16, 4 m spacing, 1 sample overlap with the neighbours) of the authoritative heightmap */
+function heightTile(tx, tz) {
+  const key = tz * 32 + tx;
+  let b = TILE_CACHE.get(key);
+  if (b) return b;
+  const out = new Uint16Array(65 * 65);
+  for (let r = 0; r < 65; r++) out.set(HEIGHT_RAW.subarray((tz * 64 + r) * HEIGHT_N + tx * 64, (tz * 64 + r) * HEIGHT_N + tx * 64 + 65), r * 65);
+  b = Buffer.from(out.buffer);
+  TILE_CACHE.set(key, b);
+  return b;
+}
 function setWorldData(d) {
   const u16 = new Uint16Array(d.height.slice(0));
   if (u16.length !== HEIGHT_N * HEIGHT_N) throw new Error("heightmap \u0628\u062D\u062C\u0645 \u063A\u064A\u0631 \u0645\u062A\u0648\u0642\u0639: " + u16.length);
+  HEIGHT_RAW = u16;
+  TILE_CACHE.clear();
   HF = new Float32Array(u16.length);
   for (let i = 0; i < u16.length; i++) HF[i] = u16[i] / 65535 * HEIGHT_SCALE;
   ZONES = new Uint8Array(d.zones.slice(0));
@@ -182,10 +197,15 @@ function heightAt(x, z) {
   const h = baseHeightAt(x, z);
   return heightMod ? heightMod(x, z, h) : h;
 }
-var VILLAGE_HOUSES = /*HOUSES*/[{"id":0,"t":1,"x":88.24,"z":-78.51,"w":9.0,"d":11.0,"h":9.9,"ang":-3.0945},{"id":1,"t":1,"x":74.74,"z":-79.62,"w":9.0,"d":11.0,"h":9.9,"ang":-3.1326},{"id":2,"t":2,"x":57.79,"z":-79.24,"w":14.0,"d":10.0,"h":16.7,"ang":-3.0593},{"id":3,"t":0,"x":89.9,"z":-55.12,"w":9.0,"d":7.0,"h":6.3,"ang":0.0685},{"id":4,"t":1,"x":72.11,"z":-52.37,"w":9.0,"d":11.0,"h":9.9,"ang":0.0848},{"id":5,"t":0,"x":54.77,"z":-54.97,"w":9.0,"d":7.0,"h":6.3,"ang":-0.0197},{"id":6,"t":2,"x":149.15,"z":-78.48,"w":14.0,"d":10.0,"h":16.7,"ang":-3.18},{"id":7,"t":0,"x":167.85,"z":-76.5,"w":9.0,"d":7.0,"h":6.3,"ang":-3.0856},{"id":8,"t":0,"x":181.27,"z":-78.17,"w":9.0,"d":7.0,"h":6.3,"ang":-3.0637},{"id":9,"t":1,"x":146.78,"z":-52.13,"w":9.0,"d":11.0,"h":9.9,"ang":-0.0043},{"id":10,"t":0,"x":163.96,"z":-54.21,"w":9.0,"d":7.0,"h":6.3,"ang":-0.046},{"id":11,"t":1,"x":178.55,"z":-53.08,"w":9.0,"d":11.0,"h":9.9,"ang":0.0131},{"id":12,"t":0,"x":106.26,"z":-111.31,"w":9.0,"d":7.0,"h":6.3,"ang":-1.603},{"id":13,"t":0,"x":105.71,"z":-125.65,"w":9.0,"d":7.0,"h":6.3,"ang":-1.5041},{"id":14,"t":1,"x":131.19,"z":-93.29,"w":9.0,"d":11.0,"h":9.9,"ang":1.4965},{"id":15,"t":0,"x":128.53,"z":-111.96,"w":9.0,"d":7.0,"h":6.3,"ang":1.5918},{"id":16,"t":1,"x":130.58,"z":-126.83,"w":9.0,"d":11.0,"h":9.9,"ang":1.6091},{"id":17,"t":2,"x":104.47,"z":-34.24,"w":14.0,"d":10.0,"h":16.7,"ang":-1.613},{"id":18,"t":1,"x":103.54,"z":-16.58,"w":9.0,"d":11.0,"h":9.9,"ang":-1.6056},{"id":19,"t":0,"x":106.35,"z":0.16,"w":9.0,"d":7.0,"h":6.3,"ang":-1.6399},{"id":20,"t":1,"x":104.12,"z":15.9,"w":9.0,"d":11.0,"h":9.9,"ang":-1.596},{"id":21,"t":1,"x":131.54,"z":-38.13,"w":9.0,"d":11.0,"h":9.9,"ang":1.579},{"id":22,"t":1,"x":131.64,"z":-20.16,"w":9.0,"d":11.0,"h":9.9,"ang":1.4928},{"id":23,"t":0,"x":128.63,"z":-6.56,"w":9.0,"d":7.0,"h":6.3,"ang":1.613},{"id":24,"t":0,"x":129.43,"z":9.88,"w":9.0,"d":7.0,"h":6.3,"ang":1.565},{"id":25,"t":0,"x":130.23,"z":25.14,"w":9.0,"d":7.0,"h":6.3,"ang":1.6265}]/*END_HOUSES*/;
+var VILLAGE_HOUSES = /*HOUSES*/[{"id":0,"t":1,"x":100.92,"z":197.09,"w":15.55,"d":13.2,"h":9.0,"ang":-1.0777,"ox":101.92,"oz":195.79,"y":64.17,"fp":[-7.1,8.45,-5.1,8.1]},{"id":1,"t":1,"x":49.54,"z":201.26,"w":15.55,"d":13.2,"h":9.0,"ang":2.2395,"ox":48.78,"oz":202.72,"y":64.53,"fp":[-7.1,8.45,-5.1,8.1]},{"id":2,"t":1,"x":310.38,"z":-264.42,"w":15.55,"d":13.2,"h":9.0,"ang":1.3516,"ox":308.77,"oz":-264.09,"y":66.82,"fp":[-7.1,8.45,-5.1,8.1]},{"id":3,"t":1,"x":264.45,"z":-200.33,"w":15.55,"d":13.2,"h":9.0,"ang":0.7173,"ox":262.95,"oz":-201.02,"y":65.6,"fp":[-7.1,8.45,-5.1,8.1]},{"id":4,"t":2,"x":241.53,"z":-189.18,"w":18.2,"d":17.4,"h":9.0,"ang":0.7171,"ox":240.48,"oz":-190.38,"y":65.59,"fp":[-9.1,9.1,-7.1,10.3]},{"id":5,"t":0,"x":227.08,"z":-169.65,"w":9.2,"d":9.6,"h":9.0,"ang":0.5135,"ox":226.49,"oz":-170.69,"y":65.26,"fp":[-4.6,4.6,-3.6,6.0]},{"id":6,"t":0,"x":203.93,"z":-148.27,"w":9.2,"d":9.6,"h":9.0,"ang":0.7007,"ox":203.16,"oz":-149.19,"y":64.78,"fp":[-4.6,4.6,-3.6,6.0]},{"id":7,"t":0,"x":190.41,"z":-131.88,"w":9.2,"d":9.6,"h":9.0,"ang":0.777,"ox":189.57,"oz":-132.74,"y":64.76,"fp":[-4.6,4.6,-3.6,6.0]},{"id":8,"t":0,"x":156.28,"z":-114.01,"w":9.2,"d":9.6,"h":9.0,"ang":0.0791,"ox":156.19,"oz":-115.21,"y":64.95,"fp":[-4.6,4.6,-3.6,6.0]},{"id":9,"t":0,"x":345.28,"z":-231.35,"w":9.2,"d":9.6,"h":9.0,"ang":-2.2105,"ox":346.25,"oz":-230.63,"y":66.78,"fp":[-4.6,4.6,-3.6,6.0]},{"id":10,"t":1,"x":316.09,"z":-190.17,"w":15.55,"d":13.2,"h":9.0,"ang":-2.2321,"ox":317.69,"oz":-189.78,"y":65.8,"fp":[-7.1,8.45,-5.1,8.1]},{"id":11,"t":1,"x":294.92,"z":-175.98,"w":15.55,"d":13.2,"h":9.0,"ang":-2.3346,"ox":296.47,"oz":-175.43,"y":65.83,"fp":[-7.1,8.45,-5.1,8.1]},{"id":12,"t":0,"x":241.72,"z":-120.64,"w":9.2,"d":9.6,"h":9.0,"ang":-2.2608,"ox":242.64,"oz":-119.88,"y":65.22,"fp":[-4.6,4.6,-3.6,6.0]},{"id":13,"t":0,"x":224.12,"z":-106.93,"w":9.2,"d":9.6,"h":9.0,"ang":-2.2902,"ox":225.02,"oz":-106.14,"y":64.87,"fp":[-4.6,4.6,-3.6,6.0]},{"id":14,"t":0,"x":229.19,"z":-246.89,"w":9.2,"d":9.6,"h":9.0,"ang":-0.1917,"ox":229.42,"oz":-248.07,"y":66.08,"fp":[-4.6,4.6,-3.6,6.0]},{"id":15,"t":2,"x":190.65,"z":113.45,"w":18.2,"d":17.4,"h":9.0,"ang":-1.2982,"ox":192.19,"oz":113.02,"y":64.3,"fp":[-9.1,9.1,-7.1,10.3]},{"id":16,"t":2,"x":172.42,"z":73.27,"w":18.2,"d":17.4,"h":9.0,"ang":-1.2599,"ox":173.95,"oz":72.78,"y":64.07,"fp":[-9.1,9.1,-7.1,10.3]},{"id":17,"t":1,"x":119.24,"z":79.27,"w":15.55,"d":13.2,"h":9.0,"ang":1.7008,"ox":117.84,"oz":80.13,"y":63.94,"fp":[-7.1,8.45,-5.1,8.1]},{"id":18,"t":2,"x":-95.8,"z":-78.43,"w":18.2,"d":17.4,"h":9.0,"ang":0.2231,"ox":-96.15,"oz":-79.99,"y":64.99,"fp":[-9.1,9.1,-7.1,10.3]},{"id":19,"t":0,"x":-57.84,"z":-52.83,"w":9.2,"d":9.6,"h":9.0,"ang":-2.5353,"ox":-57.15,"oz":-51.84,"y":64.83,"fp":[-4.6,4.6,-3.6,6.0]},{"id":20,"t":1,"x":-88.8,"z":-38.43,"w":15.55,"d":13.2,"h":9.0,"ang":-2.9445,"ox":-87.85,"oz":-37.09,"y":64.83,"fp":[-7.1,8.45,-5.1,8.1]},{"id":21,"t":0,"x":-120.47,"z":-29.05,"w":9.2,"d":9.6,"h":9.0,"ang":-2.6519,"ox":-119.91,"oz":-27.99,"y":64.82,"fp":[-4.6,4.6,-3.6,6.0]},{"id":22,"t":1,"x":-25.69,"z":-205.6,"w":15.55,"d":13.2,"h":9.0,"ang":0.9419,"ox":-27.3,"oz":-205.94,"y":66.25,"fp":[-7.1,8.45,-5.1,8.1]},{"id":23,"t":2,"x":-48.29,"z":-175.38,"w":18.2,"d":17.4,"h":9.0,"ang":1.4733,"ox":-49.89,"oz":-175.53,"y":66.11,"fp":[-9.1,9.1,-7.1,10.3]},{"id":24,"t":1,"x":-42.26,"z":-149.31,"w":15.55,"d":13.2,"h":9.0,"ang":1.383,"ox":-43.86,"oz":-148.92,"y":66.29,"fp":[-7.1,8.45,-5.1,8.1]},{"id":25,"t":2,"x":-55.01,"z":-111.04,"w":18.2,"d":17.4,"h":9.0,"ang":1.4848,"ox":-56.6,"oz":-111.18,"y":65.86,"fp":[-9.1,9.1,-7.1,10.3]},{"id":26,"t":0,"x":5.29,"z":-180.26,"w":9.2,"d":9.6,"h":9.0,"ang":-2.2143,"ox":6.25,"oz":-179.54,"y":66.34,"fp":[-4.6,4.6,-3.6,6.0]},{"id":27,"t":0,"x":-5.07,"z":-162.17,"w":9.2,"d":9.6,"h":9.0,"ang":-1.7674,"ox":-3.89,"oz":-161.94,"y":66.18,"fp":[-4.6,4.6,-3.6,6.0]},{"id":28,"t":1,"x":-6.86,"z":-121.91,"w":15.55,"d":13.2,"h":9.0,"ang":-1.595,"ox":-5.34,"oz":-122.55,"y":66.15,"fp":[-7.1,8.45,-5.1,8.1]},{"id":29,"t":0,"x":-118.9,"z":-84.29,"w":9.2,"d":9.6,"h":9.0,"ang":-1.8045,"ox":-117.73,"oz":-84.01,"y":64.9,"fp":[-4.6,4.6,-3.6,6.0]},{"id":30,"t":1,"x":-159.83,"z":-57.3,"w":15.55,"d":13.2,"h":9.0,"ang":1.3095,"ox":-161.46,"oz":-57.04,"y":64.87,"fp":[-7.1,8.45,-5.1,8.1]},{"id":31,"t":0,"x":-156.73,"z":-78.6,"w":9.2,"d":9.6,"h":9.0,"ang":-2.3483,"ox":-155.88,"oz":-77.76,"y":65.02,"fp":[-4.6,4.6,-3.6,6.0]},{"id":32,"t":2,"x":-85.66,"z":-123.2,"w":18.2,"d":17.4,"h":9.0,"ang":-1.9749,"ox":-84.19,"oz":-122.57,"y":65.9,"fp":[-9.1,9.1,-7.1,10.3]},{"id":33,"t":0,"x":-49.49,"z":-209.41,"w":9.2,"d":9.6,"h":9.0,"ang":-1.5446,"ox":-48.29,"oz":-209.44,"y":66.01,"fp":[-4.6,4.6,-3.6,6.0]},{"id":34,"t":0,"x":-43.02,"z":-228.33,"w":9.2,"d":9.6,"h":9.0,"ang":-1.8525,"ox":-41.87,"oz":-228.0,"y":66.16,"fp":[-4.6,4.6,-3.6,6.0]},{"id":35,"t":2,"x":-30.58,"z":-263.61,"w":18.2,"d":17.4,"h":9.0,"ang":-1.6265,"ox":-28.98,"oz":-263.52,"y":66.53,"fp":[-9.1,9.1,-7.1,10.3]},{"id":36,"t":0,"x":-40.45,"z":-293.09,"w":9.2,"d":9.6,"h":9.0,"ang":-1.6776,"ox":-39.26,"oz":-292.97,"y":66.27,"fp":[-4.6,4.6,-3.6,6.0]},{"id":37,"t":0,"x":43.64,"z":-265.86,"w":9.2,"d":9.6,"h":9.0,"ang":-2.9731,"ox":43.84,"oz":-264.67,"y":66.38,"fp":[-4.6,4.6,-3.6,6.0]},{"id":38,"t":2,"x":83.39,"z":-266.0,"w":18.2,"d":17.4,"h":9.0,"ang":-3.1253,"ox":83.41,"oz":-264.4,"y":66.26,"fp":[-9.1,9.1,-7.1,10.3]},{"id":39,"t":2,"x":115.35,"z":-274.06,"w":18.2,"d":17.4,"h":9.0,"ang":-2.7125,"ox":116.01,"oz":-272.61,"y":66.22,"fp":[-9.1,9.1,-7.1,10.3]},{"id":40,"t":1,"x":160.86,"z":-290.77,"w":15.55,"d":13.2,"h":9.0,"ang":-2.4537,"ox":162.33,"oz":-290.04,"y":66.62,"fp":[-7.1,8.45,-5.1,8.1]},{"id":41,"t":0,"x":184.52,"z":-292.01,"w":9.2,"d":9.6,"h":9.0,"ang":2.8984,"ox":184.23,"oz":-290.84,"y":67.05,"fp":[-4.6,4.6,-3.6,6.0]},{"id":42,"t":1,"x":231.7,"z":-285.3,"w":15.55,"d":13.2,"h":9.0,"ang":2.9666,"ox":232.11,"oz":-283.71,"y":66.97,"fp":[-7.1,8.45,-5.1,8.1]},{"id":43,"t":2,"x":267.15,"z":-258.98,"w":18.2,"d":17.4,"h":9.0,"ang":-3.1715,"ox":267.1,"oz":-257.38,"y":66.27,"fp":[-9.1,9.1,-7.1,10.3]},{"id":44,"t":0,"x":352.28,"z":-248.76,"w":9.2,"d":9.6,"h":9.0,"ang":2.2789,"ox":351.37,"oz":-247.98,"y":67.23,"fp":[-4.6,4.6,-3.6,6.0]},{"id":45,"t":2,"x":346.38,"z":-204.06,"w":18.2,"d":17.4,"h":9.0,"ang":0.8431,"ox":345.19,"oz":-205.12,"y":66.17,"fp":[-9.1,9.1,-7.1,10.3]},{"id":46,"t":1,"x":336.59,"z":-178.89,"w":15.55,"d":13.2,"h":9.0,"ang":1.0054,"ox":334.96,"oz":-179.13,"y":65.89,"fp":[-7.1,8.45,-5.1,8.1]},{"id":47,"t":1,"x":325.48,"z":-141.54,"w":15.55,"d":13.2,"h":9.0,"ang":1.4914,"ox":323.93,"oz":-140.99,"y":65.88,"fp":[-7.1,8.45,-5.1,8.1]},{"id":48,"t":0,"x":329.22,"z":-117.48,"w":9.2,"d":9.6,"h":9.0,"ang":1.7399,"ox":328.03,"oz":-117.28,"y":65.92,"fp":[-4.6,4.6,-3.6,6.0]},{"id":49,"t":1,"x":401.02,"z":11.05,"w":15.55,"d":13.2,"h":9.0,"ang":0.8759,"ox":399.44,"oz":10.61,"y":65.85,"fp":[-7.1,8.45,-5.1,8.1]},{"id":50,"t":1,"x":373.63,"z":22.49,"w":15.55,"d":13.2,"h":9.0,"ang":0.0435,"ox":372.89,"oz":21.02,"y":66.13,"fp":[-7.1,8.45,-5.1,8.1]},{"id":51,"t":1,"x":310.05,"z":47.01,"w":15.55,"d":13.2,"h":9.0,"ang":0.726,"ox":308.55,"oz":46.33,"y":65.42,"fp":[-7.1,8.45,-5.1,8.1]},{"id":52,"t":2,"x":291.16,"z":66.68,"w":18.2,"d":17.4,"h":9.0,"ang":0.7555,"ox":290.06,"oz":65.52,"y":65.05,"fp":[-9.1,9.1,-7.1,10.3]},{"id":53,"t":0,"x":276.56,"z":82.85,"w":9.2,"d":9.6,"h":9.0,"ang":0.4718,"ox":276.02,"oz":81.78,"y":64.65,"fp":[-4.6,4.6,-3.6,6.0]},{"id":54,"t":1,"x":250.09,"z":94.71,"w":15.55,"d":13.2,"h":9.0,"ang":0.7222,"ox":248.59,"oz":94.03,"y":64.32,"fp":[-7.1,8.45,-5.1,8.1]},{"id":55,"t":0,"x":237.65,"z":110.18,"w":9.2,"d":9.6,"h":9.0,"ang":0.7336,"ox":236.85,"oz":109.28,"y":64.44,"fp":[-4.6,4.6,-3.6,6.0]},{"id":56,"t":1,"x":222.29,"z":124.79,"w":15.55,"d":13.2,"h":9.0,"ang":0.7727,"ox":220.76,"oz":124.18,"y":64.41,"fp":[-7.1,8.45,-5.1,8.1]},{"id":57,"t":2,"x":200.2,"z":141.56,"w":18.2,"d":17.4,"h":9.0,"ang":0.8512,"ox":199.0,"oz":140.51,"y":64.13,"fp":[-9.1,9.1,-7.1,10.3]},{"id":58,"t":2,"x":138.74,"z":137.0,"w":18.2,"d":17.4,"h":9.0,"ang":-0.396,"ox":139.36,"oz":135.52,"y":64.2,"fp":[-9.1,9.1,-7.1,10.3]},{"id":59,"t":1,"x":102.11,"z":123.18,"w":15.55,"d":13.2,"h":9.0,"ang":-0.1879,"ox":101.73,"oz":121.58,"y":64.04,"fp":[-7.1,8.45,-5.1,8.1]},{"id":60,"t":2,"x":61.57,"z":122.11,"w":18.2,"d":17.4,"h":9.0,"ang":0.2304,"ox":61.2,"oz":120.55,"y":64.0,"fp":[-9.1,9.1,-7.1,10.3]},{"id":61,"t":0,"x":34.3,"z":133.07,"w":9.2,"d":9.6,"h":9.0,"ang":-0.3388,"ox":34.7,"oz":131.94,"y":63.99,"fp":[-4.6,4.6,-3.6,6.0]},{"id":62,"t":2,"x":0.22,"z":102.49,"w":18.2,"d":17.4,"h":9.0,"ang":-0.5673,"ox":1.08,"oz":101.14,"y":64.24,"fp":[-9.1,9.1,-7.1,10.3]},{"id":63,"t":2,"x":-22.17,"z":84.41,"w":18.2,"d":17.4,"h":9.0,"ang":-0.7998,"ox":-21.02,"oz":83.3,"y":64.29,"fp":[-9.1,9.1,-7.1,10.3]},{"id":64,"t":1,"x":-40.43,"z":62.23,"w":15.55,"d":13.2,"h":9.0,"ang":-1.0449,"ox":-39.47,"oz":60.89,"y":64.41,"fp":[-7.1,8.45,-5.1,8.1]},{"id":65,"t":1,"x":-58.65,"z":37.39,"w":15.55,"d":13.2,"h":9.0,"ang":-0.8598,"ox":-57.95,"oz":35.9,"y":64.38,"fp":[-7.1,8.45,-5.1,8.1]}]/*END_HOUSES*/;
+var HOUSE_MODELS = (() => {
+  // exact collision data of Small_House / Medium_House / Large_Villa (houses/house_models.json)
+  try { return JSON.parse(readFileSync(join3(dirname(fileURLToPath(import.meta.url)), "houses", "house_models.json"), "utf-8")).models; } catch { return null; }
+})();
 function villageHouses() {
-  // fixed layout shared with the client (world_extras.js); oriented boxes: x,z centre, w,d footprint, ang yaw
-  return VILLAGE_HOUSES.map((h) => ({ ...h, rot: 0, rr: (Math.hypot(h.w, h.d) / 2 + 0.45 + 1.5) ** 2 }));
+  // fixed layout shared with the client (world_extras.js). x,z = footprint centre, w,d = footprint size,
+  // ox,oz = model origin (the models' own origin), ang = yaw (three.js rotation.y; model facade is +Z), y = floor level
+  return VILLAGE_HOUSES.map((h) => ({ ...h, rot: 0, rr: (Math.hypot(h.w, h.d) / 2 + 0.45 + 1.5) ** 2, c: Math.cos(h.ang), s: Math.sin(h.ang), M: HOUSE_MODELS ? HOUSE_MODELS[h.t] : null }));
 }
 var WELL = { x: VILLAGE.x, z: VILLAGE.z - 9, radius: 1.4 };
 
@@ -389,15 +409,42 @@ function PG_dist(g,x,z){
   }
   return inside?0:Math.sqrt(d2);
 }
+var VH_FEET = 0.3, VH_RAMP = 1.6, VH_BLEND = 5;
+function VH_height(x, z, h) {
+  let sw = 0, sT = 0, maxw = 0;
+  for (const q of houses) {
+    if (!q.M) continue;
+    const dx = x - q.x, dz = z - q.z, R = Math.hypot(q.w, q.d) / 2 + VH_RAMP + VH_BLEND;
+    if (dx * dx + dz * dz > R * R) continue;
+    const ex = x - q.ox, ez = z - q.oz, lx = ex * q.c - ez * q.s, lz = ex * q.s + ez * q.c, fp = q.M.fp;
+    const d = Math.hypot(Math.max(fp[0] - lx, 0, lx - fp[1]), Math.max(fp[2] - lz, 0, lz - fp[3]));
+    let k, T;
+    if (d <= 0) { k = 1; T = q.y + VH_FEET; }
+    else if (d < VH_RAMP) { const t = d / VH_RAMP; k = 1; T = q.y + VH_FEET * (1 - t * t * (3 - 2 * t)); }
+    else if (d < VH_RAMP + VH_BLEND) { const t = (d - VH_RAMP) / VH_BLEND; k = 1 - t * t * (3 - 2 * t); T = q.y; }
+    else continue;
+    sw += k; sT += k * T; if (k > maxw) maxw = k;
+  }
+  return maxw ? h * (1 - maxw) + sT / sw * maxw : h;
+}
 function PG_height(list,x,z,h){
   for(const p of list){
     const g=PG_prep(p);
+    const pd=p.pad;
+    if(pd){
+      /* v2 plots: only the circular build pad is levelled, the rest of the plot keeps natural terrain */
+      const R=pd.r+pd.m;
+      if(x<pd.x-R||x>pd.x+R||z<pd.z-R||z>pd.z+R)continue;
+      const dd=Math.max(0,Math.hypot(x-pd.x,z-pd.z)-pd.r);
+      if(dd>=pd.m)continue;
+      return lerp(h,p.padH,1-smoothstep(0,pd.m,dd));
+    }
     if(x<g.minx-PAD_MARGIN||x>g.maxx+PAD_MARGIN||z<g.minz-PAD_MARGIN||z>g.maxz+PAD_MARGIN)continue;
     const d=PG_dist(g,x,z);
     if(d>=PAD_MARGIN)continue;
     return lerp(h,p.padH,1-smoothstep(0,PAD_MARGIN,d));
   }
-  return storePadHeight(x,z,h);
+  return VH_height(x,z,storePadHeight(x,z,h));
 }
 function PG_size(o){
   return o.area?new Intl.NumberFormat("ar-EG").format(Math.round(o.area/10)*10)+" م²":o.w+"×"+o.d+" م";
@@ -438,6 +485,27 @@ function pushOutOfOrientedBox(p, h, r) {
   p.x += nx * c + nz * s;
   p.z += -nx * s + nz * c;
 }
+var DOOR_OPEN_R = 2.1;
+function pushOutOfHouse(p, h, r) {
+  const M = h.M;
+  if (!M) return pushOutOfOrientedBox(p, h, r);
+  const dx = p.x - h.x, dz = p.z - h.z;
+  if (dx * dx + dz * dz > h.rr) return;
+  const c = h.c, s = h.s, ex = p.x - h.ox, ez = p.z - h.oz;
+  let lx = ex * c - ez * s, lz = ex * s + ez * c;
+  const push = (b) => {
+    if (lx <= b[0] - r || lx >= b[2] + r || lz <= b[1] - r || lz >= b[3] + r) return;
+    const cx = (b[0] + b[2]) / 2, cz = (b[1] + b[3]) / 2;
+    const px = (b[2] - b[0]) / 2 + r - Math.abs(lx - cx), pz = (b[3] - b[1]) / 2 + r - Math.abs(lz - cz);
+    if (px < pz) lx += (lx < cx ? -1 : 1) * px; else lz += (lz < cz ? -1 : 1) * pz;
+  };
+  for (let it = 0; it < 2; it++) {
+    for (const b of M.blockers) push(b);
+    for (const d of M.doors) if (Math.hypot(lx - d.c[0], lz - d.c[1]) > DOOR_OPEN_R) push(d.box);
+  }
+  p.x = h.ox + lx * c + lz * s;
+  p.z = h.oz - lx * s + lz * c;
+}
 function pushOutOfCircle(p, cx, cz, rad) {
   const dx = p.x - cx, dz = p.z - cz;
   const d2 = dx * dx + dz * dz, min = rad + PLAYER_RADIUS;
@@ -452,7 +520,7 @@ function pushOutOfCircle(p, cx, cz, rad) {
 }
 function resolveCollisions(p) {
   for (let iter = 0; iter < 2; iter++) {
-    for (const h of houses) pushOutOfOrientedBox(p, h, PLAYER_RADIUS);
+    for (const h of houses) pushOutOfHouse(p, h, PLAYER_RADIUS);
     for (const s of SHOPS) pushOutOfBox(p, s.x, s.z, (s.rot === 0 ? s.w : s.d) / 2, (s.rot === 0 ? s.d : s.w) / 2, PLAYER_RADIUS);
     for (const b of STORE_COLLIDERS ?? []) pushOutOfBox(p, b.x, b.z, b.hw, b.hd, PLAYER_RADIUS);
     pushOutOfCircle(p, WELL.x, WELL.z, WELL.radius);
@@ -731,7 +799,7 @@ function rtcRelay(room, p, msg) {
 
 // server/src/game/gameServer.ts
 var HARD_MAX_PLAYERS = 100;
-var WORLD_VERSION = 2;
+var WORLD_VERSION = 3;
 var SNAP_MS = 100;
 var SAVE_MS = 2e4;
 var STATES = /* @__PURE__ */ new Set(["idle", "walk", "run", "air", "sit", "swim", "bend", "crouchwalk"]);
@@ -1145,6 +1213,7 @@ var GameServer = class {
 // server/src/http.ts
 import { createServer } from "node:http";
 import { readFile } from "node:fs/promises";
+import { gzipSync } from "node:zlib";
 import { extname, join, normalize, resolve } from "node:path";
 
 // server/src/worlds.ts
@@ -1394,7 +1463,19 @@ function createApp(repo2, game2, staticDir2, opts = {}) {
     }
     throw new AuthError("not_found", "\u0627\u0644\u0645\u0633\u0627\u0631 \u063A\u064A\u0631 \u0645\u0648\u062C\u0648\u062F", 404);
   }
-  async function serveStatic(res, urlPath) {
+  var GZ_TYPES = new Set([".json", ".js", ".html", ".css", ".svg", ".bin", ".r16", ".glb", ".webmanifest"]);
+  var GZ_CACHE = new Map();
+  function gzFor(file, data) {
+    // compressed copy kept in memory (world files are static); re-built if the file changed
+    let sig = data.length * 31;
+    for (let i = 0; i < data.length; i += Math.max(1, data.length >> 6)) sig = (sig * 33 + data[i]) >>> 0;
+    const c = GZ_CACHE.get(file);
+    if (c && c.sig === sig) return c.buf;
+    const buf = gzipSync(data, { level: 6 });
+    GZ_CACHE.set(file, { sig, buf });
+    return buf;
+  }
+  async function serveStatic(res, urlPath, req) {
     if (!staticDir2) {
       res.writeHead(404);
       res.end();
@@ -1411,7 +1492,15 @@ function createApp(repo2, game2, staticDir2, opts = {}) {
     }
     try {
       const data = await readFile(file);
-      res.writeHead(200, { "Content-Type": MIME[extname(file)] ?? "application/octet-stream", "Cache-Control": extname(file) === ".html" ? "no-cache" : "public, max-age=3600" });
+      const ext = extname(file);
+      const headers = { "Content-Type": MIME[ext] ?? "application/octet-stream", "Cache-Control": ext === ".html" ? "no-cache" : "public, max-age=3600" };
+      if (req && GZ_TYPES.has(ext) && data.length > 1024 && /\bgzip\b/.test(String(req.headers["accept-encoding"] || ""))) {
+        const z = gzFor(file, data);
+        res.writeHead(200, { ...headers, "Content-Encoding": "gzip", "Vary": "Accept-Encoding", "Content-Length": z.length });
+        res.end(z);
+        return;
+      }
+      res.writeHead(200, { ...headers, ...(GZ_TYPES.has(ext) ? { "Vary": "Accept-Encoding" } : {}) });
       res.end(data);
     } catch {
       try {
@@ -1428,6 +1517,21 @@ function createApp(repo2, game2, staticDir2, opts = {}) {
     const path = (req.url ?? "/").split("?")[0];
     res.setHeader("X-Content-Type-Options", "nosniff");
     if (path === "/health") return json(res, 200, { ok: true });
+    if (path.startsWith("/api/world/")) {
+      // public, read-only world streaming data (identical for every player)
+      let m;
+      if (path === "/api/world/manifest") return json(res, 200, { v: 2, size: WORLD_HALF * 2, half: WORLD_HALF, tile: 256, tilesPerSide: 32, px: 4, tileSamples: 65, heightScale: HEIGHT_SCALE, coarse: "/world_height_coarse_513.r16", coarseStep: 16 });
+      if ((m = path.match(/^\/api\/world\/h\/(\d+)\/(\d+)$/)) && HEIGHT_RAW) {
+        const tx = +m[1], tz = +m[2];
+        if (tx > 31 || tz > 31) { res.writeHead(404); res.end(); return; }
+        const buf = heightTile(tx, tz), gz = /\bgzip\b/.test(String(req.headers["accept-encoding"] || ""));
+        const out = gz ? gzFor("tile:" + tz * 32 + tx, buf) : buf;
+        res.writeHead(200, { "Content-Type": "application/octet-stream", "Cache-Control": "public, max-age=86400", "Vary": "Accept-Encoding", ...(gz ? { "Content-Encoding": "gzip" } : {}), "Content-Length": out.length });
+        res.end(out);
+        return;
+      }
+      res.writeHead(404); res.end(); return;
+    }
     if (path.startsWith("/api/")) {
       api(req, res, path).catch((e) => {
         if (e instanceof AuthError) return json(res, e.status, { error: e.code, message: e.message });
@@ -1436,7 +1540,7 @@ function createApp(repo2, game2, staticDir2, opts = {}) {
       });
       return;
     }
-    serveStatic(res, path).catch(() => {
+    serveStatic(res, path, req).catch(() => {
       res.writeHead(500);
       res.end();
     });
@@ -1604,6 +1708,15 @@ var PgRepo = class _PgRepo {
     const local = /localhost|127\.0\.0\.1/.test(this.url);
     this.pool = new Pool({ connectionString: this.url, max: 8, ssl: local ? false : { rejectUnauthorized: false } });
     await this.pool.query(SCHEMA);
+    // world layout v2 (8192x8192): plot ids/positions were regenerated, so old ownership rows are
+    // released exactly once (guarded by layout_meta) instead of pointing at different land.
+    await this.pool.query("CREATE TABLE IF NOT EXISTS layout_meta (k text PRIMARY KEY, v text NOT NULL)");
+    const lm = await this.pool.query("SELECT v FROM layout_meta WHERE k='plots_layout'");
+    if (!lm.rows[0] || lm.rows[0].v !== "v2-8192") {
+      const del = await this.pool.query("DELETE FROM plots");
+      await this.pool.query("INSERT INTO layout_meta(k,v) VALUES('plots_layout','v2-8192') ON CONFLICT (k) DO UPDATE SET v=EXCLUDED.v");
+      console.log("plots layout v2-8192: released " + del.rowCount + " old plot ownership rows");
+    }
   }
   q(text, params = []) {
     return this.pool.query(text, params);
@@ -1895,10 +2008,10 @@ var ab = (p) => {
 };
 function loadWorldFromDir(dir) {
   installWorld({
-    height: ab(join2(dir, "world_height_1025.r16")),
-    zones: ab(join2(dir, "world_zones_512.bin")),
-    trees: [1, 2, 3, 4, 5].map((i) => ab(join2(dir, `trees_Tree_0${i}.bin`))),
-    plots: JSON.parse(readFileSync(join2(dir, "world_plots.json"), "utf-8"))
+    height: ab(join2(dir, "world_height_2049.r16")),
+    zones: ab(join2(dir, "world_zones_1024.bin")),
+    trees: [1, 2, 3, 4, 5].map((i) => ab(join2(dir, `trees2_Tree_0${i}.bin`))),
+    plots: JSON.parse(readFileSync(join2(dir, "world_plots_v2.json"), "utf-8"))
   });
 }
 

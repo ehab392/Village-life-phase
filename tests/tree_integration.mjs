@@ -37,12 +37,19 @@ class Client {
   }
   send(o) { this.ws.send(JSON.stringify(o)); }
   async walkTo(tx, tz, stop = 4) {
-    let { x, y, z } = this.you;
-    for (let i = 0; i < 900; i++) {
-      const dx = tx - x, dz = tz - z, d = Math.hypot(dx, dz); if (d < stop) break;
-      const step = Math.min(d, 1.2); x += (dx / d) * step; z += (dz / d) * step;
+    // straight-line walk; when blocked by a building/fence, side-step (alternating +-50..) and resume
+    let { x, y, z } = this.you, detours = 0, steps = 0;
+    while (steps++ < 2600) {
+      let dx = tx - x, dz = tz - z; const d = Math.hypot(dx, dz); if (d < stop) break;
+      let hx = dx / d, hz = dz / d, len = Math.min(d, 1.2);
+      if (this.detour > 0) { const a = this.detourAng; const c = Math.cos(a), s = Math.sin(a); [hx, hz] = [hx * c - hz * s, hx * s + hz * c]; this.detour--; }
+      x += hx * len; z += hz * len;
       this.send({ t: "move", x, y, z, yaw: 0, s: "walk" }); await sleep(110);
-      if (this.corrections > 3) throw new Error("blocked while walking at " + x.toFixed(1) + "," + z.toFixed(1));
+      if (this.corrections > 3) {
+        if (++detours > 40) throw new Error("blocked while walking at " + x.toFixed(1) + "," + z.toFixed(1));
+        this.corrections = 0; x = this.you.x; z = this.you.z;
+        this.detour = 35; this.detourAng = (detours % 2 ? 1 : -1) * (0.7 + 0.25 * Math.floor(detours / 2));
+      }
     }
     this.you.x = x; this.you.z = z; await sleep(200);
   }
@@ -52,7 +59,7 @@ class Client {
 
 const a = new Client(); await a.connect();
 const fs = await import("node:fs");
-const trees = [1,2,3,4,5].map((i) => { const b = fs.readFileSync(new URL(`../trees_Tree_0${i}.bin`, import.meta.url)); return new Float32Array(b.buffer.slice(b.byteOffset, b.byteOffset + b.length)); });
+const trees = [1,2,3,4,5].map((i) => { const b = fs.readFileSync(new URL(`../trees2_Tree_0${i}.bin`, import.meta.url)); return new Float32Array(b.buffer.slice(b.byteOffset, b.byteOffset + b.length)); });
 let best; trees.forEach((t, k) => { for (let i = 0; i < t.length / 6; i++) { const d = Math.hypot(t[i*6] - a.you.x, t[i*6+2] - a.you.z); if (!best || d < best.d) best = { d, t: k, i, x: t[i*6], z: t[i*6+2] }; } });
 const chop = { t: "store.chop", tree: best.t, index: best.i };
 a.send({ t: "store.debugGrant", item: "axe", qty: 1 }); await sleep(300);

@@ -362,7 +362,7 @@
       grp.position.set(e.x, 0.06, e.z); storeRoot.add(grp); eggs.set(e.id, { grp, hit });
     }
   };
-  let last = performance.now();
+  let last = performance.now(), frame = 0; const tierCount = [0, 0, 0, 0], ticks = [0, 0, 0, 0]; PG._aiStats = { tierCount, ticks };
   (function loop(now) {
     requestAnimationFrame(loop);
     const dt = Math.min(0.1, (now - last) / 1000); last = now;
@@ -370,7 +370,27 @@
     const far = Math.hypot(PG.pos.x - L.root.x, PG.pos.z - L.root.z);
     if (PG.props) PG.props.visible = far < 60;                  // بضائع الداخل لا تُرسم من بعيد
     if (!animals.size) return;
-    for (const o of animals.values()) if (o.mixer && o.wrap && Math.hypot(o.wrap.position.x - inv2(PG.pos.x, PG.pos.z).lx, o.wrap.position.z - inv2(PG.pos.x, PG.pos.z).lz) < 90) { o.mixer.update(dt); updateWool(o, dt, now); if (o.amb && !o.ext && !o.milking && !o.shearing && !o.meta.pos) ambientTick(o, dt, now); const v = visualOf(o.meta, liveAge(o, now)); o.wrap.scale.setScalar(v.scale); }
+    // مستويات الذكاء/التحديث حسب المسافة (الحالة والمواقع لا تضيع أبداً؛ يُدمج الزمن غير المحاكى عند التحديث التالي):
+    //   0 قريب  (< 35 م)  : محاكاة كاملة كل إطار (حركة + أنيميشن + صوف)
+    //   1 متوسط (< 90 م)  : كل 3 إطارات، بالزمن المتراكم (حركة مبسطة)
+    //   2 بعيد  (< 260 م) : كل ~30 إطاراً، بلا أنيميشن (وضعية ثابتة) ويُحدَّث القرار والموضع فقط
+    //   3 غير مرئي        : مخفي، ويُحدَّث القرار والموضع كل ~120 إطاراً
+    const me = inv2(PG.pos.x, PG.pos.z), K = Math.max(0.4, window.PG_AI_SCALE || 1); frame++;
+    const NEAR = 35 * K, MID = 90 * K, FAR = 260 * K; tierCount[0] = tierCount[1] = tierCount[2] = tierCount[3] = 0;
+    for (const o of animals.values()) {
+      if (!o.mixer || !o.wrap) continue;
+      const d = Math.hypot(o.wrap.position.x - me.lx, o.wrap.position.z - me.lz), tier = d < NEAR ? 0 : d < MID ? 1 : d < FAR ? 2 : 3;
+      o.tier = tier; tierCount[tier]++; o.acc = (o.acc || 0) + dt;
+      if (o.wrap.visible !== (tier < 3)) o.wrap.visible = tier < 3;
+      if (o.phase === undefined) o.phase = Math.floor(Math.random() * 120);
+      const every = tier === 0 ? 1 : tier === 1 ? 3 : tier === 2 ? 30 : 120;
+      if (every > 1 && (frame + o.phase) % every !== 0) continue;
+      const st = Math.min(o.acc, tier === 0 ? 0.1 : 0.6); o.acc = 0; ticks[tier]++;
+      if (tier <= 1) o.mixer.update(st);
+      if (tier <= 2) updateWool(o, st, now);
+      if (o.amb && !o.ext && !o.milking && !o.shearing && !o.meta.pos) ambientTick(o, st, now);
+      if (tier <= 2) { const v = visualOf(o.meta, liveAge(o, now)); o.wrap.scale.setScalar(v.scale); }
+    }
   })(last);
 
   // ---------- تسجيل العناصر الجديدة في جداول العميل (الحقيبة تنهار إن وجدت معرّفاً لا تعرفه) ----------
