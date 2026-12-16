@@ -30,7 +30,7 @@ function load(initial) {
 let calls = []; const ctl = (def) => ({ get: () => 0, set: (t, k) => calls.push([t, k]), def, names: ["منخفضة", "متوسطة", "عالية"] });
 let g = load(); ok(g.choice === "auto" && !g.manual, "default choice is automatic");
 ok(g.initial(0) === 0 && g.initial(2) === 2, "auto: weak/normal phone starts Low, desktop starts High");
-g = load(); const ctx2 = ctl(0); g.bind(ctx2); ok(JSON.stringify(calls) === JSON.stringify([[0, 2]]), "auto bind: starts at the device tier and lets the governor climb to High");
+calls = []; g = load(); const ctx2 = ctl(0); g.bind(ctx2); ok(calls.length === 0, "bind() writes nothing into the renderer while it is still initialising (this caused the 'Cannot access ge before initialization' error)");
 calls = []; g.set("1"); ok(store.pg_gfx_v1 === "1" && g.manual && JSON.stringify(calls) === JSON.stringify([[1, 1]]), "choosing Medium applies tier 1, freezes the governor and is saved");
 g = load({ pg_gfx_v1: "2" }); ok(g.choice === "2" && g.manual && g.initial(0) === 2, "saved choice is restored on the next launch (High)");
 calls = []; g.bind(ctl(0)); ok(calls.length === 0, "a fixed saved choice is not overridden by auto-detection");

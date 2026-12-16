@@ -22,8 +22,10 @@
     initial(def) { return state.choice === "auto" ? guess(def) : +state.choice; },
     applied(v) { state.tier = v; refresh(); },
     bind(ctl) {
+      // NOTE: bind() runs while the renderer is still initialising (some of its `let` variables are not created yet),
+      // so it must not write to them. The start tier comes from initial() and the governor already starts with the
+      // High ceiling, so nothing needs to be applied here.
       state.ctl = ctl; state.tier = ctl.get();
-      if (state.choice === "auto") ctl.set(guess(ctl.def), 2);   // allow the FPS governor to climb up to High
       mount(); refresh();
     },
     set(choice) {
