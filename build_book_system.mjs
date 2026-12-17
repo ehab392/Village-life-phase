@@ -47,7 +47,12 @@ export function createBook(cfg, geo, uid = () => Math.random().toString(36).slic
       if (!sk || !sk.accepts.some((t) => it.tags?.includes(t))) return fail("socket", "نقطة الاتصال غير مناسبة");
       if (w.book.sites.some((o) => o.parent === parent.id && o.socket === m.socket)) return fail("socket", "نقطة الاتصال مشغولة");
       const p = socketWorld(parent, sk); socket = m.socket;
-      s = { x: p.x, y: p.y, z: p.z, yaw: sk.freeYaw ? s.yaw : p.yaw };
+      const yaw = sk.freeYaw ? s.yaw : p.yaw, back = sk.back || 0;   // back: القطعة تنتهي عند العمود بدل أن تبدأ منه
+      s = { x: p.x - back * Math.cos(yaw), y: p.y, z: p.z + back * Math.sin(yaw), yaw };
+      if (it.tags.includes("fence")) {
+        const c = toWorld(s, 1, 0);
+        if (w.book.sites.some((o) => { if (!ITEM.get(o.item)?.tags?.includes("fence")) return false; const d = toWorld(o, 1, 0); return Math.hypot(c.x - d.x, c.z - d.z) < 0.5; })) return fail("socket", "توجد قطعة سياج في هذا المكان");
+      }
     }
     if (![s.x, s.y, s.z, s.yaw].every(fin) || Math.abs(s.x) > 5000 || Math.abs(s.z) > 5000 || Math.abs(s.y) > 1000) return fail("bad_request", "طلب غير صحيح");
     s = { x: r3(s.x), y: r3(s.y), z: r3(s.z), yaw: r3(s.yaw) };

@@ -467,6 +467,16 @@
       "fence"
      ],
      "freeYaw": true
+    },
+    {
+     "x": 0,
+     "z": 0,
+     "yaw": 0,
+     "accepts": [
+      "fence"
+     ],
+     "freeYaw": true,
+     "back": 2
     }
    ],
    "endPost": "ConstructionBook/Models/Fences/RanchFence/OBJ/WoodFence_EndPost.obj",
@@ -504,6 +514,16 @@
       "fence"
      ],
      "freeYaw": true
+    },
+    {
+     "x": 0,
+     "z": 0,
+     "yaw": 0,
+     "accepts": [
+      "fence"
+     ],
+     "freeYaw": true,
+     "back": 2
     }
    ],
    "endPost": "ConstructionBook/Models/Fences/RanchFence/OBJ/WoodFence_EndPost.obj",

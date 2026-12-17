@@ -23,7 +23,7 @@
   const panel = $("div", "position:fixed;z-index:54;right:10px;top:22%;display:none;direction:rtl;background:#1d1a14e6;color:#fff;border-radius:12px;padding:10px;font:14px/1.8 Tahoma;width:210px;max-height:55vh;overflow:auto");
   let cat = null;
   function toggle(open = UI.style.display === "none") {
-    if (!B.cfg) return;
+    if (!B.cfg || (open && document.getElementById("hud")?.hidden)) return;
     UI.style.display = open ? "block" : "none"; if (!open) return;
     if (B.ghost) cancel(); cat = cat || B.cfg.categories[0][0]; render(); send({ t: "book.sync" });
   }
@@ -96,7 +96,7 @@
     rec.built = n; rec.solid.meshes.forEach((m, i) => (m.o.visible = i < n));
     rec.ghost.scene.visible = !s.done; rec.label.sp.visible = !s.done;
     if (!s.done) setLabel(rec.label, [[it.name, "#ffd76a"], ...Object.entries(cost).map(([m, c]) => [`${B.cfg.materials[m].name}: ${s.got[m] || 0} / ${c}`, (s.got[m] || 0) >= c ? "#8be28b" : (B.have[m] || 0) > 0 ? "#fff" : "#ff8a8a"])]);
-    if (rec.end) { rec.end.visible = !allSites().some((o) => o.parent === s.id && o.item.startsWith("WoodFence")); }
+    if (rec.end) { const e = toWorld(s, 2, 0); rec.end.visible = !allSites().some((o) => o.key !== s.key && o.item.startsWith("WoodFence") && Math.hypot(o.x - e.x, o.z - e.z) < 0.1); }
   }
   function colliders() {
     for (let i = S.colliders.length - 1; i >= 0; i--) if (S.colliders[i].book) S.colliders.splice(i, 1);
@@ -137,14 +137,21 @@
   }
   function pose(g) {
     const v = new T.Vector3(); S.camera.getWorldDirection(v); const l = Math.hypot(v.x, v.z) || 1;
-    const x = S.pos.x + (v.x / l) * g.dist, z = S.pos.z + (v.z / l) * g.dist, it = item(g.item);
+    const ax = S.pos.x + (v.x / l) * g.dist, az = S.pos.z + (v.z / l) * g.dist, it = item(g.item), fence = !!it.tags?.includes("fence");
     let best = null;
     for (const p of B.sites) (item(p.item)?.sockets || []).forEach((sk, i) => {
       if (!sk.accepts.some((t) => it.tags?.includes(t)) || B.sites.some((o) => o.parent === p.id && o.socket === i)) return;
-      const w = toWorld(p, sk.x, sk.z), dd = Math.hypot(w.x - x, w.z - z);
-      if (dd < 3.5 && (!best || dd < best.dd)) best = { dd, x: w.x, z: w.z, y: p.y, yaw: sk.freeYaw && g.turned ? g.yaw : p.yaw + sk.yaw, parent: p.id, socket: i };
+      const w = toWorld(p, sk.x, sk.z), back = sk.back || 0, base = p.yaw + sk.yaw;
+      const at = (yaw) => ({ x: w.x - back * Math.cos(yaw), z: w.z + back * Math.sin(yaw), yaw });
+      // السياج: نقارن منتصف القطعة بموضع التصويب بنطاق ضيق حتى يمكن وضع سياج موازٍ قريب
+      const ref = fence ? toWorld(at(base), 1, 0) : w, dd = Math.hypot(ref.x - ax, ref.z - az);
+      if (dd >= (fence ? 1.2 : 3.5) || (best && dd >= best.dd)) return;
+      const q = at(sk.freeYaw && g.turned ? g.yaw : base);
+      if (fence) { const c = toWorld(q, 1, 0); if (B.sites.some((o) => { if (!item(o.item)?.tags?.includes("fence")) return false; const e = toWorld(o, 1, 0); return Math.hypot(c.x - e.x, c.z - e.z) < 0.5; })) return; }
+      best = { dd, ...q, y: p.y, parent: p.id, socket: i };
     });
     if (best) return best;
+    const x = fence ? ax - Math.cos(g.yaw) : ax, z = fence ? az + Math.sin(g.yaw) : az;
     const d = B.geo[g.item], ys = [ground(x, z)];
     for (const fx of [d.min[0], d.max[0]]) for (const fz of [d.min[2], d.max[2]]) { const w = toWorld({ x, z, yaw: g.yaw }, fx, fz); ys.push(ground(w.x, w.z)); }
     return { x, z, yaw: g.yaw, y: Math.max(...ys), slope: Math.max(...ys) - Math.min(...ys) };
@@ -218,6 +225,10 @@
     if (B.ghost && B.ghost.sent) { B.ghost.sent = false; if (l.ok) cancel(); else note.textContent = l.message; }
   };
   document.body.append(UI, openBtn, bar, panel);
+  const hud = document.getElementById("hud"), inWorld = () => !hud || !hud.hidden;
+  const showButton = () => { const on = inWorld(); openBtn.style.display = on ? "" : "none"; if (!on) { UI.style.display = "none"; panel.style.display = "none"; panelKey = ""; if (B.ghost) cancel(); } };
+  if (hud) new MutationObserver(showButton).observe(hud, { attributes: true, attributeFilter: ["hidden"] });
+  showButton();
   setInterval(() => B.cfg && T && updatePanel(), 250);
   frame();
   B.open = toggle; B.select = select; B.confirm = confirm; B.objects = objs;
