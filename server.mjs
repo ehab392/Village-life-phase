@@ -9,6 +9,7 @@ import { existsSync } from "node:fs";
 import { randomBytes, randomUUID, scrypt, createHash, timingSafeEqual } from "node:crypto";
 import { loadBuildConfig, createBuildSystem } from "./build_store_system.mjs";
 import { loadBook } from "./build_book_system.mjs";
+import * as DL from "./dealership_system.mjs";
 import { createStoreSystem, STORE_SHOP_ID, loadAnimalConfig, loadLayout, worldOf, buildColliders, sellZoneRect, inRect } from "./store_system.mjs";
 var SESSION_MS = 30 * 24 * 3600 * 1e3;
 var EMAIL_RE = /^[^\s@]{1,64}@[^\s@]{1,190}\.[^\s@]{2,}$/;
@@ -639,6 +640,10 @@ var BUILD = createBuildSystem({ ITEMS, def, canAdd, addItem, removeItem, MAX_MON
   quoteBuy: (id, price, qty, v) => quoteFromPressure(id, qty, "buy", v, price) });
 var BUILD_PAD = BUILD.padHeight;
 STORE_COLLIDERS.push(...BUILD.colliders);
+// معرض السيارات (dealership_system.mjs): وحدة مستقلة؛ تصادماتها وتسوية أرضها تُضاف لنفس القوائم، والمالية على p.money الموجود
+var DEAL_CFG = DL.loadDealerConfig(join3(dirname(fileURLToPath(import.meta.url)), "dealership_config.json"), join3(dirname(fileURLToPath(import.meta.url)), "dealership_layout.json"));
+var DEAL_PAD = DL.padHeightFn(DEAL_CFG);
+STORE_COLLIDERS.push(...DEAL_CFG.derived.colliders);
 var STORE_SELL_RECT = sellZoneRect(STORE_LAYOUT);
 // المرحلة 3: أين يجوز وضع حافظة الماء وكيس العلف؟ داخل حظيرة الاستلام (بهامش عن السياج) أو داخل أرض يملكها اللاعب
 var STORE_PEN_RECT = (() => {
@@ -730,6 +735,7 @@ function animalTick(room) {      // محاكاة المزرعة للاعبين �
 }
 function storePadHeight(x, z, h) {
   if (typeof BUILD_PAD === "function") h = BUILD_PAD(x, z, h);
+  if (typeof DEAL_PAD === "function") h = DEAL_PAD(x, z, h);
   const P = STORE_PAD; if (!P) return h;
   const dx = Math.max(P.x0 - x, 0, x - P.x1), dz = Math.max(P.z0 - z, 0, z - P.z1), d = Math.max(0, Math.hypot(dx, dz) - P.flat);
   if (d >= P.blend) return h;
@@ -762,12 +768,12 @@ function storeSweepBlocked(prev, next) {
   }
   return false;
 }
-function validateMove(prev, next, dtSec) {
+function validateMove(prev, next, dtSec, maxSpeed = MAX_SPEED) {
   if (![next.x, next.y, next.z].every(Number.isFinite)) return { ok: false, reason: "invalid" };
   const lim = WORLD_HALF - 20;
   if (Math.abs(next.x) > lim || Math.abs(next.z) > lim) return { ok: false, reason: "bounds" };
   const dt = clamp(dtSec, 0.02, 1);
-  if (Math.hypot(next.x - prev.x, next.z - prev.z) > MAX_SPEED * dt + 0.6) return { ok: false, reason: "speed" };
+  if (Math.hypot(next.x - prev.x, next.z - prev.z) > maxSpeed * dt + 0.6) return { ok: false, reason: "speed" };
   if (storeSweepBlocked(prev, next)) return { ok: false, reason: "collision" };
   const g = heightAt(next.x, next.z);
   if (next.y > Math.max(g, WATER_LEVEL) + 2.6 || next.y < Math.min(g, WATER_LEVEL) - 1.5) return { ok: false, reason: "height" };
@@ -821,7 +827,7 @@ var GameServer = class {
   constructor(repo2, auth) {
     this.repo = repo2;
     this.auth = auth;
-    this.timers.push(setInterval(() => this.broadcastSnaps(), SNAP_MS), setInterval(() => void this.saveAll(), SAVE_MS), setInterval(() => { for (const room of this.rooms.values()) { try { buildTickRoom(room); } catch (e) { console.error("build tick failed", e); } } }, Number(process.env.BUILD_TICK_MS) || 1000), setInterval(() => { for (const room of this.rooms.values()) { try { animalTick(room); if (regrow(this.repo, room, (x, z) => farmBlockedAt(room, null, x, z))) this.sendAll(room, JSON.parse(treeMsg(room))); } catch (e) { console.error("animal tick failed", e); } } }, Number(process.env.ANIMAL_TICK_MS) || 30000));
+    this.timers.push(setInterval(() => this.broadcastSnaps(), SNAP_MS), setInterval(() => { for (const room of this.rooms.values()) { try { this.vehTick(room); } catch (e) { console.error("veh tick failed", e); } } }, DEAL_CFG.net.snapMs), setInterval(() => void this.saveAll(), SAVE_MS), setInterval(() => { for (const room of this.rooms.values()) { try { buildTickRoom(room); } catch (e) { console.error("build tick failed", e); } } }, Number(process.env.BUILD_TICK_MS) || 1000), setInterval(() => { for (const room of this.rooms.values()) { try { animalTick(room); if (regrow(this.repo, room, (x, z) => farmBlockedAt(room, null, x, z))) this.sendAll(room, JSON.parse(treeMsg(room))); } catch (e) { console.error("animal tick failed", e); } } }, Number(process.env.ANIMAL_TICK_MS) || 30000));
     for (const t of this.timers) t.unref();
   }
   online(worldId) {
@@ -961,6 +967,7 @@ var GameServer = class {
     if (p.extra) { try { const yard = (room.buildYard ??= BUILD.newYard()); BUILD.tick(p.extra, Date.now()); yard.sync(BUILD.cfg, p.userId, BUILD.buildOf(p.extra).goods); pushBuild(room, p); room.buildDirty = true; pushBook(room, p); pushBookNet(room); } catch (e) { console.error("build join failed", e); } }
     await ensureTrees(this.repo, room);
     conn.send(treeMsg(room));
+    try { await this.vehJoin(room, p); } catch (e) { console.error("veh join failed", e); }
     return { player: p, room };
   }
   reconciling = /* @__PURE__ */ new Map();
@@ -990,7 +997,7 @@ var GameServer = class {
     p.lastRefill = now;
     if (p.tokens < 1) return;
     p.tokens -= 1;
-    if (msg.t === "shop.open" || msg.t === "buy" || msg.t === "sell" || msg.t === "plot.buy" || msg.t === "plot.sell" || typeof msg.t === "string" && (msg.t.startsWith("store.") || msg.t.startsWith("build.") || msg.t.startsWith("book."))) {
+    if (msg.t === "shop.open" || msg.t === "buy" || msg.t === "sell" || msg.t === "plot.buy" || msg.t === "plot.sell" || typeof msg.t === "string" && (msg.t.startsWith("store.") || msg.t.startsWith("build.") || msg.t.startsWith("book.") || msg.t.startsWith("veh."))) {
       p.chain = p.chain.then(() => this.economyOp(room, p, msg)).catch((e) => console.error("economy error", e));
       return;
     }
@@ -1000,7 +1007,8 @@ var GameServer = class {
     }
     if (msg.t !== "move") return;
     const x = Number(msg.x), y = Number(msg.y), z = Number(msg.z), yaw = Number(msg.yaw);
-    const res = validateMove({ x: p.x, z: p.z }, { x, y, z }, (now - p.lastMove) / 1e3);
+    const drv = p.driving ? room.veh?.v[p.driving] : null;      // السائق: حدود السرعة لمركبته (والمركبة تتبعه)
+    const res = validateMove({ x: p.x, z: p.z }, { x, y, z }, (now - p.lastMove) / 1e3, drv ? DL.maxSpeedOf(DEAL_CFG, drv.type) : MAX_SPEED);
     if (!res.ok || !Number.isFinite(yaw)) {
       p.strikes = p.strikes.filter((t) => now - t < 1e4);
       p.strikes.push(now);
@@ -1018,6 +1026,7 @@ var GameServer = class {
     p.lastMove = now;
     p.dirty = true;
     if (typeof msg.s === "string" && STATES.has(msg.s)) p.state = msg.s;
+    if (drv) { DL.driverMoved(DEAL_CFG, drv, x, z, yaw); drv.at = now; room.vehMoved = true; room.vehDirty = true; }
   }
   state(p) {
     p.conn.send(JSON.stringify({ t: "state", money: p.money, inv: p.inv }));
@@ -1031,6 +1040,7 @@ var GameServer = class {
     if (msg.t.startsWith("store.")) return this.storeOp(room, p, msg);
     if (msg.t.startsWith("build.")) return this.buildOp(room, p, msg);
     if (msg.t.startsWith("book.")) return this.bookOp(room, p, msg);
+    if (msg.t.startsWith("veh.")) return this.vehOp(room, p, msg);
     const shop = typeof msg.shop === "string" ? shopById(msg.shop) : void 0;
     if (!shop) return this.result(p, false, "\u0627\u0644\u0645\u062A\u062C\u0631 \u063A\u064A\u0631 \u0645\u0648\u062C\u0648\u062F", "no_shop");
     if (Math.hypot(p.x - shop.x, p.z - shop.z) > SHOP_RANGE) return this.result(p, false, "\u0627\u0628\u062A\u0639\u062F\u062A \u0639\u0646 \u0627\u0644\u0645\u062A\u062C\u0631", "far");
@@ -1065,6 +1075,89 @@ var GameServer = class {
       pushBuild(room, p); room.buildDirty = true;
     }
     pushBook(room, p); pushBookNet(room);
+  }
+  // ---- معرض السيارات والمركبات ----
+  vehDriver(room, vid) { for (const o of room.players.values()) if (o.driving === vid && !o.conn.closed) return o.userId; return null; }
+  vehBlockedAt(x, z) { const q = { x, z }; resolveCollisions(q); return Math.hypot(q.x - x, q.z - z) > 0.05; }
+  vehNetList(room) { return Object.values(room.veh?.v ?? {}).map((r) => DL.publicVehicle(room.veh, r, this.vehDriver(room, r.id))); }
+  pushVeh(room, p) {
+    try { p.conn.send(JSON.stringify({ t: "veh", me: p.userId, cat: DL.catalogView(DEAL_CFG, room.veh, p), garage: !!p.garage, driving: p.driving || null })); } catch (e) { console.error("pushVeh failed", e); }
+  }
+  pushVehNet(room) { const text = JSON.stringify({ t: "vehnet", list: this.vehNetList(room) }); for (const o of room.players.values()) o.conn.send(text); }
+  vehTeleport(p, tp) {
+    p.x = tp.x; p.z = tp.z; p.y = heightAt(tp.x, tp.z); p.lastMove = Date.now(); p.dirty = true;
+    if (Number.isFinite(tp.yaw)) p.yaw = tp.yaw;
+    p.conn.send(JSON.stringify({ t: "correct", x: p.x, y: p.y, z: p.z, reason: "teleport" }));
+  }
+  async vehJoin(room, p) {
+    const reg = await DL.ensureRegistry(this.repo, room);
+    if (DL.reconcile(DEAL_CFG, reg, p).length) { await DL.saveRegistry(this.repo, room); p.dirty = true; }
+    this.pushVeh(room, p); this.pushVehNet(room);
+  }
+  async vehLeave(room, p) {
+    const reg = room.veh; p.garage = false;
+    if (!reg || !p.driving) return;
+    const rec = reg.v[p.driving]; p.driving = null;
+    if (rec) { const e = DL.exitSpot({ cfg: DEAL_CFG, blockedAt: (x, z) => this.vehBlockedAt(x, z) }, rec); p.x = e.x; p.z = e.z; p.y = heightAt(e.x, e.z); rec.at = Date.now(); }
+    await DL.saveRegistry(this.repo, room); this.pushVehNet(room);
+  }
+  vehTick(room) {
+    if (!room.veh) return;
+    if (room.vehMoved) {
+      room.vehMoved = false;
+      const l = [];
+      for (const o of room.players.values()) if (o.driving) { const r = room.veh.v[o.driving]; if (r) l.push([r.id, +r.x.toFixed(2), +r.z.toFixed(2), +r.yaw.toFixed(3), r.lights ? 1 : 0, +o.y.toFixed(2)]); }
+      if (l.length) { const text = JSON.stringify({ t: "vsnap", l }); for (const o of room.players.values()) o.conn.send(text); }
+    }
+    if (room.vehDirty && Date.now() - (room.vehSavedAt ?? 0) >= DEAL_CFG.net.saveMs) { room.vehSavedAt = Date.now(); void DL.saveRegistry(this.repo, room); }
+  }
+  async vehOp(room, p, msg) {
+    const reg = await DL.ensureRegistry(this.repo, room);
+    const ctx = { cfg: DEAL_CFG, reg, p, now: Date.now(), maxMoney: MAX_MONEY, uuid: randomUUID, blockedAt: (x, z) => this.vehBlockedAt(x, z), driverOf: (vid) => this.vehDriver(room, vid) };
+    const bad = (r) => this.result(p, false, r.message, r.code);
+    let r;
+    switch (msg.t) {
+      case "veh.sync": DL.reconcile(DEAL_CFG, reg, p); this.pushVeh(room, p); p.conn.send(JSON.stringify({ t: "vehnet", list: this.vehNetList(room) })); return;
+      case "veh.talk":
+        r = DL.talkToClerk(ctx); if (!r.ok) return bad(r);
+        p.garage = true; this.vehTeleport(p, r.teleport); this.pushVeh(room, p);
+        p.conn.send(JSON.stringify({ t: "vehres", op: "talk", ok: true, teleport: r.teleport })); return;
+      case "veh.close": p.garage = false; this.pushVeh(room, p); return;
+      case "veh.buy": case "veh.sell": case "veh.claim": case "veh.park": {
+        const snapMoney = p.money, snapVeh = structuredClone(DL.vehOf(p.extra));
+        r = ({ "veh.buy": DL.buy, "veh.sell": DL.sell, "veh.claim": DL.claim, "veh.park": DL.park })[msg.t](ctx, msg);
+        if (!r.ok) return bad(r);
+        if (r.silent) { this.pushVeh(room, p); this.state(p); return; }        // طلب مكرر: لا شيء يتغير
+        try { await this.savePlayer(room, p); }
+        catch (e) {                                                              // لم يُحفظ الدفع: نتراجع عن كل شيء
+          p.money = snapMoney; p.extra.veh = snapVeh;
+          if (r.rec && msg.t === "veh.buy") delete reg.v[r.rec.id];
+          console.error("veh save failed", e); return this.result(p, false, "تعذّر الحفظ، لم تتم العملية", "save_failed");
+        }
+        await DL.saveRegistry(this.repo, room);
+        if (r.teleport && msg.t === "veh.claim") this.vehTeleport(p, r.teleport);
+        this.result(p, true, r.message); this.state(p); this.pushVeh(room, p); this.pushVehNet(room);
+        p.conn.send(JSON.stringify({ t: "vehres", op: msg.t.slice(4), ok: true, vid: r.rec?.id ?? r.gone ?? null, teleport: msg.t === "veh.claim" ? r.teleport : null })); return;
+      }
+      case "veh.enter": {
+        r = DL.enter(ctx, msg); if (!r.ok) return bad(r);
+        p.driving = r.rec.id; p.garage = false; this.vehTeleport(p, r.seat); p.state = "sit";
+        this.result(p, true, r.message); this.pushVeh(room, p); this.pushVehNet(room);
+        p.conn.send(JSON.stringify({ t: "vehres", op: "enter", ok: true, vid: r.rec.id, seat: r.seat })); return;
+      }
+      case "veh.exit": {
+        const rec = p.driving ? reg.v[p.driving] : null; if (!rec) return bad({ message: "لست داخل مركبة", code: "not_driving" });
+        r = DL.leave(ctx, rec); p.driving = null; p.state = "idle"; rec.at = Date.now();
+        this.vehTeleport(p, r.teleport); await DL.saveRegistry(this.repo, room); await this.savePlayer(room, p).catch(() => {});
+        this.result(p, true, r.message); this.pushVeh(room, p); this.pushVehNet(room);
+        p.conn.send(JSON.stringify({ t: "vehres", op: "exit", ok: true, vid: rec.id, teleport: r.teleport })); return;
+      }
+      case "veh.lights": {
+        const rec = p.driving ? reg.v[p.driving] : null; if (!rec) return;
+        DL.setLights(rec, msg.on); room.vehMoved = true; room.vehDirty = true; this.pushVehNet(room); return;
+      }
+      default: return bad({ message: "طلب غير معروف", code: "bad_request" });
+    }
   }
   async buildOp(room, p, msg) {
     const now = Date.now();
@@ -1210,7 +1303,9 @@ var GameServer = class {
       room.buildYard?.release(p.userId); room.buildDirty = true;
     }
     await p.chain;
+    try { await this.vehLeave(room, p); } catch (e) { console.error("veh leave failed", e); }
     await this.savePlayer(room, p).catch((e) => console.error("save failed", e));
+    if (room.veh && room.players.size === 0 && room.vehDirty) await DL.saveRegistry(this.repo, room);
     this.dropIfEmpty(room);
   }
   dropIfEmpty(room) {
