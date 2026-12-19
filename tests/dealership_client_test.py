@@ -105,6 +105,9 @@ async def main():
             r5 = await pg.evaluate("""()=>{const c=window.me, e=PG_Veh.ents.get('v1'); PG_Veh.ents.get('v1').yaw=0; const S=PG_Store; S.colliders.push({name:'t',x:e.x,z:e.z+8,hw:6,hd:0.3});
               // نوجّه المركبة للأمام (اتجاه +z) عبر مدخلات: نستعمل DR عبر startDrive الداخلي: نكتفي بالتحقق من أن المركبة لا تخترق الصندوق مهما قادت
               let maxz=-1e9; for(let i=0;i<600;i++){PG_Veh.pre(1/60,{moveX:0,moveY:1,lookDX:0,lookDY:0},c);PG_Veh.post(1/60,c);} S.colliders.pop(); return 1}""")
+            chk(name + " الكاميرا فوق المركبة (ميل سالب) ولا تنزل تلقائياً", await pg.evaluate("window.me.pitch")<-0.2, await pg.evaluate("window.me.pitch"))
+            gb = await pg.evaluate("[document.getElementById('pgd-G').getBoundingClientRect().top, document.getElementById('pgd-B').getBoundingClientRect().top]")
+            chk(name + " زر الأمام ▲ فوق زر الخلف ▼", gb[0] < gb[1], gb)
             # الكاميرا حرة أثناء القيادة (لا نصفّر lookDX) وتعود بعد التوقف
             r6 = await pg.evaluate("""()=>{const c=window.me; const H={moveX:0,moveY:0,lookDX:7,lookDY:3}; PG_Veh.pre(1/60,H,c); return [H.lookDX,H.lookDY]}""")
             chk(name + " سحب الكاميرا أثناء القيادة لا يُصفَّر", r6 == [7, 3], r6)

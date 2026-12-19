@@ -202,7 +202,7 @@
   #pgd-ui .conf button{margin:8px 6px 0;padding:9px 18px;border:0;border-radius:10px;font:700 15px inherit;font-family:inherit}
   #pgd-drive{position:fixed;inset:0;z-index:55;display:none;pointer-events:none;direction:ltr;font-family:"Noto Sans Arabic","Segoe UI",Tahoma,sans-serif}
   #pgd-drive .pad{position:absolute;bottom:22px;display:flex;gap:12px;pointer-events:auto}
-  #pgd-drive .l{left:18px}#pgd-drive .r{right:18px;flex-direction:column-reverse}
+  #pgd-drive .l{left:18px}#pgd-drive .r{right:18px;flex-direction:column}
   #pgd-drive .b{width:74px;height:74px;border-radius:20px;background:#0009;border:2px solid #fff8;color:#fff;font-size:30px;touch-action:none;user-select:none;display:flex;align-items:center;justify-content:center}
   #pgd-drive .b.on{background:#e69b24;color:#000}
   #pgd-drive .side{position:absolute;left:18px;bottom:112px;display:flex;flex-direction:row;gap:12px;pointer-events:auto}
@@ -279,7 +279,7 @@
   const DR = { v: 0, steer: 0, yaw: 0, x: 0, z: 0, e: null, sp: null, bump: 0 };
   function startDrive(vid, seat) {
     const r = V.net.get(vid), e = ents.get(vid); if (!r || !e) return;
-    lastSeat = null; V.driving = vid; DR.e = e; DR.sp = e.sp; DR.v = 0; DR.steer = 0; DR.yaw = seat.yaw; e.driver = "me";
+    lastSeat = null; DR.first = true; V.driving = vid; DR.e = e; DR.sp = e.sp; DR.v = 0; DR.steer = 0; DR.yaw = seat.yaw; e.driver = "me";
     const s = e.sp.seat, ox = Math.cos(DR.yaw) * s.x + Math.sin(DR.yaw) * s.z, oz = -Math.sin(DR.yaw) * s.x + Math.cos(DR.yaw) * s.z;
     DR.x = seat.x - ox; DR.z = seat.z - oz; e.x = DR.x; e.z = DR.z; e.yaw = DR.yaw; e.lastX = DR.x; e.lastZ = DR.z;
     drv.style.display = "block"; gameUi(false); hud.style.display = "none";
@@ -338,7 +338,8 @@
     // مجسّ الاصطدام مع الأشجار والبيوت: نقطة المصد في اتجاه الحركة تمرّ عبر تصادم اللاعب الموجود
     const dir = DR.v >= -0.2 ? 1 : -1; probe = { x: DR.x + Math.sin(DR.yaw) * sp.dims.hl * dir, z: DR.z + Math.cos(DR.yaw) * sp.dims.hl * dir };
     c.pos.x = probe.x; c.pos.z = probe.z; c.pos.y = gy(probe.x, probe.z); c.vx = c.vz = 0; c.sitting = true; c.camDist = sp.dims.hl * 2.4 + 2.5;
-    if (now - lookT > 2500) { c.yaw += angDiff(DR.yaw + Math.PI, c.yaw) * Math.min(1, 3 * dt); c.pitch += (0.2 - c.pitch) * Math.min(1, 2 * dt); }      // الكاميرا حرة بالسحب، وتعود خلف المركبة بعد 2.5 ثانية من التوقف
+    if (DR.first) { c.pitch = -0.34; DR.first = false; }      // في كاميرا اللعبة الميل السالب = الكاميرا فوق المركبة تنظر للأسفل قليلاً
+    if (now - lookT > 2500) c.yaw += angDiff(DR.yaw + Math.PI, c.yaw) * Math.min(1, 3 * dt);      // الكاميرا حرة بالسحب، ويعود اتجاهها فقط خلف المركبة بعد 2.5 ثانية؛ الارتفاع يبقى كما ضبطه اللاعب
     if (H) { H.moveX = 0; H.moveY = 0; H.jump = false; H.sit = false; H.view = false; H.interact = false; }
     drvPlayer = c; $("pgd-spd").textContent = Math.round(Math.abs(DR.v) * 3.6) + " كم/س";
   }
