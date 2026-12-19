@@ -768,7 +768,7 @@ function storeSweepBlocked(prev, next) {
   }
   return false;
 }
-function validateMove(prev, next, dtSec, maxSpeed = MAX_SPEED) {
+function validateMove(prev, next, dtSec, maxSpeed = MAX_SPEED, slack = 0.35) {
   if (![next.x, next.y, next.z].every(Number.isFinite)) return { ok: false, reason: "invalid" };
   const lim = WORLD_HALF - 20;
   if (Math.abs(next.x) > lim || Math.abs(next.z) > lim) return { ok: false, reason: "bounds" };
@@ -779,7 +779,7 @@ function validateMove(prev, next, dtSec, maxSpeed = MAX_SPEED) {
   if (next.y > Math.max(g, WATER_LEVEL) + 2.6 || next.y < Math.min(g, WATER_LEVEL) - 1.5) return { ok: false, reason: "height" };
   const p = { x: next.x, z: next.z };
   resolveCollisions(p);
-  if (Math.hypot(p.x - next.x, p.z - next.z) > 0.35) return { ok: false, reason: "collision" };
+  if (Math.hypot(p.x - next.x, p.z - next.z) > slack) return { ok: false, reason: "collision" };
   return { ok: true };
 }
 
@@ -1008,7 +1008,7 @@ var GameServer = class {
     if (msg.t !== "move") return;
     const x = Number(msg.x), y = Number(msg.y), z = Number(msg.z), yaw = Number(msg.yaw);
     const drv = p.driving ? room.veh?.v[p.driving] : null;      // السائق: حدود السرعة لمركبته (والمركبة تتبعه)
-    const res = validateMove({ x: p.x, z: p.z }, { x, y, z }, (now - p.lastMove) / 1e3, drv ? DL.maxSpeedOf(DEAL_CFG, drv.type) : MAX_SPEED);
+    const res = validateMove({ x: p.x, z: p.z }, { x, y, z }, (now - p.lastMove) / 1e3, drv ? DL.maxSpeedOf(DEAL_CFG, drv.type) : MAX_SPEED, drv ? 1.6 : 0.35);      // جسم المركبة أعرض من اللاعب: مقعد السائق قد يقترب من الجدار أكثر
     if (!res.ok || !Number.isFinite(yaw)) {
       p.strikes = p.strikes.filter((t) => now - t < 1e4);
       p.strikes.push(now);

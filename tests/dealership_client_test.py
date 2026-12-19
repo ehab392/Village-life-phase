@@ -17,7 +17,7 @@ CAT = """[
 async def main():
     async with async_playwright() as pw:
         b = await pw.chromium.launch()
-        for name, vp in (("desktop", {"width": 1280, "height": 720}), ("phone", {"width": 390, "height": 760})):
+        for name, vp in (("desktop", {"width": 1280, "height": 720}), ("phone", {"width": 390, "height": 760}), ("landscape", {"width": 1600, "height": 720})):
             pg = await b.new_page(viewport=vp); errs = []
             pg.on("pageerror", lambda e: errs.append(str(e))); pg.on("console", lambda m: m.type == "error" and errs.append(m.text))
             await pg.goto(URL); await pg.wait_for_timeout(300)
@@ -29,6 +29,13 @@ async def main():
             chk(name + " تسوية الأرض داخل المعرض", abs(await pg.evaluate("PG_Store.height(PG_Veh.cfg.site.root.x,PG_Veh.cfg.site.root.z,50)") - 63.92) < 1e-6)
             C = await pg.evaluate("PG_Veh.cfg.derived")
             site = await pg.evaluate("PG_Veh.cfg.site")
+            # أرضية المعرض: تُحمَّل عند الاقتراب، العشب يُخفى، الأسطح الكبيرة تُقصّ إلى المستطيل المسوّى، والجذر مرفوع قليلاً
+            await pg.evaluate(f"PG_Store.pos.set({site['root']['x']+10},0,{site['root']['z']})")
+            await pg.evaluate("for(let i=0;i<5;i++)PG_Veh.pre(0.05,{moveX:0,moveY:0,lookDX:0,lookDY:0},{pos:{x:0,y:0,z:0}})"); await pg.wait_for_timeout(200)
+            g = await pg.evaluate("""()=>{const m=window.siteMeshes; if(!m) return null; const pos=m.asphalt.geometry.attributes.position.array; let mx=0; for(let i=0;i<pos.length;i+=3) mx=Math.max(mx,Math.abs(pos[i]),Math.abs(pos[i+2])); return {grassVisible:m.grass.visible, asphaltMax:mx, floorOffset:m.floor.material.polygonOffset===true, asphaltOffset:m.asphalt.material.polygonOffset===true, rootY:PG_Veh.siteRootY && PG_Veh.siteRootY()}}""")
+            chk(name + " العشب مخفي (التضاريس هي العشب)", g and g['grassVisible'] is False, g)
+            chk(name + " أرضية الأسفلت الضخمة (±60م) قُصّت إلى المستطيل المسوّى", g and g['asphaltMax'] <= 34, g)
+            chk(name + " إزاحة العمق على الأرضيات الداخلية والخارجية", g and g['floorOffset'] and g['asphaltOffset'], g)
             # شبكة: مركبتان
             await pg.evaluate(f"""()=>{{PG_Store.pos.set({C['clerk']['x']+8},0,{C['clerk']['z']}); PG_Store.onNet({{t:'veh',me:'u1',cat:{CAT},garage:false}});
               PG_Store.onNet({{t:'vehnet',list:[{{id:'v1',type:'farm_buggy',owner:'u1',st:'out',x:{C['bays']['C']['x']},z:{C['bays']['C']['z']},yaw:{C['bays']['C']['yaw']},lights:false,driver:null}},
@@ -98,6 +105,16 @@ async def main():
             r5 = await pg.evaluate("""()=>{const c=window.me, e=PG_Veh.ents.get('v1'); PG_Veh.ents.get('v1').yaw=0; const S=PG_Store; S.colliders.push({name:'t',x:e.x,z:e.z+8,hw:6,hd:0.3});
               // نوجّه المركبة للأمام (اتجاه +z) عبر مدخلات: نستعمل DR عبر startDrive الداخلي: نكتفي بالتحقق من أن المركبة لا تخترق الصندوق مهما قادت
               let maxz=-1e9; for(let i=0;i<600;i++){PG_Veh.pre(1/60,{moveX:0,moveY:1,lookDX:0,lookDY:0},c);PG_Veh.post(1/60,c);} S.colliders.pop(); return 1}""")
+            # الكاميرا حرة أثناء القيادة (لا نصفّر lookDX) وتعود بعد التوقف
+            r6 = await pg.evaluate("""()=>{const c=window.me; const H={moveX:0,moveY:0,lookDX:7,lookDY:3}; PG_Veh.pre(1/60,H,c); return [H.lookDX,H.lookDY]}""")
+            chk(name + " سحب الكاميرا أثناء القيادة لا يُصفَّر", r6 == [7, 3], r6)
+            # تصحيح الخادم لموضع اللاعب أثناء القيادة: المركبة تلتحق به ولا تعيد إرسال الموضع المرفوض
+            r7 = await pg.evaluate("""()=>{const c=window.me, e=PG_Veh.ents.get('v1'); c.pos.x+=6; const cx=c.pos.x; PG_Veh.pre(1/60,{moveX:0,moveY:0,lookDX:0,lookDY:0},c); PG_Veh.post(1/60,c); return [Math.abs(e.x-cx)<2, Math.abs(c.pos.x-cx)<2]}""")
+            chk(name + " تصحيح الخادم يعيد المركبة لموضعه (لا حلقة طرد)", r7 == [True, True], r7)
+            # تداخل أزرار القيادة
+            ov = await pg.evaluate("""()=>{const ids=['pgd-L','pgd-R','pgd-G','pgd-B','pgd-LT','pgd-EX','pgd-spd'], R=ids.map(i=>[i,document.getElementById(i).getBoundingClientRect()]); const bad=[]; for(let i=0;i<R.length;i++)for(let j=i+1;j<R.length;j++){const a=R[i][1],b=R[j][1]; if(a.left<b.right&&b.left<a.right&&a.top<b.bottom&&b.top<a.bottom) bad.push(R[i][0]+'/'+R[j][0]);} const inView=R.every(([i,r])=>r.left>=0&&r.right<=innerWidth&&r.top>=0&&r.bottom<=innerHeight); return {bad,inView,btns:getComputedStyle(document.getElementById('btns')).visibility,joy:getComputedStyle(document.getElementById('joy')).visibility}}""")
+            chk(name + " أزرار القيادة لا تتداخل وكلها داخل الشاشة", not ov['bad'] and ov['inView'], ov)
+            chk(name + " أزرار اللعبة الجانبية مخفية أثناء القيادة", ov['btns'] == 'hidden' and ov['joy'] == 'hidden', ov)
             # الإضاءة والنزول
             await pg.evaluate("sent.length=0"); await pg.click("#pgd-LT")
             chk(name + " زر الإضاءة يرسل veh.lights", await pg.evaluate("sent.some(m=>m.t==='veh.lights'&&m.on===true)"))
@@ -107,6 +124,7 @@ async def main():
             chk(name + " زر النزول يرسل veh.exit", await pg.evaluate("sent.some(m=>m.t==='veh.exit')"))
             await pg.evaluate("PG_Store.onNet({t:'vehres',op:'exit',ok:true,vid:'v1'})")
             chk(name + " بعد النزول: القيادة متوقفة والتحكم يعود", await pg.evaluate("PG_Veh.driving===null && window.me.sitting===false && window.me.camDist===4.2"))
+            chk(name + " بعد النزول: أزرار اللعبة تعود", await pg.evaluate("getComputedStyle(document.getElementById('btns')).visibility")=='visible')
             # لقطات الآخرين
             await pg.evaluate("PG_Store.onNet({t:'vsnap',l:[['v2',100,100,1.5,1,64]]})")
             for _ in range(3): await pg.evaluate("PG_Veh.pre(0.2,{moveX:0,moveY:0,lookDX:0,lookDY:0},{pos:{x:0,y:0,z:0}})")

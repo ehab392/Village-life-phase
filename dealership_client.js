@@ -45,14 +45,51 @@
   /* ===================== المعرض (تحميل كسول) ===================== */
   let siteRoot = null, siteState = "idle", heavy = [], slideDoors = [];
   const HIDE = new Set(["Collision", "LOD_Variants", "Lights", "Triggers", "Interaction_Points", "NPC_Spawns", "Parking_Positions", "Vehicle_Spawns", "Vehicle_Showcase", "Showroom_Garage"]);
+  // أرضية النموذج مصمّمة لأرض مسطحة بامتداد ±70م، أما لعبتك فأرضها متموجة. نقصّ أسطح الأرض إلى المستطيل المسوّى فقط،
+  // ونحذف سطح العشب (العشب من تضاريس اللعبة)، ونرفع الجذر 7سم مع إزاحة عمق فلا تغطي التضاريس الأرضيات (داخل المعرض وخارجه).
+  const GROUND_NODES = new Set(["Site_Ground", "Site_Markings", "Foundation_Floors", "Garage_Pickup_Area", "Rug_Lounge", "Rug_Reception", "WashPad_1", "WashPad_2"]);
+  const OFFSET_MATS = new Set(["paving", "asphalt", "concrete_floor", "concrete", "tile_floor", "wood_floor", "paint_white", "paint_yellow"]);
+  function clipGeometry(geo, R) {
+    const P = geo.attributes.position.array, N = geo.attributes.normal && geo.attributes.normal.array, U = geo.attributes.uv && geo.attributes.uv.array, I = geo.index && geo.index.array;
+    const n = I ? I.length : P.length / 3, V = (k) => { const i = I ? I[k] : k; return [P[3 * i], P[3 * i + 1], P[3 * i + 2], N ? N[3 * i] : 0, N ? N[3 * i + 1] : 1, N ? N[3 * i + 2] : 0, U ? U[2 * i] : 0, U ? U[2 * i + 1] : 0]; };
+    const planes = [[0, 1, -R.x0], [0, -1, R.x1], [2, 1, -R.z0], [2, -1, R.z1]], pos = [], nor = [], uv = [];
+    for (let t = 0; t + 2 < n; t += 3) {
+      let poly = [V(t), V(t + 1), V(t + 2)];
+      for (const [a, sg, c] of planes) {
+        const nw = [];
+        for (let i = 0; i < poly.length; i++) {
+          const p = poly[i], q = poly[(i + 1) % poly.length], dp = sg * p[a] + c, dq = sg * q[a] + c;
+          if (dp >= 0) nw.push(p);
+          if ((dp >= 0) !== (dq >= 0)) { const k = dp / (dp - dq); nw.push(p.map((v, j) => v + (q[j] - v) * k)); }
+        }
+        poly = nw; if (poly.length < 3) break;
+      }
+      for (let i = 1; i + 1 < poly.length; i++) for (const v of [poly[0], poly[i], poly[i + 1]]) { pos.push(v[0], v[1], v[2]); nor.push(v[3], v[4], v[5]); uv.push(v[6], v[7]); }
+    }
+    if (!pos.length) return null;
+    const g = new TH.BufferGeometry();
+    g.setAttribute("position", new TH.BufferAttribute(new Float32Array(pos), 3)); g.setAttribute("normal", new TH.BufferAttribute(new Float32Array(nor), 3)); if (U) g.setAttribute("uv", new TH.BufferAttribute(new Float32Array(uv), 2));
+    return g;
+  }
+  function fixGround(sc) {
+    const p = SITE.pad, R = { x0: p.x0 + 0.15, x1: p.x1 - 0.15, z0: p.z0 + 0.15, z1: p.z1 - 0.15 };
+    const underGround = (o) => { for (let a = o.parent; a; a = a.parent) if (GROUND_NODES.has(a.name)) return a.name; return null; };
+    sc.traverse((o) => {
+      if (!o.isMesh) return; const g = underGround(o), nm = o.material && o.material.name; if (!g) return;
+      if (nm === "grass") { o.visible = false; return; }
+      if (g === "Site_Ground" || g === "Site_Markings") { try { const ng = clipGeometry(o.geometry, R); if (ng) o.geometry = ng; else o.visible = false; } catch (e) { console.warn("[veh] ground clip failed", e); o.visible = false; } }
+      if (OFFSET_MATS.has(nm)) { o.material.polygonOffset = true; o.material.polygonOffsetFactor = -2; o.material.polygonOffsetUnits = -4; }
+    });
+  }
   async function loadSite() {
     if (siteState !== "idle") return; siteState = "loading";
     try {
       const g = await S._instantiate(C.siteModel, TH), sc = g.scene;
+      try { fixGround(sc); } catch (e) { console.warn("[veh] fixGround failed", e); }
       sc.traverse((o) => { if (HIDE.has(o.name)) o.visible = false; if (o.name === "Vehicle_Slots" || o.name === "NPC_Placed") heavy.push(o); });
       sc.traverse((o) => { if (o.name === "Door_EntranceSliding_L") slideDoors.push({ o, x0: o.position.x, dx: -1.45, t: 0 }); if (o.name === "Door_EntranceSliding_R") slideDoors.push({ o, x0: o.position.x, dx: 1.45, t: 0 }); });
       siteRoot = new TH.Group(); siteRoot.add(sc);
-      siteRoot.position.set(SITE.root.x, SITE.groundY, SITE.root.z); siteRoot.rotation.y = YAW;
+      siteRoot.position.set(SITE.root.x, SITE.groundY + 0.07, SITE.root.z); siteRoot.rotation.y = YAW;
       group.add(siteRoot); siteState = "ready";
     } catch (e) { console.warn("[veh] showroom load failed", e); siteState = "failed"; }
   }
@@ -165,13 +202,12 @@
   #pgd-ui .conf button{margin:8px 6px 0;padding:9px 18px;border:0;border-radius:10px;font:700 15px inherit;font-family:inherit}
   #pgd-drive{position:fixed;inset:0;z-index:55;display:none;pointer-events:none;direction:ltr;font-family:"Noto Sans Arabic","Segoe UI",Tahoma,sans-serif}
   #pgd-drive .pad{position:absolute;bottom:22px;display:flex;gap:12px;pointer-events:auto}
-  #pgd-drive .l{left:18px}#pgd-drive .r{right:18px;flex-direction:column}
+  #pgd-drive .l{left:18px}#pgd-drive .r{right:18px;flex-direction:column-reverse}
   #pgd-drive .b{width:74px;height:74px;border-radius:20px;background:#0009;border:2px solid #fff8;color:#fff;font-size:30px;touch-action:none;user-select:none;display:flex;align-items:center;justify-content:center}
   #pgd-drive .b.on{background:#e69b24;color:#000}
-  #pgd-drive .side{position:absolute;top:70px;right:14px;display:flex;flex-direction:column;gap:10px;pointer-events:auto}
+  #pgd-drive .side{position:absolute;left:18px;bottom:112px;display:flex;flex-direction:row;gap:12px;pointer-events:auto}
   #pgd-drive .side .b{width:60px;height:60px;font-size:22px}
-  #pgd-drive .spd{position:absolute;top:14px;left:50%;transform:translateX(-50%);background:#000a;color:#ffd36a;border-radius:16px;padding:4px 18px;font:800 22px inherit;font-family:inherit}
-  body.pgd-touch #pgd-drive .side{top:auto;bottom:110px}`;
+  #pgd-drive .spd{position:absolute;top:100px;left:50%;transform:translateX(-50%);background:#000a;color:#ffd36a;border-radius:16px;padding:4px 18px;font:800 22px inherit;font-family:inherit}`;
   document.head.appendChild(css);
   const el = (tag, id, html) => { const e = document.createElement(tag); if (id) e.id = id; if (html) e.innerHTML = html; document.body.appendChild(e); return e; };
   const hud = el("div", "pgd-hud", "<button id=pgd-hudbtn></button>");
@@ -180,6 +216,7 @@
   if ("ontouchstart" in window) document.body.classList.add("pgd-touch");
   const $ = (id) => document.getElementById(id);
   let sel = 0, hudAct = null, confirmCb = null;
+  function gameUi(show) { for (const id of ["joy", "btns"]) { const e = document.getElementById(id); if (e) e.style.visibility = show ? "" : "hidden"; } }
   const send = (o) => { try { if (V.conn) V.conn.send(o); } catch (e) {} };
   const rid = () => "veh-" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 10);
   const stateText = (c) => (!c.owned ? "" : c.st === "lot" ? "في موقف المعرض — بانتظار الاستلام" : "مستلمة — خارج المعرض");
@@ -206,8 +243,8 @@
   $("pgd-card").addEventListener("click", (e) => { const b = e.target.closest("button[data-a]"); if (b && !b.disabled) act(b.dataset.a); });
   $("pgd-next").onclick = () => { sel = (sel + 1) % Math.max(1, V.cat.length); renderUI(); };
   $("pgd-prev").onclick = () => { sel = (sel - 1 + V.cat.length) % Math.max(1, V.cat.length); renderUI(); };
-  function openUI() { ui.style.display = "block"; document.body.classList.add("pgd-open"); const j = $("joy"); if (j) j.style.visibility = "hidden"; camAz = 0.7; renderUI(); }
-  function closeUI(notify = true) { ui.style.display = "none"; document.body.classList.remove("pgd-open"); const j = $("joy"); if (j && !V.driving) j.style.visibility = ""; $("pgd-conf").style.display = "none"; if (V.garage && notify) send({ t: "veh.close" }); V.garage = false; }
+  function openUI() { ui.style.display = "block"; document.body.classList.add("pgd-open"); gameUi(false); camAz = 0.7; renderUI(); }
+  function closeUI(notify = true) { ui.style.display = "none"; document.body.classList.remove("pgd-open"); if (!V.driving) gameUi(true); $("pgd-conf").style.display = "none"; if (V.garage && notify) send({ t: "veh.close" }); V.garage = false; }
   $("pgd-close").onclick = () => closeUI(true);
   window.addEventListener("keydown", (e) => { if (ui.style.display === "block") { if (e.code === "Escape") closeUI(true); else if (e.code === "ArrowRight") $("pgd-prev").click(); else if (e.code === "ArrowLeft") $("pgd-next").click(); } });
 
@@ -242,14 +279,14 @@
   const DR = { v: 0, steer: 0, yaw: 0, x: 0, z: 0, e: null, sp: null, bump: 0 };
   function startDrive(vid, seat) {
     const r = V.net.get(vid), e = ents.get(vid); if (!r || !e) return;
-    V.driving = vid; DR.e = e; DR.sp = e.sp; DR.v = 0; DR.steer = 0; DR.yaw = seat.yaw; e.driver = "me";
+    lastSeat = null; V.driving = vid; DR.e = e; DR.sp = e.sp; DR.v = 0; DR.steer = 0; DR.yaw = seat.yaw; e.driver = "me";
     const s = e.sp.seat, ox = Math.cos(DR.yaw) * s.x + Math.sin(DR.yaw) * s.z, oz = -Math.sin(DR.yaw) * s.x + Math.cos(DR.yaw) * s.z;
     DR.x = seat.x - ox; DR.z = seat.z - oz; e.x = DR.x; e.z = DR.z; e.yaw = DR.yaw; e.lastX = DR.x; e.lastZ = DR.z;
-    drv.style.display = "block"; const j = $("joy"); if (j) j.style.visibility = "hidden"; hud.style.display = "none";
+    drv.style.display = "block"; gameUi(false); hud.style.display = "none";
   }
   function stopDrive() {
     if (!V.driving) return; const e = DR.e; if (e) { e.driver = null; e.steer = 0; } V.driving = null; DR.e = null; drv.style.display = "none";
-    const j = $("joy"); if (j) j.style.visibility = ""; drvPlayer = null;
+    gameUi(true); drvPlayer = null;
   }
   let drvPlayer = null;
   function leaveDrive() { const had = !!V.driving; stopDrive(); const c = drvPlayerRef(); if (had && c) { c.sitting = false; c.camDist = 4.2; c.pitch = 0; } }
@@ -275,10 +312,15 @@
     const st = clamp((K.R || keys.has("ArrowRight") ? 1 : 0) - (K.L || keys.has("ArrowLeft") ? 1 : 0) + (H ? H.moveX : 0), -1, 1);
     return { th, st, hand: keys.has("Space") };
   };
-  let probe = null, playerRef = null; const drvPlayerRef = () => playerRef;
+  let probe = null, lastSeat = null, lookT = 0, playerRef = null; const drvPlayerRef = () => playerRef;
   function drivePre(dt, H, c) {
     if (!V.driving || !DR.e) return;
-    const sp = DR.sp, d = sp.drive, inp = inputOf(H), ang = d.maxSteerDeg * Math.PI / 180;
+    const sp = DR.sp, d = sp.drive, inp = inputOf(H), ang = d.maxSteerDeg * Math.PI / 180, now = performance.now();
+    if (lastSeat && Math.hypot(c.pos.x - lastSeat.x, c.pos.z - lastSeat.z) > 0.8) {      // الخادم صحّح موضعي: نعيد المركبة إلى هناك ونوقفها ولا نكرر الموضع المرفوض
+      const o = { x: Math.cos(DR.yaw) * sp.seat.x + Math.sin(DR.yaw) * sp.seat.z, z: -Math.sin(DR.yaw) * sp.seat.x + Math.cos(DR.yaw) * sp.seat.z };
+      DR.x = c.pos.x - o.x; DR.z = c.pos.z - o.z; DR.v = 0; lastSeat = null;
+    }
+    if (H && (Math.abs(H.lookDX) + Math.abs(H.lookDY)) > 0) lookT = now;
     // محاكاة: تسارع/فرملة/رجوع/احتكاك
     if (inp.hand) DR.v -= Math.sign(DR.v) * Math.min(Math.abs(DR.v), d.brake * 1.4 * dt);
     else if (inp.th > 0.05) { if (DR.v < -0.3) DR.v += d.brake * dt; else DR.v += d.accel * (1 - Math.max(0, DR.v) / d.maxSpeed) * inp.th * dt; }
@@ -296,8 +338,8 @@
     // مجسّ الاصطدام مع الأشجار والبيوت: نقطة المصد في اتجاه الحركة تمرّ عبر تصادم اللاعب الموجود
     const dir = DR.v >= -0.2 ? 1 : -1; probe = { x: DR.x + Math.sin(DR.yaw) * sp.dims.hl * dir, z: DR.z + Math.cos(DR.yaw) * sp.dims.hl * dir };
     c.pos.x = probe.x; c.pos.z = probe.z; c.pos.y = gy(probe.x, probe.z); c.vx = c.vz = 0; c.sitting = true; c.camDist = sp.dims.hl * 2.4 + 2.5;
-    c.yaw += angDiff(DR.yaw + Math.PI, c.yaw) * Math.min(1, 4 * dt); c.pitch += (0.2 - c.pitch) * Math.min(1, 3 * dt);
-    if (H) { H.moveX = 0; H.moveY = 0; H.lookDX = 0; H.lookDY = 0; H.jump = false; H.sit = false; H.view = false; H.interact = false; }
+    if (now - lookT > 2500) { c.yaw += angDiff(DR.yaw + Math.PI, c.yaw) * Math.min(1, 3 * dt); c.pitch += (0.2 - c.pitch) * Math.min(1, 2 * dt); }      // الكاميرا حرة بالسحب، وتعود خلف المركبة بعد 2.5 ثانية من التوقف
+    if (H) { H.moveX = 0; H.moveY = 0; H.jump = false; H.sit = false; H.view = false; H.interact = false; }
     drvPlayer = c; $("pgd-spd").textContent = Math.round(Math.abs(DR.v) * 3.6) + " كم/س";
   }
   V.pre = function (dt, H, c) { playerRef = c; V.guard(H); if (V.driving) drivePre(dt, H, c); frame(dt); };
@@ -307,7 +349,7 @@
     if (Math.hypot(dx, dz) > 0.001) { DR.x += dx; DR.z += dz; DR.v *= 0.35; }      // اصطدم المجسّ بشجرة/بيت: ندفع المركبة معه
     const sp = DR.sp, e = DR.e; e.x = DR.x; e.z = DR.z;
     const o = { x: Math.cos(DR.yaw) * sp.seat.x + Math.sin(DR.yaw) * sp.seat.z, z: -Math.sin(DR.yaw) * sp.seat.x + Math.cos(DR.yaw) * sp.seat.z };
-    c.pos.x = DR.x + o.x; c.pos.z = DR.z + o.z; c.pos.y = gy(c.pos.x, c.pos.z) + 0.05; c.state = "sit"; c.faceYaw = DR.yaw; c.sitting = true; c.grounded = true; c.vy = 0;
+    c.pos.x = DR.x + o.x; c.pos.z = DR.z + o.z; c.pos.y = gy(c.pos.x, c.pos.z) + 0.05; lastSeat = { x: c.pos.x, z: c.pos.z }; c.state = "sit"; c.faceYaw = DR.yaw; c.sitting = true; c.grounded = true; c.vy = 0;
     if (c.avatar && c.avatar.root) { c.avatar.root.position.copy(c.pos); c.avatar.root.rotation.y = DR.yaw; }
     const r = V.net.get(V.driving); if (r) { r.x = DR.x; r.z = DR.z; r.yaw = DR.yaw; }
   };
@@ -362,5 +404,5 @@
   S.attach = function (g, T, hf) { if (prevAttach) prevAttach.apply(S, arguments); TH = T; group = g; heightFn = hf || S.heightFn; V.T = T; if (V.pendingList) { const l = V.pendingList; V.pendingList = null; onVehNet(l); } };
   V.setMyId = (id) => { V.myId = id; };
   const prevResult = S.onResult; S.onResult = function (l) { if (prevResult) prevResult.apply(S, arguments); if (l && V.pending) { V.pending = false; if (ui.style.display === "block") renderUI(); } };
-  V.worldOf = worldOf; V.localOf = localOf;
+  V.worldOf = worldOf; V.localOf = localOf; V.siteRootY = () => (siteRoot ? siteRoot.position.y : null);
 })();
