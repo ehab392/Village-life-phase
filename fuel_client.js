@@ -66,12 +66,13 @@
   /* ---------- مؤشر الوقود + زر المحرك داخل واجهة القيادة ---------- */
   const css = document.createElement("style");
   css.textContent = `
-  #pgf-gauge{position:fixed;top:172px;left:50%;transform:translateX(-50%);z-index:56;display:none;direction:rtl;min-width:230px;max-width:300px;background:#000b;border:2px solid #4cd964;border-radius:14px;padding:6px 12px;color:#fff;font:700 14px "Noto Sans Arabic","Segoe UI",Tahoma,sans-serif;pointer-events:none}
-  #pgf-gauge .r1{display:flex;align-items:center;gap:8px}#pgf-gauge .ic{font-size:22px}#pgf-gauge .bar{height:9px;background:#fff3;border-radius:6px;overflow:hidden;margin:4px 0}
-  #pgf-gauge .bar i{display:block;height:100%;width:50%;background:#4cd964;transition:width .3s}#pgf-gauge .r2{font-size:13px;color:#ddd}
+  #pgf-gauge{position:fixed;top:50px;left:calc(50% + 8px);z-index:56;display:none;direction:rtl;width:196px;box-sizing:border-box;background:#000b;border:2px solid #4cd964;border-radius:12px;padding:3px 9px;color:#fff;font:700 12px "Noto Sans Arabic","Segoe UI",Tahoma,sans-serif;pointer-events:none}
+  #pgf-gauge .r1{display:flex;align-items:center;gap:6px}#pgf-gauge .ic{font-size:16px}#pgf-gauge .bar{height:7px;background:#fff3;border-radius:5px;overflow:hidden;margin:3px 0}
+  #pgf-gauge .bar i{display:block;height:100%;width:50%;background:#4cd964;transition:width .3s}#pgf-gauge .r2{font-size:11px;color:#ddd}
   #pgf-gauge.low{border-color:#ffcc00}#pgf-gauge.low .bar i{background:#ffcc00}#pgf-gauge.crit{border-color:#ff3b30;animation:pgfb 1s infinite}#pgf-gauge.crit .bar i{background:#ff3b30}
-  #pgf-gauge .warn{display:none;margin-top:3px;font-size:13px;color:#ffd0cc}#pgf-gauge.crit .warn,#pgf-gauge.low .warn{display:block}
+  #pgf-gauge .warn{display:none;margin-top:2px;font-size:11px;color:#ffd0cc}#pgf-gauge.crit .warn,#pgf-gauge.low .warn{display:block}
   @keyframes pgfb{50%{background:#5a0000cc}}
+  @media (max-width:560px){#pgf-gauge{left:50%;transform:translateX(-50%);top:92px}}
   #pgf-ui{position:fixed;inset:0;z-index:72;display:none;direction:rtl;font-family:"Noto Sans Arabic","Segoe UI",Tahoma,sans-serif;color:#fff;background:#0007}
   #pgf-ui .box{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:min(92vw,420px);max-height:92vh;overflow:auto;background:#17212b;border:1px solid #3d5266;border-radius:18px;padding:14px}
   #pgf-ui h3{margin:0 0 8px;font-size:19px;color:#ffd36a}#pgf-ui .ln{display:flex;justify-content:space-between;padding:4px 0;border-bottom:1px solid #fff1;font-size:15px}

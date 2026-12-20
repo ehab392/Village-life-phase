@@ -202,12 +202,13 @@
   #pgd-ui .conf button{margin:8px 6px 0;padding:9px 18px;border:0;border-radius:10px;font:700 15px inherit;font-family:inherit}
   #pgd-drive{position:fixed;inset:0;z-index:55;display:none;pointer-events:none;direction:ltr;font-family:"Noto Sans Arabic","Segoe UI",Tahoma,sans-serif}
   #pgd-drive .pad{position:absolute;bottom:22px;display:flex;gap:12px;pointer-events:auto}
+  @media (max-width:560px){#pgd-drive .spd{right:auto;left:50%;transform:translateX(-50%);top:50px}}
   #pgd-drive .l{left:18px}#pgd-drive .r{right:18px;flex-direction:column}
   #pgd-drive .b{width:74px;height:74px;border-radius:20px;background:#0009;border:2px solid #fff8;color:#fff;font-size:30px;touch-action:none;user-select:none;display:flex;align-items:center;justify-content:center}
   #pgd-drive .b.on{background:#e69b24;color:#000}
   #pgd-drive .side{position:absolute;left:18px;bottom:112px;display:flex;flex-direction:row;gap:12px;pointer-events:auto}
   #pgd-drive .side .b{width:60px;height:60px;font-size:22px}
-  #pgd-drive .spd{position:absolute;top:100px;left:50%;transform:translateX(-50%);background:#000a;color:#ffd36a;border-radius:16px;padding:4px 18px;font:800 22px inherit;font-family:inherit}`;
+  #pgd-drive .spd{position:absolute;top:50px;right:calc(50% + 8px);background:#000a;color:#ffd36a;border-radius:14px;padding:3px 12px;font:800 17px inherit;font-family:inherit;white-space:nowrap}`;
   document.head.appendChild(css);
   const el = (tag, id, html) => { const e = document.createElement(tag); if (id) e.id = id; if (html) e.innerHTML = html; document.body.appendChild(e); return e; };
   const hud = el("div", "pgd-hud", "<button id=pgd-hudbtn></button><button id=pgd-hudbtn2 style=\"display:none\"></button>");

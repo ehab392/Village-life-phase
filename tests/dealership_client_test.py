@@ -17,7 +17,7 @@ CAT = """[
 async def main():
     async with async_playwright() as pw:
         b = await pw.chromium.launch()
-        for name, vp in (("desktop", {"width": 1280, "height": 720}), ("phone", {"width": 390, "height": 760}), ("landscape", {"width": 1600, "height": 720})):
+        for name, vp in (("desktop", {"width": 1280, "height": 720}), ("phone", {"width": 390, "height": 760}), ("landscape", {"width": 1600, "height": 720}), ("phone-land", {"width": 800, "height": 360})):
             pg = await b.new_page(viewport=vp); errs = []
             pg.on("pageerror", lambda e: errs.append(str(e))); pg.on("console", lambda m: m.type == "error" and errs.append(m.text))
             await pg.goto(URL); await pg.wait_for_timeout(300)
@@ -138,6 +138,8 @@ async def main():
             rr2 = await pg.evaluate("""()=>{const c=window.me; const D=PG_Veh.DR; D.x=D.e.x=BAYX; D.z=D.e.z=BAYZ; D.yaw=D.e.yaw=BAYYAW; D.v=0; for(let i=0;i<90;i++){PG_Veh.pre(1/60,{moveX:0,moveY:1,lookDX:0,lookDY:0},c);PG_Veh.post(1/60,c);} return document.getElementById('pgd-spd').textContent}""".replace("BAYX", str(bay["x"])).replace("BAYZ", str(bay["z"])).replace("BAYYAW", str(bay["yaw"])))
             chk(name + " بعد التشغيل يعود التسارع", not rr2.startswith("0 "), rr2)
             ov2 = await pg.evaluate("""()=>{const ids=['pgd-L','pgd-R','pgd-G','pgd-B','pgd-LT','pgd-EX','pgf-EN','pgd-spd','pgf-gauge'], R=ids.map(i=>[i,document.getElementById(i).getBoundingClientRect()]); const bad=[]; for(let i=0;i<R.length;i++)for(let j=i+1;j<R.length;j++){const a=R[i][1],b=R[j][1]; if(a.left<b.right&&b.left<a.right&&a.top<b.bottom&&b.top<a.bottom) bad.push(R[i][0]+'/'+R[j][0]);} return {bad, inView:R.every(([i,r])=>r.left>=0&&r.right<=innerWidth&&r.top>=0&&r.bottom<=innerHeight)}}""")
+            gp = await pg.evaluate("(()=>{const r=document.getElementById('pgf-gauge').getBoundingClientRect(); return [r.top, r.bottom, innerHeight]})()")
+            chk(name + " العدّاد في الجزء العلوي ولا يتجاوز ثلث ارتفاع الشاشة (لا يغطي المركبة)", gp[0] < 100 and gp[1] < gp[2] * 0.38 + 30, gp)
             chk(name + " مؤشر الوقود وزر المحرك لا يتداخلان مع أزرار القيادة", not ov2['bad'] and ov2['inView'], ov2)
             # الكاميرا حرة أثناء القيادة (لا نصفّر lookDX) وتعود بعد التوقف
             r6 = await pg.evaluate("""()=>{const c=window.me; const H={moveX:0,moveY:0,lookDX:7,lookDY:3}; PG_Veh.pre(1/60,H,c); return [H.lookDX,H.lookDY]}""")
