@@ -3,6 +3,7 @@
   let S = { cut: {}, logs: [] }, busy = 0, ac = null; const hidden = new Map(), shown = new Map(), anims = [];
   const send = (o) => PG.conn && PG.conn.send(o), Y = (x, z) => (PG.heightFn ? PG.heightFn(x, z) : 0);
   function noise(dur, freq, vol) {
+    const SF = window.PG_SFX; if (SF) { if (!SF.on) return; vol *= SF.vol; } window.PG_Settings && PG_Settings.vibrate && PG_Settings.vibrate(20);
     try { ac ??= new AudioContext(); const b = ac.createBuffer(1, ac.sampleRate * dur, ac.sampleRate), a = b.getChannelData(0); for (let i = 0; i < a.length; i++) a[i] = (Math.random() * 2 - 1) * (1 - i / a.length) ** 3;
       const s = ac.createBufferSource(), f = ac.createBiquadFilter(), g = ac.createGain(); s.buffer = b; f.type = "lowpass"; f.frequency.value = freq; g.gain.value = vol; s.connect(f).connect(g).connect(ac.destination); s.start(); } catch {}
   }

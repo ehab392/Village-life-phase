@@ -380,13 +380,53 @@
       Phase 2 (per cell, on demand): drape the segments on the terrain and create the mesh once the cell's
       height tiles are loaded and the player is near; far cells are disposed. Returns {group, update(x,z)}. */
   const ROAD_LOAD_R = 950, ROAD_DROP_R = 1350, ROAD_BUILDS_PER_FRAME = 3;
+  /** خامة أسفلت صغيرة (128px): حبيبات + بقع + تشققات رفيعة؛ تُنشأ مرة واحدة فقط (null خارج المتصفح) */
+  function makeAsphaltTexture(THREE) {
+    try {
+      if (typeof document === "undefined" || !THREE.CanvasTexture) return null;
+      const N = 128, cv = document.createElement("canvas"); cv.width = cv.height = N;
+      const c = cv.getContext("2d"), img = c.createImageData(N, N), d = img.data;
+      for (let i = 0; i < N * N; i++) { const g = 238 + Math.floor((hash(i * 1.7) - 0.5) * 34) + (hash(Math.floor(i / N / 8) * 31 + (i % N >> 3)) - 0.5) * 12; d[i * 4] = d[i * 4 + 1] = d[i * 4 + 2] = g; d[i * 4 + 3] = 255; }
+      c.putImageData(img, 0, 0);
+      c.strokeStyle = "rgba(60,60,60,.28)"; c.lineWidth = 0.8;
+      for (let k = 0; k < 4; k++) { let x = hash(k * 9.1) * N, y = hash(k * 5.3 + 2) * N; c.beginPath(); c.moveTo(x, y); for (let s = 0; s < 6; s++) { x += (hash(k * 13 + s) - 0.5) * 22; y += (hash(k * 7 + s + 40) - 0.2) * 14; c.lineTo(x, y); } c.stroke(); }
+      const t = new THREE.CanvasTexture(cv); t.wrapS = t.wrapT = THREE.RepeatWrapping; return t;
+    } catch (e) { return null; }
+  }
   function buildRoads(THREE, data, hf) {
     const grp = new THREE.Group(); grp.name = "roads";
     const cells = new Map();
     const matOf = {};
     for (const k in KIND) matOf[k] = new THREE.MeshLambertMaterial({ vertexColors: true, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
+    // أسفلت واقعي: حبيبات وتشققات خفيفة (خامة 128px صغيرة مشتركة) تُضرب بلون الرؤوس؛ بلا لمعان
+    const ASPHALT = { main: 1, village: 1, parking: 1 };
+    const grain = makeAsphaltTexture(THREE);
+    if (grain) for (const k in ASPHALT) if (matOf[k]) { matOf[k].map = grain; matOf[k].needsUpdate = true; }
+    const markMat = new THREE.MeshLambertMaterial({ vertexColors: true, polygonOffset: true, polygonOffsetFactor: -5, polygonOffsetUnits: -5 });
+    const SHOULDER = [0.42, 0.38, 0.31];                      // كتف الطريق: تربة/حصى قبل العشب
     let seed = 0;
+    const markCells = new Map();
+    /** علامات الطريق (طبقة مرئية فقط، بلا تصادم): خط وسطي متقطع، خطان جانبيان متصلان، وآثار إطارات خفيفة */
+    function addMarkings(road, rows, p, n, sd) {
+      const hw = road.w / 2, WHITE = [0.90, 0.90, 0.86], TIRE = [0.27, 0.27, 0.28];
+      const offAt = (i, o) => { const a = rows[i][0], b = rows[i][3], cx = (a[0] + b[0]) / 2, cz = (a[1] + b[1]) / 2, nx = (b[0] - a[0]), nz = (b[1] - a[1]), L = Math.hypot(nx, nz) || 1; return [cx + nx / L * o, cz + nz / L * o]; };
+      const strip = (i, o, w, col, cell) => {
+        const A = offAt(i, o - w / 2), B = offAt(i, o + w / 2), C = offAt(i + 1, o - w / 2), D = offAt(i + 1, o + w / 2);
+        cell.quads.push([A, B, C, D, col]);
+      };
+      for (let i = 0; i < n - 1; i++) {
+        const mx = (p[i * 2] + p[i * 2 + 2]) / 2, mz = (p[i * 2 + 1] + p[i * 2 + 3]) / 2;
+        const key = Math.floor(mx / CELL) + "," + Math.floor(mz / CELL);
+        let c = markCells.get(key);
+        if (!c) markCells.set(key, c = { quads: [], y: 0.17, x0: 1e9, x1: -1e9, z0: 1e9, z1: -1e9 });
+        if (i % 3 === 0) strip(i, 0, 0.16, WHITE, c);                 // خط وسطي متقطع (≈3م خط / 6م فراغ)
+        strip(i, -hw * 0.80, 0.14, WHITE, c); strip(i, hw * 0.80, 0.14, WHITE, c);   // خطان جانبيان
+        if (hash(sd + i * 3.1) > 0.35) { strip(i, -hw * 0.28, 0.5, TIRE, c); strip(i, hw * 0.28, 0.5, TIRE, c); }   // آثار إطارات متقطعة
+        for (const q of c.quads.slice(-5)) for (const V of q.slice(0, 4)) { c.x0 = Math.min(c.x0, V[0]); c.x1 = Math.max(c.x1, V[0]); c.z0 = Math.min(c.z0, V[1]); c.z1 = Math.max(c.z1, V[1]); }
+      }
+    }
     for (const road of data.roads) {
+      if (road.k === "link") continue;                        // وصلات توجيه غير مرئية (ساحة القرية) — لا تُرسم
       const kd = KIND[road.k] || KIND.dirt, p = road.p, n = p.length / 2;
       if (n < 2) continue;
       const hw = road.w / 2;
@@ -402,10 +442,13 @@
         for (let k = 0; k < 4; k++) {
           const px = x + nx * offs[k], pz = z + nz * offs[k], edge = k === 0 || k === 3;
           const m = edge ? 0.55 : 0;
-          row.push([px, pz, (kd.c[0] * (1 - m) + GRASS[0] * m) * v, (kd.c[1] * (1 - m) + GRASS[1] * m) * v, (kd.c[2] * (1 - m) + GRASS[2] * m) * v]);
+          const E = edge && ASPHALT[road.k] ? SHOULDER : kd.c;           // حافة ناعمة: أسفلت ← كتف ترابي ← عشب
+          const wear = ASPHALT[road.k] && !edge ? 1 - 0.06 * hash(seed * 7 + (i >> 1)) : 1;   // تفاوت طفيف في حالة الإسفلت على امتداد الطريق
+          row.push([px, pz, (E[0] * (1 - m) + GRASS[0] * m) * v * wear, (E[1] * (1 - m) + GRASS[1] * m) * v * wear, (E[2] * (1 - m) + GRASS[2] * m) * v * wear, (k === 0 ? 0 : k === 3 ? 1 : (k === 1 ? 0.2 : 0.8)), i]);
         }
         rows.push(row);
       }
+      if ((road.k === "main" || road.k === "village") && road.w >= 6) addMarkings(road, rows, p, n, seed);
       seed += n;
       for (let i = 0; i < n - 1; i++) {
         const mx = (p[i * 2] + p[i * 2 + 2]) / 2, mz = (p[i * 2 + 1] + p[i * 2 + 3]) / 2;
@@ -417,12 +460,12 @@
       }
     }
     function meshOf(c) {
-      const pos = [], col = [], idx = [];
+      const pos = [], col = [], idx = [], uv = [];
       for (let s = 0; s < c.segs.length; s += 2) {
         const r0 = c.segs[s], r1 = c.segs[s + 1];
         for (let k = 0; k < 3; k++) {
           const base = pos.length / 3, A = r0[k], B = r0[k + 1], C = r1[k], D = r1[k + 1];
-          for (const V of [A, B, C, D]) { pos.push(V[0], hf(V[0], V[1]) + c.y, V[1]); col.push(V[2], V[3], V[4]); }
+          for (const V of [A, B, C, D]) { pos.push(V[0], hf(V[0], V[1]) + c.y, V[1]); col.push(V[2], V[3], V[4]); uv.push(V[5] === undefined ? 0 : V[5], V[6] === undefined ? 0 : V[6] * 0.5); }
           const ax = B[0] - A[0], az = B[1] - A[1], bx = C[0] - A[0], bz = C[1] - A[1];
           if (az * bx - ax * bz > 0) idx.push(base, base + 1, base + 2, base + 1, base + 3, base + 2);
           else idx.push(base, base + 2, base + 1, base + 1, base + 2, base + 3);
@@ -433,23 +476,37 @@
       geo.setAttribute("position", new THREE.BufferAttribute(new Float32Array(pos), 3));
       geo.setAttribute("normal", new THREE.BufferAttribute(nrm, 3));
       geo.setAttribute("color", new THREE.BufferAttribute(new Float32Array(col), 3));
+      geo.setAttribute("uv", new THREE.BufferAttribute(new Float32Array(uv), 2));
       geo.setIndex(new THREE.BufferAttribute(pos.length / 3 > 65535 ? new Uint32Array(idx) : new Uint16Array(idx), 1));
       geo.computeBoundingSphere();
       const mesh = new THREE.Mesh(geo, matOf[c.kind] || matOf.dirt);
       mesh.receiveShadow = true;
       return mesh;
     }
-    const list = [...cells.values()];
+    function meshOfQ(c) {
+      const pos = [], col = [], idx = [];
+      for (const q of c.quads) {
+        const base = pos.length / 3, col3 = q[4];
+        for (const V of q.slice(0, 4)) { pos.push(V[0], hf(V[0], V[1]) + c.y, V[1]); col.push(col3[0], col3[1], col3[2]); }
+        const A = q[0], B = q[1], C = q[2], ax = B[0] - A[0], az = B[1] - A[1], bx = C[0] - A[0], bz = C[1] - A[1];
+        if (az * bx - ax * bz > 0) idx.push(base, base + 1, base + 2, base + 1, base + 3, base + 2); else idx.push(base, base + 2, base + 1, base + 1, base + 2, base + 3);
+      }
+      const geo = new THREE.BufferGeometry(), nrm = new Float32Array(pos.length); for (let i = 1; i < nrm.length; i += 3) nrm[i] = 1;
+      geo.setAttribute("position", new THREE.BufferAttribute(new Float32Array(pos), 3)); geo.setAttribute("normal", new THREE.BufferAttribute(nrm, 3)); geo.setAttribute("color", new THREE.BufferAttribute(new Float32Array(col), 3));
+      geo.setIndex(new THREE.BufferAttribute(pos.length / 3 > 65535 ? new Uint32Array(idx) : new Uint16Array(idx), 1)); geo.computeBoundingSphere();
+      const mesh = new THREE.Mesh(geo, markMat); mesh.receiveShadow = true; return mesh;
+    }
+    const list = [...cells.values(), ...markCells.values()];
     const stat = { built: 0, disposed: 0, total: list.length };
     function update(px, pz) {
       let budget = ROAD_BUILDS_PER_FRAME;
       for (const c of list) {
         const d = Math.hypot(Math.max(c.x0 - px, 0, px - c.x1), Math.max(c.z0 - pz, 0, pz - c.z1));
         if (c.mesh) {
-          if (d > ROAD_DROP_R) { grp.remove(c.mesh); c.mesh.geometry.dispose(); c.mesh = null; stat.disposed++; }
-        } else if (d < ROAD_LOAD_R && budget > 0) {
+          if (d > (c.quads ? 520 : ROAD_DROP_R)) { grp.remove(c.mesh); c.mesh.geometry.dispose(); c.mesh = null; stat.disposed++; }
+        } else if (d < (c.quads ? 380 : ROAD_LOAD_R) && budget > 0) {      // علامات الطريق تُحمَّل عن قرب فقط (خفة على الهاتف)
           if (window.PG_HT && !window.PG_HT.ready(c.x0 - 10, c.z0 - 10, c.x1 + 10, c.z1 + 10)) continue;
-          c.mesh = meshOf(c); grp.add(c.mesh); budget--; stat.built++;
+          c.mesh = c.quads ? meshOfQ(c) : meshOf(c); grp.add(c.mesh); budget--; stat.built++;
         }
       }
     }
@@ -476,7 +533,7 @@
         lods = await Promise.all([0, 1, 2].map((t) => Promise.all([0, 1, 2].map((l) => loadModel(THREE, "/houses/" + FILES[t] + (l ? "_LOD" + l : "") + ".glb")))));
       } catch (e) { console.warn("[world_extras] house models unavailable, using the simple village:", e); lods = null; MODELS = null; }
       try {
-        const r = await fetch("/world_roads_v2.json");
+        const r = await fetch("/world_roads_v2.json?v=3");
         if (r.ok) roadData = await r.json();
       } catch (e) { console.warn("[world_extras] roads unavailable:", e); roadData = null; }
       try {

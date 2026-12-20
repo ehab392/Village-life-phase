@@ -43,6 +43,8 @@
     ["1", "متوسطة", "مسافة رؤية متوسطة · ظلال متوسطة · كثافة أشجار متوسطة · تفاصيل متوازنة"],
     ["2", "عالية", "مسافة رؤية أكبر · ظلال أفضل · كل الأشجار · تفاصيل أعلى ودقة أعلى"],
   ];
+  api.OPTS = OPTS;                       // تُعرض الآن داخل قائمة الإعدادات (PG_Settings) — لا نظام رسوميات ثانٍ
+  api.status = () => { const names = (state.ctl && state.ctl.names) || [], cur = names[state.tier] || ""; return state.choice === "auto" ? `الوضع التلقائي · المستوى الحالي: ${cur}` : `مستوى ثابت: ${cur}`; };
   const css = `
   #pg-gfx-btn{position:absolute;z-index:6;left:max(var(--edge,10px),env(safe-area-inset-left));top:calc(max(var(--edge,10px),env(safe-area-inset-top)) + 50px);width:42px;height:42px;border-radius:50%;pointer-events:auto}
   #pg-gfx-btn svg{width:48%;height:48%}
@@ -73,7 +75,7 @@
     const open = () => { p.hidden = false; refresh(); }, close = () => { p.hidden = true; };
     b.addEventListener("click", open); p.querySelector("#pg-gfx-close").addEventListener("click", close);
     p.addEventListener("click", (e) => { if (e.target === p) close(); });
-    window.addEventListener("keydown", (e) => { if (e.code === "KeyG" && !e.repeat && !/INPUT|TEXTAREA/.test((document.activeElement || {}).tagName || "")) p.hidden ? open() : close(); });
+    window.addEventListener("keydown", (e) => { if (e.code === "KeyG" && !e.repeat && !/INPUT|TEXTAREA/.test((document.activeElement || {}).tagName || "")) { if (window.PG_Settings && window.PG_Settings.open) { window.PG_Settings.isOpen ? window.PG_Settings.close() : window.PG_Settings.open("gfx"); return; } p.hidden ? open() : close(); } });
     state.btn = b; state.panel = p;
     const hud = document.getElementById("hud");     // only show the button while the game HUD is visible
     const vis = () => { b.style.display = hud && hud.hidden ? "none" : ""; };

@@ -18,7 +18,7 @@ const THREE = { Group, Mesh, InstancedMesh: IMesh, BufferGeometry: Geo, BufferAt
   Quaternion: Q, Vector3: V3, Matrix4: M4, BoxGeometry: Geo, CylinderGeometry: Geo, SphereGeometry: Geo, RepeatWrapping: 1000 };
 globalThis.Image = class { async decode(){ if(!this.src) throw new Error("no src") } };
 const URLc = URL; URLc.createObjectURL = () => "blob:stub";
-globalThis.fetch = async (u) => { const f = path.join(root, u.replace(/^\//,"")); if(!fs.existsSync(f)) return {ok:false,status:404};
+globalThis.fetch = async (u) => { const f = path.join(root, u.replace(/^\//,"").split("?")[0]); if(!fs.existsSync(f)) return {ok:false,status:404};
   const b = fs.readFileSync(f); return { ok:true, status:200, arrayBuffer: async()=>b.buffer.slice(b.byteOffset,b.byteOffset+b.byteLength), json: async()=>JSON.parse(b.toString()) } };
 globalThis.window = globalThis;
 vm.runInThisContext(fs.readFileSync(path.join(root,"world_extras.js"),"utf8"));

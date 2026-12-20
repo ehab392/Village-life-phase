@@ -437,6 +437,7 @@
   async function pushToServer(outfit, user) {
     const a = (user && user.appearance) || {};
     const appearance = { shirt: a.shirt || "#3b6ea5", pants: a.pants || "#4a4033", skin: a.skin || "#d9a77c", outfit };
+    if (a.prefs) appearance.prefs = a.prefs;                 // لا تُمسح تفضيلات الإعدادات عند حفظ المظهر
     await api("PATCH", "/api/me", { appearance });
   }
   // القرار: آخر اختيار غير مزامَن (dirty) ← مظهر الحساب ← الحفظ المحلي ← الافتراضي

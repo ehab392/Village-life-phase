@@ -45,8 +45,38 @@ function validateAppearance(a) {
   const res = { shirt: o.shirt, pants: o.pants, skin: o.skin };
   const outfit = validateOutfit(o.outfit);
   if (outfit) res.outfit = outfit;
+  const prefs = validatePrefs(o.prefs);
+  if (prefs) res.prefs = prefs;
   return res;
 }
+// تفضيلات اللاعب (إضاءة/صوت/اهتزاز/مواقع أزرار) تُحفظ مع الحساب وتُزامَن بين الأجهزة. قائمة بيضاء صارمة وحدّ للحجم؛ لا تُبثّ للاعبين الآخرين.
+var PREFS_GROUPS = ["char_l", "char_p", "veh_l", "veh_p"];
+var PREFS_ID_RE = /^[A-Za-z0-9_-]{1,24}$/;
+var clampN = (v, lo, hi, d) => (typeof v === "number" && Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : d);
+function validatePrefs(x) {
+  if (x === undefined || x === null) return null;
+  if (typeof x !== "object" || Array.isArray(x)) throw new AuthError("bad_appearance", "\u062A\u0641\u0636\u064A\u0644\u0627\u062A \u063A\u064A\u0631 \u0635\u062D\u064A\u062D\u0629");
+  const out = { v: 1, ts: clampN(x.ts, 0, 4e12, 0) };
+  const L = x.light || {};
+  out.light = { bri: clampN(L.bri, 50, 150, 100), sun: clampN(L.sun, 50, 140, 100), amb: clampN(L.amb, 50, 150, 100) };
+  const A = x.audio || {};
+  out.audio = { sfx: A.sfx !== false, vol: clampN(A.vol, 0, 100, 80) };
+  out.vib = x.vib !== false;
+  out.layout = {};
+  const lay = x.layout && typeof x.layout === "object" ? x.layout : {};
+  let n = 0;
+  for (const g of PREFS_GROUPS) {
+    const G = lay[g]; if (!G || typeof G !== "object" || Array.isArray(G)) continue;
+    const o2 = {};
+    for (const [id, v] of Object.entries(G)) {
+      if (!PREFS_ID_RE.test(id) || !v || typeof v !== "object" || ++n > 80) continue;
+      o2[id] = { x: clampN(v.x, 0, 1, 0.5), y: clampN(v.y, 0, 1, 0.5), s: clampN(v.s, 0.5, 1.8, 1) };
+    }
+    out.layout[g] = o2;
+  }
+  return out;
+}
+var stripPrefs = (a) => { if (!a || !a.prefs) return a; const { prefs, ...rest } = a; return rest; };
 // مظهر الملابس: خانة -> اسم قطعة (أو null). تُتحقق الأسماء بشكل صارم؛ التطابق مع الملفات يتأكد منه العميل.
 var OUTFIT_SLOTS = ["Shirts", "Undershirts", "Pants", "Shoes", "Hats"];
 var OUTFIT_NAME_RE = /^[A-Za-z0-9_]{1,64}$/;
@@ -995,7 +1025,7 @@ var GameServer = class {
     return pr;
   }
   describe(p) {
-    return { id: p.userId, name: p.name, app: p.appearance, x: p.x, y: p.y, z: p.z, yaw: p.yaw, s: p.state };
+    return { id: p.userId, name: p.name, app: stripPrefs(p.appearance), x: p.x, y: p.y, z: p.z, yaw: p.yaw, s: p.state };
   }
   onClientMessage(room, p, msg) {
     const now = Date.now();
@@ -1009,6 +1039,10 @@ var GameServer = class {
     }
     if (msg.t === "rtc") {
       rtcRelay(room, p, msg);
+      return;
+    }
+    if (msg.t === "session.leave") {      // خروج آمن: ينزل من المركبة ويحفظ كل شيء ويرد بنجاح أو فشل حقيقي (بلا نجاح كاذب)
+      p.chain = p.chain.then(() => this.sessionLeave(room, p)).catch((e) => console.error("session.leave error", e));
       return;
     }
     if (msg.t !== "move") return;
@@ -1339,6 +1373,20 @@ var GameServer = class {
     const job = this.finishLeave(room, p);
     this.leaving.set(key, job);
     try { await job; } finally { if (this.leaving.get(key) === job) this.leaving.delete(key); }
+  }
+  async sessionLeave(room, p) {
+    const send = (o) => { try { p.conn.send(JSON.stringify(o)); } catch {} };
+    try {
+      await this.vehLeave(room, p);                                   // السائق ينزل في مكان آمن والمحرك يُطفأ
+      await this.savePlayer(room, p);                                 // الموقع والحالة والممتلكات والمزرعة والحيوانات والمخزون
+      if (room.veh) await DL.saveRegistry(this.repo, room);           // المركبات والوقود
+      this.state(p);
+      send({ t: "leave.ok" });
+    } catch (e) {
+      console.error("session.leave save failed", e);
+      p.dirty = true;
+      send({ t: "leave.fail", message: "\u062A\u0639\u0630\u0651\u0631 \u062D\u0641\u0638 \u0628\u064A\u0627\u0646\u0627\u062A\u0643" });
+    }
   }
   async finishLeave(room, p) {
     if (room.players.get(p.userId) === p) {
