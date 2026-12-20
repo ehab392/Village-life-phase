@@ -8,7 +8,7 @@
 الحفظ: محلي فوراً + الحساب (`appearance.prefs` عبر PATCH /api/me، قائمة بيضاء وحدود، لا يُبثّ للاعبين الآخرين) والأحدث زمنياً يفوز عند دخول العالم.
 
 ## 2) الملفات الجديدة
-map_nav.js · settings_client.js · tools/fix_roads_v3.py · tools/analyze_roads.py · tests/map_nav_browser_test.py · tests/roads_v3_test.mjs · tests/settings_browser_test.py · tests/session_leave_integration.mjs · _backup_world_roads_v2.before_roadfix_v3.json (نسخة الطرق الأصلية) · هذا التقرير
+map_nav.js · settings_client.js · tools/fix_roads_v3.py · tools/analyze_roads.py · tests/map_nav_browser_test.py · tests/roads_v3_test.mjs · tests/settings_browser_test.py · tests/session_leave_integration.mjs · tests/session_leave_driving_integration.mjs · _backup_world_roads_v2.before_roadfix_v3.json (نسخة الطرق الأصلية) · هذا التقرير
 
 ## 3) الملفات المعدَّلة
 index.html (نقاط ربط صغيرة: الخريطة، الإضاءة، PG_Conn، رد الخروج، سكربتات) · world_extras.js (أسفلت/علامات، تخطي وصلات link) · world_roads_v2.json · graphics_settings.js (كشف الخيارات للقائمة وG) · character_system.js (لا يمسح prefs عند حفظ المظهر) · tree_client.js (صوت القطع يطيع الإعدادات) · server.mjs (prefs + session.leave) · map_nav.js (اهتزاز الوصول) · tests/extras_harness.mjs (تجاهل ?v=)
@@ -17,7 +17,7 @@ index.html (نقاط ربط صغيرة: الخريطة، الإضاءة، PG_Con
 خريطة PG_createMap، شبكة الطرق الفعلية، PG_STORE_LAYOUT/PG_DEAL_CFG/PG_FUEL_CFG، PG_GFX، إضاءة Environment، حفظ اللاعب (savePlayer)، نظام المركبات (vehLeave)، الحسابات (/api/me)، صوت قطع الأشجار.
 
 ## 5) الاختبارات الناجحة
-خريطة/وجهات (Chromium حقيقي على بيانات العالم، 3 أحجام شاشة): 90/90 · إعدادات وسحب الأزرار وحفظها والخروج (3 أحجام شاشة): 111/111 · طرق: اتصال، لا تطابق جذوع، وصول المنشآت، مسارات معقولة، لا نقاط مكررة/انعطافات حادة: كلها ok · تكامل الخادم: خروج آمن + prefs: 8/8 · انحدار: extras_harness (مثلثات الطرق للأعلى = 0)، world_v2، collision_equiv، graphics_settings، كل اختبارات الأنظمة، multiplayer/store/dealership integration، dealership/build client (292/34).
+خريطة/وجهات (Chromium حقيقي على بيانات العالم، 3 أحجام شاشة): 90/90 · إعدادات وسحب الأزرار وحفظها والخروج (3 أحجام شاشة): 111/111 · طرق: اتصال، لا تطابق جذوع، وصول المنشآت، مسارات معقولة، لا نقاط مكررة/انعطافات حادة: كلها ok · تكامل الخادم: خروج آمن + prefs: 8/8، الخروج أثناء القيادة: 8/8، وتكامل الوقود/الحيوانات/متجر البناء/كتاب البناء: كلها ناجحة · انحدار: extras_harness (مثلثات الطرق للأعلى = 0)، world_v2، collision_equiv، graphics_settings، كل اختبارات الأنظمة، multiplayer/store/dealership integration، dealership/build client (292/34).
 
 ## 6) اختبارات فاشلة
 لا شيء بعد الإصلاح. (اكتُشف وصُحّح أثناء العمل: التواء شرائط الطرق بسبب رؤوس قريبة/أطراف ممدودة بزوايا حادة.)
@@ -27,7 +27,7 @@ index.html (نقاط ربط صغيرة: الخريطة، الإضاءة، PG_Con
 - لا يوجد «متجر عام» مستقل: متجر المزرعة والحيوانات هو المتجر العام، ولم أضف متجراً وهمياً.
 - لا يوجد زر «جري» منفصل في اللعبة (الجري بدفع العصا للحافة أو Shift) فلم أضف زراً شكلياً.
 - المؤثرات الصوتية الموجودة فعلاً هي صوت قطع الأشجار فقط؛ الدردشة الصوتية لها أزرارها. الاهتزاز عند القطع والوصول وغير متاح على الأجهزة التي لا تدعمه.
-- مظهر أسفلت/علامات/أكتاف الطرق ثلاثي الأبعاد لم يُختبر بصرياً (لا three.js دون إنترنت هنا): تحققتُ من الهندسة (أرقام منتهية، المثلثات للأعلى، التحميل/التفريغ). الخروج أثناء القيادة يستعمل نفس vehLeave المستعمل عند الانقطاع ولم يُختبر تكاملياً بمفرده.
+- مظهر أسفلت/علامات/أكتاف الطرق ثلاثي الأبعاد لم يُختبر بصرياً (لا three.js دون إنترنت هنا): تحققتُ من الهندسة (أرقام منتهية، المثلثات للأعلى، التحميل/التفريغ). الخروج أثناء القيادة اختُبر تكاملياً (tests/session_leave_driving_integration.mjs): leave.ok، لا سائق/محرك عالق، المركبة والوقود والمال محفوظة بعد العودة.
 - مزامنة الحساب بين جهازين حقيقيين لم تُجرَّب؛ اختُبر الخادم (PATCH/GET) ومسار العميل.
 - الطرق التي تنتهي عند بوابات الأراضي (≈72) أطراف مغلقة بتصميمها فلم تُغيَّر. بقيت منطقة دمج Y قصيرة (≤6م تطابقاً مقيساً). لم أفحص الأشجار على الممر الجديد لمتجر المزرعة.
 
