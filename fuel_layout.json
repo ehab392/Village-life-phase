@@ -1,0 +1,409 @@
+{
+ "colliders": [
+  {
+   "name": "Col_Column_1",
+   "x": -8.5,
+   "z": 2.7,
+   "hw": 0.3,
+   "hd": 0.3
+  },
+  {
+   "name": "Col_Column_2",
+   "x": -8.5,
+   "z": 12.3,
+   "hw": 0.3,
+   "hd": 0.3
+  },
+  {
+   "name": "Col_Column_3",
+   "x": 8.5,
+   "z": 2.7,
+   "hw": 0.3,
+   "hd": 0.3
+  },
+  {
+   "name": "Col_Column_4",
+   "x": 8.5,
+   "z": 12.3,
+   "hw": 0.3,
+   "hd": 0.3
+  },
+  {
+   "name": "Col_Pump_01_Gasoline",
+   "x": -3.5,
+   "z": 7.5,
+   "hw": 0.49,
+   "hd": 0.36
+  },
+  {
+   "name": "Col_Pump_02_Gasoline",
+   "x": 0.0,
+   "z": 7.5,
+   "hw": 0.49,
+   "hd": 0.36
+  },
+  {
+   "name": "Col_Pump_03_Diesel",
+   "x": 3.5,
+   "z": 7.5,
+   "hw": 0.49,
+   "hd": 0.36
+  },
+  {
+   "name": "Col_PriceSign_Pole",
+   "x": -16.5,
+   "z": 15.5,
+   "hw": 0.25,
+   "hd": 0.25
+  },
+  {
+   "name": "Col_LightPole_-17_-4",
+   "x": -17.0,
+   "z": -4.0,
+   "hw": 0.175,
+   "hd": 0.175
+  },
+  {
+   "name": "Col_LightPole_+17_-4",
+   "x": 17.0,
+   "z": -4.0,
+   "hw": 0.175,
+   "hd": 0.175
+  },
+  {
+   "name": "Col_LightPole_-17_+10",
+   "x": -17.0,
+   "z": 10.0,
+   "hw": 0.175,
+   "hd": 0.175
+  },
+  {
+   "name": "Col_LightPole_+17_+10",
+   "x": 17.0,
+   "z": 10.0,
+   "hw": 0.175,
+   "hd": 0.175
+  },
+  {
+   "name": "Col_Bollard_-5.6_-6.0",
+   "x": -5.6,
+   "z": -5.95,
+   "hw": 0.11,
+   "hd": 0.11
+  },
+  {
+   "name": "Col_Bollard_-2.8_-6.0",
+   "x": -2.8,
+   "z": -5.95,
+   "hw": 0.11,
+   "hd": 0.11
+  },
+  {
+   "name": "Col_Bollard_+0.0_-6.0",
+   "x": 0.0,
+   "z": -5.95,
+   "hw": 0.11,
+   "hd": 0.11
+  },
+  {
+   "name": "Col_Bollard_+2.8_-6.0",
+   "x": 2.8,
+   "z": -5.95,
+   "hw": 0.11,
+   "hd": 0.11
+  },
+  {
+   "name": "Col_Bollard_+5.6_-6.0",
+   "x": 5.6,
+   "z": -5.95,
+   "hw": 0.11,
+   "hd": 0.11
+  },
+  {
+   "name": "Col_Bollard_-5.7_+7.5",
+   "x": -5.65,
+   "z": 7.5,
+   "hw": 0.12,
+   "hd": 0.12
+  },
+  {
+   "name": "Col_Bollard_+5.7_+7.5",
+   "x": 5.65,
+   "z": 7.5,
+   "hw": 0.12,
+   "hd": 0.12
+  },
+  {
+   "name": "Col_GuardRail_-7.5",
+   "x": -6.85,
+   "z": -5.95,
+   "hw": 0.6,
+   "hd": 0.06
+  },
+  {
+   "name": "Col_GuardRail_+6.2",
+   "x": 6.85,
+   "z": -5.95,
+   "hw": 0.6,
+   "hd": 0.06
+  },
+  {
+   "name": "Col_Bollard_-6.5_-7.0",
+   "x": -6.5,
+   "z": -7.05,
+   "hw": 0.12,
+   "hd": 0.12
+  },
+  {
+   "name": "Col_Bollard_+6.5_-7.0",
+   "x": 6.5,
+   "z": -7.05,
+   "hw": 0.12,
+   "hd": 0.12
+  },
+  {
+   "name": "Col_Bench",
+   "x": -5.1,
+   "z": -7.55,
+   "hw": 0.75,
+   "hd": 0.225
+  },
+  {
+   "name": "Col_Planter_+5.1",
+   "x": 5.1,
+   "z": -7.55,
+   "hw": 0.6,
+   "hd": 0.25
+  },
+  {
+   "name": "Col_Planter_-7.0",
+   "x": -6.95,
+   "z": -6.85,
+   "hw": 0.6,
+   "hd": 0.25
+  },
+  {
+   "name": "Col_IceFreezer",
+   "x": 2.9,
+   "z": -7.55,
+   "hw": 0.67,
+   "hd": 0.33
+  },
+  {
+   "name": "Col_Barrel_1",
+   "x": 6.85,
+   "z": -9.6,
+   "hw": 0.3,
+   "hd": 0.3
+  },
+  {
+   "name": "Col_Barrel_2",
+   "x": 6.85,
+   "z": -10.55,
+   "hw": 0.3,
+   "hd": 0.3
+  },
+  {
+   "name": "Col_Barrel_3",
+   "x": 6.85,
+   "z": -11.5,
+   "hw": 0.3,
+   "hd": 0.3
+  },
+  {
+   "name": "Col_Tyres",
+   "x": -6.95,
+   "z": -13.4,
+   "hw": 0.33,
+   "hd": 0.33
+  },
+  {
+   "name": "Col_AirPost",
+   "x": 6.8,
+   "z": -6.6,
+   "hw": 0.2,
+   "hd": 0.17
+  },
+  {
+   "name": "Col_WashStation",
+   "x": -5.0,
+   "z": 7.5,
+   "hw": 0.3,
+   "hd": 0.17
+  },
+  {
+   "name": "Col_TrashBin_01",
+   "x": 4.9,
+   "z": 7.5,
+   "hw": 0.3,
+   "hd": 0.3
+  },
+  {
+   "name": "Col_TrashBin_02",
+   "x": -6.9,
+   "z": -8.6,
+   "hw": 0.3,
+   "hd": 0.3
+  },
+  {
+   "name": "Col_Building_Wall_FrontL",
+   "x": -3.45,
+   "z": -8.125,
+   "hw": 2.55,
+   "hd": 0.125
+  },
+  {
+   "name": "Col_Building_Wall_FrontR",
+   "x": 3.45,
+   "z": -8.125,
+   "hw": 2.55,
+   "hd": 0.125
+  },
+  {
+   "name": "Col_Building_Wall_Back",
+   "x": 0.0,
+   "z": -14.875,
+   "hw": 6.0,
+   "hd": 0.125
+  },
+  {
+   "name": "Col_Building_Wall_Left",
+   "x": -5.875,
+   "z": -11.5,
+   "hw": 0.125,
+   "hd": 3.5
+  },
+  {
+   "name": "Col_Building_Wall_Right",
+   "x": 5.875,
+   "z": -11.5,
+   "hw": 0.125,
+   "hd": 3.5
+  },
+  {
+   "name": "Col_Interior_Counter",
+   "x": -3.7,
+   "z": -9.6,
+   "hw": 1.75,
+   "hd": 0.45
+  },
+  {
+   "name": "Col_Interior_CounterReturn",
+   "x": -5.15,
+   "z": -10.6,
+   "hw": 0.45,
+   "hd": 0.75
+  },
+  {
+   "name": "Col_Interior_BackBar",
+   "x": -3.7,
+   "z": -14.55,
+   "hw": 1.8,
+   "hd": 0.15
+  },
+  {
+   "name": "Col_Interior_Shelf_A",
+   "x": 1.2,
+   "z": -11.6,
+   "hw": 1.8,
+   "hd": 0.275
+  },
+  {
+   "name": "Col_Interior_Shelf_B",
+   "x": 1.2,
+   "z": -13.3,
+   "hw": 1.8,
+   "hd": 0.275
+  },
+  {
+   "name": "Col_Interior_Fridge",
+   "x": 4.95,
+   "z": -11.9,
+   "hw": 0.35,
+   "hd": 1.7
+  }
+ ],
+ "skipped": {
+  "Col_Ground": "floor/roof/low",
+  "Col_Sidewalk": "floor/roof/low",
+  "Col_FuelSlab": "floor/roof/low",
+  "Col_Island": "floor/roof/low",
+  "Col_WheelStop_1": "floor/roof/low",
+  "Col_WheelStop_2": "floor/roof/low",
+  "Col_WheelStop_3": "floor/roof/low",
+  "Col_WheelStop_4": "floor/roof/low",
+  "Col_CanopyRoof": "floor/roof/low",
+  "Col_Building_Floor": "floor/roof/low",
+  "Col_Building_DoorHeader": "floor/roof/low",
+  "Col_Building_Roof": "floor/roof/low",
+  "Col_Door_Front_L": "door (opens)",
+  "Col_Door_Front_R": "door (opens)"
+ },
+ "pumps": [
+  {
+   "id": 1,
+   "node": "Pump_01_Gasoline",
+   "fuel": "gasoline",
+   "x": -3.5,
+   "z": 7.5,
+   "sides": {
+    "A": {
+     "x": -3.5,
+     "z": 10.0
+    },
+    "B": {
+     "x": -3.5,
+     "z": 5.0
+    }
+   }
+  },
+  {
+   "id": 2,
+   "node": "Pump_02_Gasoline",
+   "fuel": "gasoline",
+   "x": 0.0,
+   "z": 7.5,
+   "sides": {
+    "A": {
+     "x": 0.0,
+     "z": 10.0
+    },
+    "B": {
+     "x": 0.0,
+     "z": 5.0
+    }
+   }
+  },
+  {
+   "id": 3,
+   "node": "Pump_03_Diesel",
+   "fuel": "diesel",
+   "x": 3.5,
+   "z": 7.5,
+   "sides": {
+    "A": {
+     "x": 3.5,
+     "z": 10.0
+    },
+    "B": {
+     "x": 3.5,
+     "z": 5.0
+    }
+   }
+  }
+ ],
+ "doors": {
+  "Door_Front_L": {
+   "x": -0.9,
+   "z": -8.125
+  },
+  "Door_Front_R": {
+   "x": 0.9,
+   "z": -8.125
+  }
+ },
+ "lot": {
+  "x": 40,
+  "z": 36
+ }
+}

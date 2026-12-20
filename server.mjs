@@ -10,6 +10,7 @@ import { randomBytes, randomUUID, scrypt, createHash, timingSafeEqual } from "no
 import { loadBuildConfig, createBuildSystem } from "./build_store_system.mjs";
 import { loadBook } from "./build_book_system.mjs";
 import * as DL from "./dealership_system.mjs";
+import * as FUEL from "./fuel_system.mjs";
 import { createStoreSystem, STORE_SHOP_ID, loadAnimalConfig, loadLayout, worldOf, buildColliders, sellZoneRect, inRect } from "./store_system.mjs";
 var SESSION_MS = 30 * 24 * 3600 * 1e3;
 var EMAIL_RE = /^[^\s@]{1,64}@[^\s@]{1,190}\.[^\s@]{2,}$/;
@@ -644,6 +645,10 @@ STORE_COLLIDERS.push(...BUILD.colliders);
 var DEAL_CFG = DL.loadDealerConfig(join3(dirname(fileURLToPath(import.meta.url)), "dealership_config.json"), join3(dirname(fileURLToPath(import.meta.url)), "dealership_layout.json"));
 var DEAL_PAD = DL.padHeightFn(DEAL_CFG);
 STORE_COLLIDERS.push(...DEAL_CFG.derived.colliders);
+// محطة الوقود (fuel_system.mjs): تصادماتها وتسوية أرضها في نفس القوائم؛ الوقود حقل في سجل المركبة نفسه
+var FUEL_CFG = FUEL.loadFuelConfig(process.env.FUEL_CONFIG || join3(dirname(fileURLToPath(import.meta.url)), "fuel_config.json"), join3(dirname(fileURLToPath(import.meta.url)), "fuel_layout.json"), DEAL_CFG);
+var FUEL_PAD = FUEL_CFG.padHeight;
+STORE_COLLIDERS.push(...FUEL_CFG.derived.colliders);
 var STORE_SELL_RECT = sellZoneRect(STORE_LAYOUT);
 // المرحلة 3: أين يجوز وضع حافظة الماء وكيس العلف؟ داخل حظيرة الاستلام (بهامش عن السياج) أو داخل أرض يملكها اللاعب
 var STORE_PEN_RECT = (() => {
@@ -736,6 +741,7 @@ function animalTick(room) {      // محاكاة المزرعة للاعبين �
 function storePadHeight(x, z, h) {
   if (typeof BUILD_PAD === "function") h = BUILD_PAD(x, z, h);
   if (typeof DEAL_PAD === "function") h = DEAL_PAD(x, z, h);
+  if (typeof FUEL_PAD === "function") h = FUEL_PAD(x, z, h);
   const P = STORE_PAD; if (!P) return h;
   const dx = Math.max(P.x0 - x, 0, x - P.x1), dz = Math.max(P.z0 - z, 0, z - P.z1), d = Math.max(0, Math.hypot(dx, dz) - P.flat);
   if (d >= P.blend) return h;
@@ -1008,7 +1014,10 @@ var GameServer = class {
     if (msg.t !== "move") return;
     const x = Number(msg.x), y = Number(msg.y), z = Number(msg.z), yaw = Number(msg.yaw);
     const drv = p.driving ? room.veh?.v[p.driving] : null;      // السائق: حدود السرعة لمركبته (والمركبة تتبعه)
-    const res = validateMove({ x: p.x, z: p.z }, { x, y, z }, (now - p.lastMove) / 1e3, drv ? DL.maxSpeedOf(DEAL_CFG, drv.type) : MAX_SPEED, drv ? 1.6 : 0.35);      // جسم المركبة أعرض من اللاعب: مقعد السائق قد يقترب من الجدار أكثر
+    let vmax = MAX_SPEED;
+    if (drv) { vmax = DL.maxSpeedOf(DEAL_CFG, drv.type); const sc = FUEL.speedCap(FUEL_CFG, drv, now); if (sc !== null) vmax = Math.min(vmax, sc); }      // بلا محرك/وقود: تنزلق المركبة ثم تتوقف
+    const prevX = p.x, prevZ = p.z, prevMove = p.lastMove;
+    const res = validateMove({ x: p.x, z: p.z }, { x, y, z }, (now - p.lastMove) / 1e3, vmax, drv ? 1.6 : 0.35);      // جسم المركبة أعرض من اللاعب: مقعد السائق قد يقترب من الجدار أكثر
     if (!res.ok || !Number.isFinite(yaw)) {
       p.strikes = p.strikes.filter((t) => now - t < 1e4);
       p.strikes.push(now);
@@ -1026,7 +1035,13 @@ var GameServer = class {
     p.lastMove = now;
     p.dirty = true;
     if (typeof msg.s === "string" && STATES.has(msg.s)) p.state = msg.s;
-    if (drv) { DL.driverMoved(DEAL_CFG, drv, x, z, yaw); drv.at = now; room.vehMoved = true; room.vehDirty = true; }
+    if (drv) {
+      DL.driverMoved(DEAL_CFG, drv, x, z, yaw); drv.at = now; room.vehMoved = true; room.vehDirty = true;
+      const dtm = Math.min(1, Math.max(0.02, (now - prevMove) / 1e3)), dist = Math.hypot(x - prevX, z - prevZ), spd = dist / dtm;
+      drv.sp = spd; drv.spAt = now;
+      const u = FUEL.consume(FUEL_CFG, DEAL_CFG, drv, dist, dtm, spd, now);             // استهلاك الوقود حسب المسافة والسرعة (الخادم هو المرجع)
+      if (u.empty) { p.conn.send(JSON.stringify({ t: "vehres", op: "engine", ok: true, on: false, empty: true, fuel: 0 })); this.result(p, false, "نفد الوقود! توقف المحرك، اذهب إلى محطة الوقود", "no_fuel"); }
+    }
   }
   state(p) {
     p.conn.send(JSON.stringify({ t: "state", money: p.money, inv: p.inv }));
@@ -1079,25 +1094,29 @@ var GameServer = class {
   // ---- معرض السيارات والمركبات ----
   vehDriver(room, vid) { for (const o of room.players.values()) if (o.driving === vid && !o.conn.closed) return o.userId; return null; }
   vehBlockedAt(x, z) { const q = { x, z }; resolveCollisions(q); return Math.hypot(q.x - x, q.z - z) > 0.05; }
-  vehNetList(room) { return Object.values(room.veh?.v ?? {}).map((r) => DL.publicVehicle(room.veh, r, this.vehDriver(room, r.id))); }
+  async regOf(room) { const reg = await DL.ensureRegistry(this.repo, room); if (!room.fuelMig) { room.fuelMig = true; if (FUEL.migrate(FUEL_CFG, reg)) room.vehDirty = true; } return reg; }
+  fuelLocks(room) { return (room.fuelLocks ??= FUEL.newLocks()); }
+  vehNetList(room) { return Object.values(room.veh?.v ?? {}).map((r) => ({ ...DL.publicVehicle(room.veh, r, this.vehDriver(room, r.id)), ...FUEL.fuelView(FUEL_CFG, r) })); }
+  vehNetText(room) { return JSON.stringify({ t: "vehnet", list: this.vehNetList(room), pumps: FUEL.pumpsView(FUEL_CFG, this.fuelLocks(room)) }); }
   pushVeh(room, p) {
-    try { p.conn.send(JSON.stringify({ t: "veh", me: p.userId, cat: DL.catalogView(DEAL_CFG, room.veh, p), garage: !!p.garage, driving: p.driving || null })); } catch (e) { console.error("pushVeh failed", e); }
+    try { p.conn.send(JSON.stringify({ t: "veh", me: p.userId, cat: DL.catalogView(DEAL_CFG, room.veh, p).map((c) => ({ ...c, tank: FUEL.tankOf(FUEL_CFG, c.id), fuel: c.vid && room.veh.v[c.vid] ? FUEL.fuelView(FUEL_CFG, room.veh.v[c.vid]).fuel : 0 })), garage: !!p.garage, driving: p.driving || null })); } catch (e) { console.error("pushVeh failed", e); }
   }
-  pushVehNet(room) { const text = JSON.stringify({ t: "vehnet", list: this.vehNetList(room) }); for (const o of room.players.values()) o.conn.send(text); }
+  pushVehNet(room) { const text = this.vehNetText(room); for (const o of room.players.values()) o.conn.send(text); }
   vehTeleport(p, tp) {
     p.x = tp.x; p.z = tp.z; p.y = heightAt(tp.x, tp.z); p.lastMove = Date.now(); p.dirty = true;
     if (Number.isFinite(tp.yaw)) p.yaw = tp.yaw;
     p.conn.send(JSON.stringify({ t: "correct", x: p.x, y: p.y, z: p.z, reason: "teleport" }));
   }
   async vehJoin(room, p) {
-    const reg = await DL.ensureRegistry(this.repo, room);
-    if (DL.reconcile(DEAL_CFG, reg, p).length) { await DL.saveRegistry(this.repo, room); p.dirty = true; }
+    const reg = await this.regOf(room);
+    if (DL.reconcile(DEAL_CFG, reg, p).length) { FUEL.migrate(FUEL_CFG, reg); await DL.saveRegistry(this.repo, room); p.dirty = true; }
     this.pushVeh(room, p); this.pushVehNet(room);
   }
   async vehLeave(room, p) {
     const reg = room.veh; p.garage = false;
+    if (FUEL.releaseFor(this.fuelLocks(room), p.userId)) this.pushVehNet(room);
     if (!reg || !p.driving) return;
-    const rec = reg.v[p.driving]; p.driving = null;
+    const rec = reg.v[p.driving]; p.driving = null; if (rec) FUEL.engineOff(rec, Date.now(), 0);
     if (rec) { const e = DL.exitSpot({ cfg: DEAL_CFG, blockedAt: (x, z) => this.vehBlockedAt(x, z) }, rec); p.x = e.x; p.z = e.z; p.y = heightAt(e.x, e.z); rec.at = Date.now(); }
     await DL.saveRegistry(this.repo, room); this.pushVehNet(room);
   }
@@ -1106,18 +1125,19 @@ var GameServer = class {
     if (room.vehMoved) {
       room.vehMoved = false;
       const l = [];
-      for (const o of room.players.values()) if (o.driving) { const r = room.veh.v[o.driving]; if (r) l.push([r.id, +r.x.toFixed(2), +r.z.toFixed(2), +r.yaw.toFixed(3), r.lights ? 1 : 0, +o.y.toFixed(2)]); }
+      for (const o of room.players.values()) if (o.driving) { const r = room.veh.v[o.driving]; if (r) l.push([r.id, +r.x.toFixed(2), +r.z.toFixed(2), +r.yaw.toFixed(3), r.lights ? 1 : 0, +o.y.toFixed(2), +r.fuel.toFixed(1), r.eng ? 1 : 0]); }
       if (l.length) { const text = JSON.stringify({ t: "vsnap", l }); for (const o of room.players.values()) o.conn.send(text); }
     }
+    if (room.fuelLocks && FUEL.expireLocks(FUEL_CFG, room.fuelLocks, Date.now())) this.pushVehNet(room);
     if (room.vehDirty && Date.now() - (room.vehSavedAt ?? 0) >= DEAL_CFG.net.saveMs) { room.vehSavedAt = Date.now(); void DL.saveRegistry(this.repo, room); }
   }
   async vehOp(room, p, msg) {
-    const reg = await DL.ensureRegistry(this.repo, room);
+    const reg = await this.regOf(room);
     const ctx = { cfg: DEAL_CFG, reg, p, now: Date.now(), maxMoney: MAX_MONEY, uuid: randomUUID, blockedAt: (x, z) => this.vehBlockedAt(x, z), driverOf: (vid) => this.vehDriver(room, vid) };
     const bad = (r) => this.result(p, false, r.message, r.code);
     let r;
     switch (msg.t) {
-      case "veh.sync": DL.reconcile(DEAL_CFG, reg, p); this.pushVeh(room, p); p.conn.send(JSON.stringify({ t: "vehnet", list: this.vehNetList(room) })); return;
+      case "veh.sync": DL.reconcile(DEAL_CFG, reg, p); this.pushVeh(room, p); p.conn.send(this.vehNetText(room)); return;
       case "veh.talk":
         r = DL.talkToClerk(ctx); if (!r.ok) return bad(r);
         p.garage = true; this.vehTeleport(p, r.teleport); this.pushVeh(room, p);
@@ -1128,6 +1148,7 @@ var GameServer = class {
         r = ({ "veh.buy": DL.buy, "veh.sell": DL.sell, "veh.claim": DL.claim, "veh.park": DL.park })[msg.t](ctx, msg);
         if (!r.ok) return bad(r);
         if (r.silent) { this.pushVeh(room, p); this.state(p); return; }        // طلب مكرر: لا شيء يتغير
+        if (r.rec) FUEL.ensureFuel(FUEL_CFG, r.rec);                              // كل مركبة جديدة لها خزان بنسبة البداية
         try { await this.savePlayer(room, p); }
         catch (e) {                                                              // لم يُحفظ الدفع: نتراجع عن كل شيء
           p.money = snapMoney; p.extra.veh = snapVeh;
@@ -1142,12 +1163,13 @@ var GameServer = class {
       case "veh.enter": {
         r = DL.enter(ctx, msg); if (!r.ok) return bad(r);
         p.driving = r.rec.id; p.garage = false; this.vehTeleport(p, r.seat); p.state = "sit";
+        FUEL.ensureFuel(FUEL_CFG, r.rec); FUEL.releaseVehicle(this.fuelLocks(room), r.rec.id); if (r.rec.fuel > 0.001) FUEL.engineOn(FUEL_CFG, r.rec, Date.now());      // المحرك يعمل عند الركوب إن وُجد وقود
         this.result(p, true, r.message); this.pushVeh(room, p); this.pushVehNet(room);
-        p.conn.send(JSON.stringify({ t: "vehres", op: "enter", ok: true, vid: r.rec.id, seat: r.seat })); return;
+        p.conn.send(JSON.stringify({ t: "vehres", op: "enter", ok: true, vid: r.rec.id, seat: r.seat, ...FUEL.fuelView(FUEL_CFG, r.rec) })); return;
       }
       case "veh.exit": {
         const rec = p.driving ? reg.v[p.driving] : null; if (!rec) return bad({ message: "لست داخل مركبة", code: "not_driving" });
-        r = DL.leave(ctx, rec); p.driving = null; p.state = "idle"; rec.at = Date.now();
+        r = DL.leave(ctx, rec); p.driving = null; p.state = "idle"; rec.at = Date.now(); FUEL.engineOff(rec, rec.at, 0);
         this.vehTeleport(p, r.teleport); await DL.saveRegistry(this.repo, room); await this.savePlayer(room, p).catch(() => {});
         this.result(p, true, r.message); this.pushVeh(room, p); this.pushVehNet(room);
         p.conn.send(JSON.stringify({ t: "vehres", op: "exit", ok: true, vid: rec.id, teleport: r.teleport })); return;
@@ -1155,6 +1177,29 @@ var GameServer = class {
       case "veh.lights": {
         const rec = p.driving ? reg.v[p.driving] : null; if (!rec) return;
         DL.setLights(rec, msg.on); room.vehMoved = true; room.vehDirty = true; this.pushVehNet(room); return;
+      }
+      case "veh.engine": {
+        const rec = p.driving ? reg.v[p.driving] : null; if (!rec) return bad({ message: "لست داخل مركبة", code: "not_driving" });
+        if (msg.on) { const e = FUEL.engineOn(FUEL_CFG, rec, ctx.now); if (!e.ok) return bad(e); } else FUEL.engineOff(rec, ctx.now, rec.sp || 0);
+        room.vehMoved = true; room.vehDirty = true;
+        p.conn.send(JSON.stringify({ t: "vehres", op: "engine", ok: true, on: !!rec.eng, ...FUEL.fuelView(FUEL_CFG, rec) })); return;
+      }
+      case "veh.fuel.open": {
+        const fctx = { ...ctx, fc: FUEL_CFG, dcfg: DEAL_CFG, locks: this.fuelLocks(room), currency: DEAL_CFG.currency };
+        r = FUEL.openPump(fctx, msg); if (!r.ok) return bad(r);
+        this.pushVehNet(room); p.conn.send(JSON.stringify({ t: "vehres", op: "fuelopen", ok: true, quote: r.quote })); return;
+      }
+      case "veh.fuel.close": { if (FUEL.closePump({ locks: this.fuelLocks(room), p })) this.pushVehNet(room); return; }
+      case "veh.fuel.buy": {
+        const fctx = { ...ctx, fc: FUEL_CFG, dcfg: DEAL_CFG, locks: this.fuelLocks(room), currency: DEAL_CFG.currency };
+        const snapMoney = p.money, snapVeh = structuredClone(DL.vehOf(p.extra)), lockSnap = [...fctx.locks.entries()];
+        r = FUEL.buyFuel(fctx, msg); if (!r.ok) return bad(r);
+        if (r.silent) { this.state(p); return; }
+        try { await this.savePlayer(room, p); }
+        catch (e) { p.money = snapMoney; p.extra.veh = snapVeh; r.rec.fuel = r.undo.prevFuel; fctx.locks.clear(); for (const [k, v] of lockSnap) fctx.locks.set(k, v); console.error("fuel save failed", e); return this.result(p, false, "تعذّر الحفظ، لم تتم العملية", "save_failed"); }
+        room.vehDirty = true; await DL.saveRegistry(this.repo, room);
+        this.result(p, true, r.message); this.state(p); this.pushVeh(room, p); this.pushVehNet(room);
+        p.conn.send(JSON.stringify({ t: "vehres", op: "fuelbuy", ok: true, vid: r.rec.id, liters: r.liters, cost: r.cost, ...FUEL.fuelView(FUEL_CFG, r.rec) })); return;
       }
       default: return bad({ message: "طلب غير معروف", code: "bad_request" });
     }
@@ -1325,10 +1370,14 @@ var GameServer = class {
   }
   async shutdown() {
     for (const t of this.timers) clearInterval(t);
-    for (const room of this.rooms.values()) for (const p of room.players.values()) {
-      await this.savePlayer(room, p).catch(() => {
-      });
-      p.conn.close(1001, "shutdown");
+    for (const room of this.rooms.values()) {
+      for (const p of room.players.values()) {
+        try { await this.vehLeave(room, p); } catch (e) { console.error("veh shutdown failed", e); }      // السائق ينزل والمحرك يُطفأ قبل الحفظ
+        await this.savePlayer(room, p).catch(() => {
+        });
+        p.conn.close(1001, "shutdown");
+      }
+      if (room.veh) await DL.saveRegistry(this.repo, room).catch(() => {});      // آخر مواضع المركبات ومستوى الوقود
     }
   }
 };

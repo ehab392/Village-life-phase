@@ -12,7 +12,7 @@
   const C = window.PG_DEAL_CFG, S = window.PG_Store;
   if (!C || !S) return;
   const SITE = C.site, YAW = SITE.root.yaw, YC = Math.round(Math.cos(YAW)), YS = Math.round(Math.sin(YAW));
-  const V = (window.PG_Veh = { cfg: C, cat: [], net: new Map(), money: 0, garage: false, driving: null, conn: null, pending: false });
+  const V = (window.PG_Veh = { cfg: C, cat: [], net: new Map(), money: 0, garage: false, driving: null, conn: null, pending: false, eng: { on: false, fuel: 0, tank: 0 }, pumps: [], netHooks: [], resHooks: [], hudProviders: [], frameHooks: [], vehTag: null });
   const SPEC = new Map(C.vehicles.map((v) => [v.id, v]));
   const worldOf = (lx, lz) => ({ x: SITE.root.x + lx * YC + lz * YS, z: SITE.root.z - lx * YS + lz * YC });
   const localOf = (x, z) => { const dx = x - SITE.root.x, dz = z - SITE.root.z; return { lx: dx * YC - dz * YS, lz: dx * YS + dz * YC }; };
@@ -175,14 +175,14 @@
     updateHudSoon();
   }
   function onVSnap(l) {
-    for (const [id, x, z, yaw, lights] of l) { if (V.driving === id) continue; const e = ents.get(id); if (!e) continue; const px = e.tx, pz = e.tz; e.tx = x; e.tz = z; e.tyaw = yaw; e.on = !!lights; e.steer = clamp(angDiff(yaw, e.yaw) * -6, -1, 1); const r = V.net.get(id); if (r) { r.x = x; r.z = z; r.yaw = yaw; } }
+    for (const [id, x, z, yaw, lights, , fuel, eng] of l) { const rr = V.net.get(id); if (rr && fuel !== undefined) { rr.fuel = fuel; rr.eng = eng; } if (V.driving === id) { if (fuel !== undefined) { V.eng.fuel = fuel; V.eng.on = !!eng; } continue; } const e = ents.get(id); if (!e) continue; const px = e.tx, pz = e.tz; e.tx = x; e.tz = z; e.tyaw = yaw; e.on = !!lights; e.steer = clamp(angDiff(yaw, e.yaw) * -6, -1, 1); const r = V.net.get(id); if (r) { r.x = x; r.z = z; r.yaw = yaw; } }
   }
 
   /* ===================== واجهة المستخدم ===================== */
   const css = document.createElement("style");
   css.textContent = `
   #pgd-hud{position:fixed;left:50%;bottom:18%;transform:translateX(-50%);z-index:60;display:none;direction:rtl;font-family:"Noto Sans Arabic","Segoe UI",Tahoma,sans-serif}
-  #pgd-hud button{background:linear-gradient(#ffcf6a,#e69b24);color:#2a1a00;border:0;border-radius:14px;padding:12px 22px;font:700 17px inherit;font-family:inherit;box-shadow:0 4px 14px #0008;touch-action:manipulation}
+  #pgd-hud button{display:block;margin:6px auto;background:linear-gradient(#ffcf6a,#e69b24);color:#2a1a00;border:0;border-radius:14px;padding:12px 22px;font:700 17px inherit;font-family:inherit;box-shadow:0 4px 14px #0008;touch-action:manipulation}
   #pgd-ui{position:fixed;inset:0;z-index:70;display:none;direction:rtl;font-family:"Noto Sans Arabic","Segoe UI",Tahoma,sans-serif;color:#fff;pointer-events:none}
   #pgd-ui .top{position:absolute;top:0;left:0;right:0;display:flex;justify-content:space-between;align-items:center;padding:10px 14px;background:linear-gradient(#000c,#0000);pointer-events:auto}
   #pgd-ui .top b{font-size:19px} #pgd-ui .money{background:#0008;border:1px solid #ffd36a;border-radius:20px;padding:5px 14px;color:#ffd36a;font-weight:700}
@@ -210,7 +210,7 @@
   #pgd-drive .spd{position:absolute;top:100px;left:50%;transform:translateX(-50%);background:#000a;color:#ffd36a;border-radius:16px;padding:4px 18px;font:800 22px inherit;font-family:inherit}`;
   document.head.appendChild(css);
   const el = (tag, id, html) => { const e = document.createElement(tag); if (id) e.id = id; if (html) e.innerHTML = html; document.body.appendChild(e); return e; };
-  const hud = el("div", "pgd-hud", "<button id=pgd-hudbtn></button>");
+  const hud = el("div", "pgd-hud", "<button id=pgd-hudbtn></button><button id=pgd-hudbtn2 style=\"display:none\"></button>");
   const ui = el("div", "pgd-ui", `<div class=top><span class=money id=pgd-money></span><b>🚗 ${C.storeName}</b><button class=x id=pgd-close>إغلاق ✕</button></div><div class=panel><div class=row><button class=nav id=pgd-next>›</button><div class=card id=pgd-card></div><button class=nav id=pgd-prev>‹</button></div><div class=dots id=pgd-dots></div></div><div class=conf id=pgd-conf><div><p id=pgd-ctext></p><button id=pgd-cyes style="background:#27ae60;color:#fff">تأكيد</button><button id=pgd-cno style="background:#555;color:#fff">إلغاء</button></div></div>`);
   const drv = el("div", "pgd-drive", `<div class=spd id=pgd-spd>0</div><div class="pad l"><div class=b id=pgd-L>◀</div><div class=b id=pgd-R>▶</div></div><div class="pad r"><div class=b id=pgd-G>▲</div><div class=b id=pgd-B>▼</div></div><div class=side><div class=b id=pgd-LT>💡</div><div class=b id=pgd-EX>🚪</div></div>`);
   if ("ontouchstart" in window) document.body.classList.add("pgd-touch");
@@ -249,7 +249,7 @@
   window.addEventListener("keydown", (e) => { if (ui.style.display === "block") { if (e.code === "Escape") closeUI(true); else if (e.code === "ArrowRight") $("pgd-prev").click(); else if (e.code === "ArrowLeft") $("pgd-next").click(); } });
 
   /* ===================== الأزرار قرب الموظف والمركبة ===================== */
-  let hudT = 0; const updateHudSoon = () => { hudT = 0; };
+  let hudAlt = null; let hudT = 0; const updateHudSoon = () => { hudT = 0; };
   function hudFrame(dt) {
     hudT -= dt; if (hudT > 0) return; hudT = 0.2;
     let a = null;
@@ -258,19 +258,25 @@
       if (dc < SITE.clerkRange + 0.4) a = { label: "التحدث مع موظف المعرض (E)", run: () => send({ t: "veh.talk" }) };
       else for (const r of V.net.values()) {
         if (r.owner !== V.myId || r.st !== "out" || r.driver) continue;
-        const sp = SPEC.get(r.type); if (sp && dist2(S.pos.x, S.pos.z, r.x, r.z) < sp.dims.hl + 2.2) { a = { label: "ركوب " + sp.name + " (E)", run: () => send({ t: "veh.enter", vid: r.id }) }; break; }
+        const sp = SPEC.get(r.type); if (sp && dist2(S.pos.x, S.pos.z, r.x, r.z) < sp.dims.hl + 2.2) { a = { label: "ركوب " + sp.name + " (E)" + (V.vehTag ? V.vehTag(r) : ""), run: () => send({ t: "veh.enter", vid: r.id }) }; break; }
       }
     }
-    hudAct = a; hud.style.display = a ? "block" : "none"; if (a) $("pgd-hudbtn").textContent = a.label;
+    let b = null;      // زر ثانوي من وحدات أخرى (مثل التزود بالوقود) يظهر مع زر الركوب بدل أن يخفيه
+    if (S.pos && ui.style.display !== "block") for (const f of V.hudProviders) { try { b = f(S.pos); } catch (e) { b = null; } if (b) break; }
+    const main = a || b, alt = a && b ? b : null;
+    hudAct = main; hudAlt = alt; hud.style.display = main ? "block" : "none"; if (main) $("pgd-hudbtn").textContent = main.label;
+    const b2 = $("pgd-hudbtn2"); b2.style.display = alt ? "block" : "none"; if (alt) b2.textContent = alt.label;
   }
   $("pgd-hudbtn").onclick = () => { if (hudAct) hudAct.run(); };
-  window.addEventListener("keydown", (e) => { if (e.repeat) return; if (e.code === "KeyE") { if (V.driving) exitCar(); else if (hudAct) hudAct.run(); } else if (e.code === "KeyF" && V.driving) exitCar(); else if (e.code === "KeyL" && V.driving) toggleLights(); });
+  $("pgd-hudbtn2").onclick = () => { if (hudAlt) hudAlt.run(); };
+  window.addEventListener("keydown", (e) => { if (e.repeat) return; if (e.code === "KeyE") { if (V.driving) { if (hudAct && hudAct.fuel) hudAct.run(); else exitCar(); } else if (hudAct) hudAct.run(); } else if (e.code === "KeyF" && V.driving) exitCar(); else if (e.code === "KeyL" && V.driving) toggleLights(); else if (e.code === "KeyK" && V.driving) toggleEngine(); });
 
   /* ===================== القيادة ===================== */
   const K = { L: false, R: false, G: false, B: false, hand: false }, keys = new Set();
   const bindBtn = (id, key) => { const b = $(id), on = (v) => (e) => { e.preventDefault(); K[key] = v; b.classList.toggle("on", v); }; b.addEventListener("pointerdown", on(true)); for (const ev of ["pointerup", "pointercancel", "pointerleave"]) b.addEventListener(ev, on(false)); };
   bindBtn("pgd-L", "L"); bindBtn("pgd-R", "R"); bindBtn("pgd-G", "G"); bindBtn("pgd-B", "B");
   const exitCar = () => { if (V.driving && !V.exiting) { V.exiting = true; send({ t: "veh.exit" }); setTimeout(() => (V.exiting = false), 1500); } };
+  const toggleEngine = () => send({ t: "veh.engine", on: !V.eng.on });
   const toggleLights = () => { const r = V.net.get(V.driving); if (!r) return; r.lights = !r.lights; const e = ents.get(r.id); if (e) e.on = r.lights; send({ t: "veh.lights", on: r.lights }); };
   $("pgd-EX").onclick = exitCar; $("pgd-LT").onclick = toggleLights;
   window.addEventListener("keydown", (e) => { keys.add(e.code); if (V.driving && (e.code === "Space" || e.code.startsWith("Arrow"))) e.preventDefault(); });
@@ -316,6 +322,7 @@
   function drivePre(dt, H, c) {
     if (!V.driving || !DR.e) return;
     const sp = DR.sp, d = sp.drive, inp = inputOf(H), ang = d.maxSteerDeg * Math.PI / 180, now = performance.now();
+    if (!V.eng.on) inp.th = 0;      // المحرك مطفأ أو الوقود نفد: لا تسارع ولا رجوع؛ المركبة تنزلق وتتوقف بالاحتكاك (والفرامل اليدوية تعمل)
     if (lastSeat && Math.hypot(c.pos.x - lastSeat.x, c.pos.z - lastSeat.z) > 0.8) {      // الخادم صحّح موضعي: نعيد المركبة إلى هناك ونوقفها ولا نكرر الموضع المرفوض
       const o = { x: Math.cos(DR.yaw) * sp.seat.x + Math.sin(DR.yaw) * sp.seat.z, z: -Math.sin(DR.yaw) * sp.seat.x + Math.cos(DR.yaw) * sp.seat.z };
       DR.x = c.pos.x - o.x; DR.z = c.pos.z - o.z; DR.v = 0; lastSeat = null;
@@ -374,7 +381,7 @@
   // أثناء المرآب: لا حركة ولا نظر ولا تفاعل للعبة
   V.guard = function (H) { if (ui.style.display === "block" && H) { H.moveX = 0; H.moveY = 0; H.lookDX = 0; H.lookDY = 0; H.jump = false; H.interact = false; H.sit = false; H.view = false; } };
   function frame(dt) {
-    siteFrame(dt); hudFrame(dt);
+    siteFrame(dt); hudFrame(dt); for (const f of V.frameHooks) { try { f(dt); } catch (e) {} }
     for (const e of ents.values()) place(e, dt);
   }
 
@@ -384,16 +391,18 @@
       V.cat = l.cat || []; V.garage = !!l.garage; V.pending = false; clearTimeout(V.pt);
       if (l.me) V.myId = l.me;
       if (V.driving && !l.driving) leaveDrive(); if (ui.style.display === "block") renderUI();
-    } else if (l.t === "vehnet") onVehNet(l.list || []);
+    } else if (l.t === "vehnet") { onVehNet(l.list || []); if (l.pumps) V.pumps = l.pumps; if (V.driving) { const r = V.net.get(V.driving); if (r && r.fuel !== undefined) { V.eng.fuel = r.fuel; V.eng.tank = r.tank; } } }
     else if (l.t === "vsnap") onVSnap(l.l || []);
     else if (l.t === "vehres") {
       V.pending = false;
       if (l.op === "talk" && l.ok) { V.garage = true; if (l.teleport && drvPlayerRef()) drvPlayerRef().yaw = l.teleport.yaw + Math.PI; openUI(); }
-      else if (l.op === "enter" && l.ok) startDrive(l.vid, l.seat);
+      else if (l.op === "enter" && l.ok) { V.eng.on = !!l.eng; V.eng.fuel = l.fuel; V.eng.tank = l.tank; startDrive(l.vid, l.seat); }
+      else if (l.op === "engine" && l.ok) { V.eng.on = !!l.on; if (l.fuel !== undefined) V.eng.fuel = l.fuel; }
       else if (l.op === "exit") leaveDrive();
       else if (l.op === "claim" && l.ok) closeUI(true);
       if (ui.style.display === "block") renderUI();
     }
+    for (const f of V.netHooks) { try { f(l); } catch (e) { console.warn(e); } }
   };
   const prevNet = S.onNet;
   S.onNet = function (l) { if (l && (l.t === "veh" || l.t === "vehnet" || l.t === "vsnap" || l.t === "vehres")) return V.onNet(l); return prevNet && prevNet.apply(S, arguments); };
@@ -405,5 +414,6 @@
   S.attach = function (g, T, hf) { if (prevAttach) prevAttach.apply(S, arguments); TH = T; group = g; heightFn = hf || S.heightFn; V.T = T; if (V.pendingList) { const l = V.pendingList; V.pendingList = null; onVehNet(l); } };
   V.setMyId = (id) => { V.myId = id; };
   const prevResult = S.onResult; S.onResult = function (l) { if (prevResult) prevResult.apply(S, arguments); if (l && V.pending) { V.pending = false; if (ui.style.display === "block") renderUI(); } };
-  V.worldOf = worldOf; V.localOf = localOf; V.siteRootY = () => (siteRoot ? siteRoot.position.y : null);
+  V.worldOf = worldOf; V.localOf = localOf; V.send = send; V.SPEC = SPEC; V.toggleEngine = toggleEngine; V.rid = rid; V.fmt = fmt; V.clamp = clamp; V.gy = gy; V.DR = DR; V.exitCar = exitCar; V.gameUi = gameUi;
+  V.getScene = () => ({ TH, group }); V.siteRootY = () => (siteRoot ? siteRoot.position.y : null);
 })();

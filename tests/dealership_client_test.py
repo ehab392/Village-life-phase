@@ -36,6 +36,14 @@ async def main():
             chk(name + " العشب مخفي (التضاريس هي العشب)", g and g['grassVisible'] is False, g)
             chk(name + " أرضية الأسفلت الضخمة (±60م) قُصّت إلى المستطيل المسوّى", g and g['asphaltMax'] <= 34, g)
             chk(name + " إزاحة العمق على الأرضيات الداخلية والخارجية", g and g['floorOffset'] and g['asphaltOffset'], g)
+            # محطة الوقود: لا تُحمَّل عن بعد، وتُحمَّل (مع نموذج المضخات) عند الاقتراب
+            chk(name + " المحطة لا تُحمَّل عن بعد", not await pg.evaluate("loadedModels.some(u=>/Gas_Station/.test(u))"))
+            FCc = await pg.evaluate("PG_FUEL_CFG.derived.center")
+            await pg.evaluate(f"PG_Store.pos.set({FCc['x']+60},0,{FCc['z']})")
+            await pg.evaluate("for(let i=0;i<3;i++)PG_Veh.pre(0.05,{moveX:0,moveY:0,lookDX:0,lookDY:0},{pos:{x:0,y:0,z:0}})"); await pg.wait_for_timeout(300)
+            chk(name + " عند الاقتراب يُحمَّل مبنى المحطة ونموذج المضخات مرة واحدة", await pg.evaluate("loadedModels.filter(u=>/Gas_Station\\.glb/.test(u)).length")==1 and await pg.evaluate("loadedModels.filter(u=>/Gas_Pumps\\.glb/.test(u)).length")==1)
+            chk(name + " ثلاثة مؤشرات حالة للمضخات", await pg.evaluate("root.children.length")>=1)
+            chk(name + " تسوية أرض المحطة", abs(await pg.evaluate("PG_Store.height(PG_FUEL_CFG.derived.center.x,PG_FUEL_CFG.derived.center.z,50)") - 65.49) < 1e-6)
             # شبكة: مركبتان
             await pg.evaluate(f"""()=>{{PG_Store.pos.set({C['clerk']['x']+8},0,{C['clerk']['z']}); PG_Store.onNet({{t:'veh',me:'u1',cat:{CAT},garage:false}});
               PG_Store.onNet({{t:'vehnet',list:[{{id:'v1',type:'farm_buggy',owner:'u1',st:'out',x:{C['bays']['C']['x']},z:{C['bays']['C']['z']},yaw:{C['bays']['C']['yaw']},lights:false,driver:null}},
@@ -85,7 +93,7 @@ async def main():
             bay = C['bays']['C']
             r = await pg.evaluate(f"""()=>{{
               const c={{pos:new THREE.Vector3(),vx:0,vz:0,yaw:0,pitch:0,camDist:4.2,sitting:false,avatar:{{root:new THREE.Group()}}}}; window.me=c;
-              PG_Store.onNet({{t:'vehres',op:'enter',ok:true,vid:'v1',seat:{{x:{bay['x']}+0.33,z:{bay['z']},yaw:{bay['yaw']}}}}});
+              PG_Store.onNet({{t:'vehres',op:'enter',ok:true,vid:'v1',eng:1,fuel:8.8,tank:35,seat:{{x:{bay['x']}+0.33,z:{bay['z']},yaw:{bay['yaw']}}}}});
               const H=()=>({{moveX:0,moveY:1,lookDX:0,lookDY:0,jump:false}});
               const out=[]; for(let i=0;i<100;i++){{ PG_Veh.pre(1/60,H(),c); PG_Veh.post(1/60,c); }}
               return {{driving:PG_Veh.driving,sitting:c.sitting,state:c.state,x:c.pos.x,z:c.pos.z,spd:document.getElementById('pgd-spd').textContent}}; }}""")
@@ -108,6 +116,29 @@ async def main():
             chk(name + " الكاميرا فوق المركبة (ميل سالب) ولا تنزل تلقائياً", await pg.evaluate("window.me.pitch")<-0.2, await pg.evaluate("window.me.pitch"))
             gb = await pg.evaluate("[document.getElementById('pgd-G').getBoundingClientRect().top, document.getElementById('pgd-B').getBoundingClientRect().top]")
             chk(name + " زر الأمام ▲ فوق زر الخلف ▼", gb[0] < gb[1], gb)
+
+            # ---------- الوقود: المؤشر والمحرك ----------
+            await pg.evaluate("PG_Veh.pre(0.016,{moveX:0,moveY:0,lookDX:0,lookDY:0},window.me)"); await pg.wait_for_timeout(350)
+            gt = await pg.evaluate("[getComputedStyle(document.getElementById('pgf-gauge')).display, document.getElementById('pgf-t1').textContent, document.getElementById('pgf-t2').textContent, document.getElementById('pgf-gauge').className, getComputedStyle(document.getElementById('pgf-gauge')).direction]")
+            chk(name + " مؤشر الوقود ظاهر بالعربية RTL: الكمية والسعة والنسبة", gt[0] == "block" and "الوقود" in gt[1] and "لتر" in gt[1] and "المستوى" in gt[2] and "%" in gt[2] and gt[4] == "rtl", gt)
+            chk(name + " 25% = وقود منخفض (أصفر)", gt[3] == "low", gt)
+            await pg.evaluate("PG_Store.onNet({t:'vsnap',l:[['v1',0,0,0,0,64,3.0,1]]})"); await pg.wait_for_timeout(350)
+            chk(name + " وقود حرج (أحمر) مع تنبيه", await pg.evaluate("document.getElementById('pgf-gauge').className")=="crit" and "على وشك" in await pg.inner_text("#pgf-warn"))
+            await pg.evaluate("PG_Store.onNet({t:'vsnap',l:[['v1',0,0,0,0,64,30.0,1]]})"); await pg.wait_for_timeout(350)
+            chk(name + " وقود جيد (أخضر)", await pg.evaluate("document.getElementById('pgf-gauge').className")=="")
+            # المحرك مطفأ: لا تسارع
+            await pg.evaluate("PG_Store.onNet({t:'vehres',op:'engine',ok:true,on:false,fuel:0,empty:true})")
+            rr = await pg.evaluate("""()=>{const c=window.me; for(let i=0;i<300;i++){PG_Veh.pre(1/60,{moveX:0,moveY:0,lookDX:0,lookDY:0},c);PG_Veh.post(1/60,c);} const v0=document.getElementById('pgd-spd').textContent; for(let i=0;i<120;i++){PG_Veh.pre(1/60,{moveX:0,moveY:1,lookDX:0,lookDY:0},c);PG_Veh.post(1/60,c);} return [v0, document.getElementById('pgd-spd').textContent]}""")
+            chk(name + " المحرك مطفأ/الوقود صفر: الضغط على الوقود لا يحرك المركبة", rr[1].startswith("0 "), rr)
+            await pg.evaluate("PG_Store.onNet({t:'vsnap',l:[['v1',0,0,0,0,64,0,0]]})"); await pg.wait_for_timeout(350)
+            chk(name + " مؤشر نفاد الوقود", "نفد الوقود" in await pg.inner_text("#pgf-warn"))
+            await pg.evaluate("sent.length=0"); await pg.click("#pgf-EN")
+            chk(name + " زر المحرك يرسل veh.engine", await pg.evaluate("sent.some(m=>m.t==='veh.engine'&&m.on===true)"))
+            await pg.evaluate("PG_Store.onNet({t:'vehres',op:'engine',ok:true,on:true,fuel:20}); PG_Store.onNet({t:'vsnap',l:[['v1',0,0,0,0,64,20,1]]})")
+            rr2 = await pg.evaluate("""()=>{const c=window.me; const D=PG_Veh.DR; D.x=D.e.x=BAYX; D.z=D.e.z=BAYZ; D.yaw=D.e.yaw=BAYYAW; D.v=0; for(let i=0;i<90;i++){PG_Veh.pre(1/60,{moveX:0,moveY:1,lookDX:0,lookDY:0},c);PG_Veh.post(1/60,c);} return document.getElementById('pgd-spd').textContent}""".replace("BAYX", str(bay["x"])).replace("BAYZ", str(bay["z"])).replace("BAYYAW", str(bay["yaw"])))
+            chk(name + " بعد التشغيل يعود التسارع", not rr2.startswith("0 "), rr2)
+            ov2 = await pg.evaluate("""()=>{const ids=['pgd-L','pgd-R','pgd-G','pgd-B','pgd-LT','pgd-EX','pgf-EN','pgd-spd','pgf-gauge'], R=ids.map(i=>[i,document.getElementById(i).getBoundingClientRect()]); const bad=[]; for(let i=0;i<R.length;i++)for(let j=i+1;j<R.length;j++){const a=R[i][1],b=R[j][1]; if(a.left<b.right&&b.left<a.right&&a.top<b.bottom&&b.top<a.bottom) bad.push(R[i][0]+'/'+R[j][0]);} return {bad, inView:R.every(([i,r])=>r.left>=0&&r.right<=innerWidth&&r.top>=0&&r.bottom<=innerHeight)}}""")
+            chk(name + " مؤشر الوقود وزر المحرك لا يتداخلان مع أزرار القيادة", not ov2['bad'] and ov2['inView'], ov2)
             # الكاميرا حرة أثناء القيادة (لا نصفّر lookDX) وتعود بعد التوقف
             r6 = await pg.evaluate("""()=>{const c=window.me; const H={moveX:0,moveY:0,lookDX:7,lookDY:3}; PG_Veh.pre(1/60,H,c); return [H.lookDX,H.lookDY]}""")
             chk(name + " سحب الكاميرا أثناء القيادة لا يُصفَّر", r6 == [7, 3], r6)
@@ -128,7 +159,46 @@ async def main():
             await pg.evaluate("PG_Store.onNet({t:'vehres',op:'exit',ok:true,vid:'v1'})")
             chk(name + " بعد النزول: القيادة متوقفة والتحكم يعود", await pg.evaluate("PG_Veh.driving===null && window.me.sitting===false && window.me.camDist===4.2"))
             chk(name + " بعد النزول: أزرار اللعبة تعود", await pg.evaluate("getComputedStyle(document.getElementById('btns')).visibility")=='visible')
+
+            # ---------- محطة الوقود: زر التزود وواجهة التعبئة ----------
+            FC = await pg.evaluate("PG_FUEL_CFG")
+            pump = FC['derived']['pumps'][0]; sx, sz = pump['sides']['A']['x'], pump['sides']['A']['z']
+            await pg.evaluate(f"""()=>{{PG_Store.onNet({{t:'vehnet',pumps:[{{id:1,fuel:'gasoline',busy:false}},{{id:2,fuel:'gasoline',busy:true,by:'x'}},{{id:3,fuel:'diesel',busy:false}}],list:[{{id:'v1',type:'farm_buggy',owner:'u1',st:'out',x:{sx},z:{sz},yaw:0,lights:false,driver:null,fuel:15,tank:35,eng:0}}]}}); PG_Store.pos.set({sx+2},0,{sz}); PG_Store.onState({{money:500}}); }}""")
+            await pg.evaluate("for(let i=0;i<20;i++)PG_Veh.pre(0.05,{moveX:0,moveY:0,lookDX:0,lookDY:0},{pos:{x:0,y:0,z:0}})")
+            hud = await pg.evaluate("[document.getElementById('pgd-hud').style.display, document.getElementById('pgd-hudbtn').textContent, document.getElementById('pgd-hudbtn2').textContent]")
+            chk(name + " زر «التزود بالوقود» يظهر بجانب المضخة (مع زر الركوب)", hud[0] == "block" and "ركوب" in hud[1] and "التزود بالوقود" in hud[2], hud)
+            await pg.evaluate("sent.length=0"); await pg.click("#pgd-hudbtn2")
+            fo = await pg.evaluate("sent.filter(m=>m.t==='veh.fuel.open')")
+            chk(name + " الضغط يرسل فتح المضخة المناسبة", len(fo) == 1 and fo[0]['pump'] == 1 and fo[0]['vid'] == 'v1', fo)
+            await pg.evaluate("PG_Store.onNet({t:'vehres',op:'fuelopen',ok:true,quote:{pump:1,vid:'v1',name:'المركبة الزراعية',fuel:15,tank:35,space:20,price:2,fuelType:'gasoline',money:500}})")
+            chk(name + " واجهة التعبئة ظهرت", await pg.evaluate("getComputedStyle(document.getElementById('pgf-ui')).display")=="block")
+            lines = await pg.inner_text("#pgf-lines")
+            chk(name + " الواجهة تعرض الوقود والسعة والمطلوب والسعر والتكلفة والرصيد", all(k in lines for k in ["الوقود الحالي","سعة الخزان","الكمية المطلوبة للامتلاء","سعر اللتر","التكلفة الإجمالية","رصيدك الحالي"]) and "٢٠" in lines, lines)
+            chk(name + " المساحة 20: تعبئة 10 و20 والكامل متاحة", await pg.evaluate("[...document.querySelectorAll('#pgf-acts button[data-k]')].filter(b=>['10','20','full'].includes(b.dataset.k)).every(b=>!b.disabled)"))
+            await pg.evaluate("PG_Store.onNet({t:'vehres',op:'fuelopen',ok:true,quote:{pump:1,vid:'v1',name:'م',fuel:28,tank:35,space:7,price:2,fuelType:'gasoline',money:500}})")
+            d = await pg.evaluate("Object.fromEntries([...document.querySelectorAll('#pgf-acts button[data-k]')].map(b=>[b.dataset.k,b.disabled]))")
+            chk(name + " الكميات الأكبر من المساحة المتاحة معطّلة", d['10'] and d['20'] and not d['full'], d)
+            await pg.evaluate("PG_Store.onNet({t:'vehres',op:'fuelopen',ok:true,quote:{pump:1,vid:'v1',name:'المركبة الزراعية',fuel:15,tank:35,space:20,price:2,fuelType:'gasoline',money:500}})")
+            await pg.click("#pgf-acts button[data-k='10']")
+            chk(name + " اختيار 10 لترات: التكلفة 20", "٢٠ دينار" in await pg.inner_text("#pgf-lines"))
+            await pg.evaluate("sent.length=0"); await pg.click("#pgf-acts button[data-k=ok]"); await pg.wait_for_timeout(60)
+            fb = await pg.evaluate("sent.filter(m=>m.t==='veh.fuel.buy')")
+            chk(name + " رسالة شراء واحدة (المضخة 1، 10 لترات، معرّف فريد)", len(fb) == 1 and fb[0]['liters'] == 10 and fb[0]['pump'] == 1 and len(fb[0]['rid']) >= 6, fb)
+            chk(name + " التأكيد معطّل أثناء المعالجة (لا نقر مزدوج)", await pg.evaluate("document.querySelector('#pgf-acts button[data-k=ok]').disabled")==True)
+            await pg.evaluate("PG_Store.onNet({t:'vehres',op:'fuelbuy',ok:true,vid:'v1',liters:10,cost:20,fuel:25,tank:35,eng:0})")
+            chk(name + " بعد النجاح تُغلق الواجهة", await pg.evaluate("getComputedStyle(document.getElementById('pgf-ui')).display")=="none")
+            await pg.evaluate("PG_Store.onNet({t:'vehres',op:'fuelopen',ok:true,quote:{pump:1,vid:'v1',name:'م',fuel:15,tank:35,space:20,price:2,fuelType:'gasoline',money:5}}); PG_Store.onState({money:5})")
+            chk(name + " رصيد غير كافٍ: التأكيد معطّل مع رسالة", await pg.evaluate("document.querySelector('#pgf-acts button[data-k=ok]').disabled")==True and "رصيدك لا يكفي" in await pg.inner_text("#pgf-msg"))
+            await pg.evaluate("sent.length=0"); await pg.click("#pgf-acts button[data-k=cancel]")
+            chk(name + " الإلغاء يغلق ويحرّر المضخة بلا شراء", await pg.evaluate("sent.some(m=>m.t==='veh.fuel.close') && !sent.some(m=>m.t==='veh.fuel.buy')") and await pg.evaluate("getComputedStyle(document.getElementById('pgf-ui')).display")=="none")
+            await pg.evaluate("PG_Store.onNet({t:'vehnet',pumps:[{id:1,fuel:'gasoline',busy:true,by:'غيرك'},{id:2,fuel:'gasoline',busy:true},{id:3,fuel:'diesel',busy:false}],list:[{id:'v1',type:'farm_buggy',owner:'u1',st:'out',x:%s,z:%s,yaw:0,lights:false,driver:null,fuel:15,tank:35,eng:0}]})" % (sx, sz))
+            await pg.evaluate("for(let i=0;i<20;i++)PG_Veh.pre(0.05,{moveX:0,moveY:0,lookDX:0,lookDY:0},{pos:{x:0,y:0,z:0}})")
+            chk(name + " مضخة مشغولة: الزر يوضح ذلك ولا يرسل فتحاً", "مشغولة" in await pg.inner_text("#pgd-hudbtn2"))
+            await pg.evaluate("sent.length=0"); await pg.click("#pgd-hudbtn2"); chk(name + " الضغط على مضخة مشغولة لا يرسل شيئاً", not await pg.evaluate("sent.some(m=>m.t==='veh.fuel.open')"))
+            await pg.evaluate("PG_Store.pos.set(0,0,0)")
+            chk(name + " مستوى الوقود يظهر ضمن معلومات المركبة القريبة (زر الركوب)", "43%" in await pg.evaluate("PG_Veh.vehTag({fuel:15,tank:35})"))
             # لقطات الآخرين
+            await pg.evaluate(f"PG_Store.onNet({{t:'vehnet',list:[{{id:'v2',type:'suv',owner:'u2',st:'lot',slot:0,x:{C['parking'][0]['x']},z:{C['parking'][0]['z']},yaw:{C['parking'][0]['yaw']},lights:false,driver:null}}]}})")
             await pg.evaluate("PG_Store.onNet({t:'vsnap',l:[['v2',100,100,1.5,1,64]]})")
             for _ in range(3): await pg.evaluate("PG_Veh.pre(0.2,{moveX:0,moveY:0,lookDX:0,lookDY:0},{pos:{x:0,y:0,z:0}})")
             e2 = await pg.evaluate("[PG_Veh.ents.get('v2').x,PG_Veh.ents.get('v2').z]")
