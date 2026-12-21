@@ -203,7 +203,7 @@
   function ensureRoads() {
     if (X.roads || X._loading) return;
     X._loading = true;
-    fetch("world_roads_v2.json?v=4").then((r) => r.json()).then((j) => {
+    fetch("world_roads_v2.json?v=5").then((r) => r.json()).then((j) => {
       X.roads = j.roads || []; X.graph = buildGraph(X.roads); X._loading = false; X.routeData = null; X._dirty = true;
     }).catch(() => { X._loading = false; });
   }

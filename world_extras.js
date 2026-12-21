@@ -430,7 +430,7 @@
     const markMat = new THREE.MeshLambertMaterial({ vertexColors: true, polygonOffset: true, polygonOffsetFactor: -5, polygonOffsetUnits: -5 });
     const SHOULDER = [0.42, 0.38, 0.31];                      // كتف الطريق: تربة/حصى قبل العشب
     let seed = 0;
-    const markCells = new Map();
+    const markCells = new Map(), PLAZAS = data.plazas || [];
     /** علامات الطريق (طبقة مرئية فقط، بلا تصادم): خط وسطي متقطع، خطان جانبيان متصلان، وآثار إطارات خفيفة */
     function addMarkings(road, rows, p, n, sd) {
       const hw = road.w / 2, WHITE = [0.90, 0.90, 0.86], TIRE = [0.27, 0.27, 0.28];
@@ -449,13 +449,13 @@
       };
       for (let i = 0; i < n - 1; i++) {
         const mx = (p[i * 2] + p[i * 2 + 2]) / 2, mz = (p[i * 2 + 1] + p[i * 2 + 3]) / 2;
+        if (PLAZAS.some((q) => Math.hypot(mx - q.x, mz - q.z) < q.r + 4)) continue;      // لا علامات فوق رصيف الساحة
         const key = Math.floor(mx / CELL) + "," + Math.floor(mz / CELL);
         let c = markCells.get(key);
         if (!c) markCells.set(key, c = { quads: [], y: 0.135, x0: 1e9, x1: -1e9, z0: 1e9, z1: -1e9 });
         if (curvy[i] || i % 3 === 0) strip(i, 0, 0.16, curvy[i] ? [0.93, 0.82, 0.25] : WHITE, c);   // متقطع في المستقيم، متصل أصفر في المنعطف
         if (road.stop && ((road.stop[0] && i === 2) || (road.stop[1] && i === n - 4))) stopBar(i, c);   // خط توقف قبل التقاطع
         strip(i, -hw * 0.80, 0.14, WHITE, c); strip(i, hw * 0.80, 0.14, WHITE, c);   // خطان جانبيان
-        if (hash(sd + i * 3.1) > 0.35) { strip(i, -hw * 0.28, 0.5, TIRE, c); strip(i, hw * 0.28, 0.5, TIRE, c); }   // آثار إطارات متقطعة
         for (const q of c.quads.slice(-6)) for (const V of q.slice(0, 4)) { c.x0 = Math.min(c.x0, V[0]); c.x1 = Math.max(c.x1, V[0]); c.z0 = Math.min(c.z0, V[1]); c.z1 = Math.max(c.z1, V[1]); }
       }
     }
@@ -569,7 +569,7 @@
         lods = await Promise.all([0, 1, 2].map((t) => Promise.all([0, 1, 2].map((l) => loadModel(THREE, "/houses/" + FILES[t] + (l ? "_LOD" + l : "") + ".glb")))));
       } catch (e) { console.warn("[world_extras] house models unavailable, using the simple village:", e); lods = null; MODELS = null; }
       try {
-        const r = await fetch("/world_roads_v2.json?v=4");
+        const r = await fetch("/world_roads_v2.json?v=5");
         if (r.ok) roadData = await r.json();
       } catch (e) { console.warn("[world_extras] roads unavailable:", e); roadData = null; }
       try {

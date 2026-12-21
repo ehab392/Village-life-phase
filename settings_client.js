@@ -118,12 +118,11 @@
   const css = document.createElement("style");
   css.textContent = `
   #pg-gfx-btn{display:none!important}
-  #pg-gear{position:fixed;z-index:6;left:max(var(--edge,10px),env(safe-area-inset-left));top:calc(max(var(--edge,10px),env(safe-area-inset-top)) + 8px);width:42px;height:42px;border-radius:50%;display:none;align-items:center;justify-content:center;touch-action:manipulation}
+  #pg-gear{position:fixed;z-index:6;left:max(var(--edge,10px),env(safe-area-inset-left));top:calc(max(var(--edge,10px),env(safe-area-inset-top)) + 8px);width:clamp(44px,8.5vmin,54px);height:clamp(44px,8.5vmin,54px);border-radius:50%;display:none;flex-direction:column;align-items:center;justify-content:center;gap:1px;touch-action:manipulation}
   body:has(#touch-ui:not([hidden])) #pg-gear{top:calc(max(var(--edge,10px),env(safe-area-inset-top)) + clamp(44px,8.5vmin,54px) + 14px)}
-  #pg-gear svg{width:56%;height:56%}
-  #pg-set{position:fixed;inset:0;z-index:9100;background:rgba(0,0,0,.55);display:none;align-items:center;justify-content:center;padding:10px;direction:rtl;font:14px/1.5 ${FONT};color:#fff}
+    #pg-set{position:fixed;inset:0;z-index:9100;background:rgba(0,0,0,.55);display:none;align-items:center;justify-content:center;padding:10px;direction:rtl;font:14px/1.5 ${FONT};color:#fff}
   #pg-set.on{display:flex}
-  #pg-set .box{width:min(460px,100%);max-height:min(88vh,640px);overflow:auto;background:#142218;border:1.5px solid rgba(224,176,74,.85);border-radius:16px;box-shadow:0 10px 40px rgba(0,0,0,.6);overscroll-behavior:contain}
+  #pg-set .box{width:min(460px,100%);max-height:min(calc(100dvh - 20px),640px);overflow:auto;touch-action:pan-y;-webkit-overflow-scrolling:touch;background:#142218;border:1.5px solid rgba(224,176,74,.85);border-radius:16px;box-shadow:0 10px 40px rgba(0,0,0,.6);overscroll-behavior:contain}
   #pg-set .hd{display:flex;align-items:center;gap:8px;padding:11px 14px;background:linear-gradient(180deg,#1f4a2a,#0f2a17);border-bottom:1px solid rgba(224,176,74,.45);position:sticky;top:0;z-index:2}
   #pg-set .hd b{flex:1;font-size:17px}
   #pg-set .x{width:40px;height:40px;border-radius:50%;border:1.5px solid rgba(224,176,74,.7);background:rgba(255,255,255,.08);color:#fff;font-size:18px;cursor:pointer}
@@ -176,7 +175,8 @@
   const mk = (tag, cls, html, parent) => { const e = document.createElement(tag); if (cls) e.className = cls; if (html !== undefined) e.innerHTML = html; if (parent) parent.appendChild(e); return e; };
 
   /* ---------- زر الترس ---------- */
-  const gear = mk("button", "gbtn", '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3.2"/><path d="M12 2.8v2.6M12 18.6v2.6M2.8 12h2.6M18.6 12h2.6M5.5 5.5l1.9 1.9M16.6 16.6l1.9 1.9M18.5 5.5l-1.9 1.9M7.4 16.6l-1.9 1.9"/></svg>', document.body);
+  const GEAR = "M19.14 12.94c.04-.3.06-.61.06-.94 0-.32-.02-.64-.07-.94l2.03-1.58a.49.49 0 0 0 .12-.61l-1.92-3.32a.49.49 0 0 0-.59-.22l-2.39.96c-.5-.38-1.03-.7-1.62-.94l-.36-2.54a.48.48 0 0 0-.48-.41h-3.84c-.24 0-.43.17-.47.41l-.36 2.54c-.59.24-1.13.57-1.62.94l-2.39-.96c-.22-.08-.47 0-.59.22L2.74 8.87c-.12.21-.08.47.12.61l2.03 1.58c-.05.3-.09.63-.09.94s.02.64.07.94l-2.03 1.58a.49.49 0 0 0-.12.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.05.24.24.41.48.41h3.84c.24 0 .44-.17.47-.41l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32c.12-.22.07-.47-.12-.61l-2.01-1.58zM12 15.6c-1.98 0-3.6-1.62-3.6-3.6s1.62-3.6 3.6-3.6 3.6 1.62 3.6 3.6-1.62 3.6-3.6 3.6z";
+  const gear = mk("button", "gbtn", `<svg viewBox="0 0 24 24" aria-hidden="true" style="fill:currentColor;stroke:none;width:46%;height:46%"><path d="${GEAR}"/></svg><span style="font-size:10px;line-height:1">الإعدادات</span>`, document.body);
   gear.id = "pg-gear"; gear.type = "button"; gear.setAttribute("aria-label", "الإعدادات"); gear.title = "الإعدادات";
   const hudEl = $("hud");
   const gearVis = () => { gear.style.display = hudEl && !hudEl.hidden ? "flex" : "none"; };

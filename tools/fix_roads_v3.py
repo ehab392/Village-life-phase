@@ -226,6 +226,7 @@ def main(check=False):
     log.append(f"طرق بخطوط توقف عند التقاطع: {nstop}")
     for r in roads: setpts(r, r["_P"]); r.pop("_P", None)
     # الترتيب: الفروع نفسها، لا تغيير في الفهارس القديمة (الجديد في النهاية)
+    data["plazas"] = [{"x": q["x"], "z": q["z"], "r": q["r"]} for q in v["plazas"]]      # لتجنّب رسم علامات الطريق فوق رصيف الساحات
     if not check:
         data["v"] = 3 if data.get("v", 2) < 3 else data["v"]
         json.dump(data, open(SRC, "w"), separators=(",", ":"))
