@@ -179,29 +179,51 @@ def main(check=False):
         q = L["_P"][1]; best = min(range(len(ring) - 1), key=lambda i: hyp(ring[i][0] - q[0], ring[i][1] - q[1]))
         L["_P"][1] = ring[best]
     roads.extend(links); log.append(f"وصلات الساحة: حلقة + {nspur} فرع")
-    # ---- 4) ممر مدخل متجر المزرعة ----
-    obs, L, W = obstacles(); door = W(L["door"]["lx"], L["door"]["lz"]); front = (door[0] + 4.5, door[1])       # واجهة المتجر نحو +x
+    # ---- 4) ممرات مداخل المنشآت (لكل منشأة لا يصلها طريق) ----
+    obs, L, W = obstacles()
+    try:
+        import subprocess
+        subprocess.run(["node", os.path.join(ROOT, "tools", "dump_obstacles.mjs")], check=True, capture_output=True)
+        ow = json.load(open(os.path.join(ROOT, "tools", "obstacles_world.json")))
+        for grp in ow.values():
+            for (x, z, hw, hd) in grp: obs.append((x, z, 2 * hw, 2 * hd, 0.0))
+    except Exception as e: log.append("تحذير: تعذّر تحميل عوائق المنشآت: " + str(e))
     G = Grid(roads, SKIP_JOIN + ("path",))
-    cand = []
-    for ang in [a * 0.2 for a in range(-8, 9)]:
-        for dist in range(10, 80, 4):
-            x, z = front[0] + dist * math.cos(ang), front[1] + dist * math.sin(ang)
-            d, rj, (seg, t), q = G.nearest(x, z, maxd=6, only=lambda o: o["k"] in ("village", "main", "lane", "dirt", "dirt2"))
-            if rj is None or d > 3: continue
-            cand.append((hyp(q[0] - front[0], q[1] - front[1]), rj, seg, q))
-    cand.sort(key=lambda c: c[0]); lane = None
-    for (dl, rj, seg, q) in cand[:60]:
-        clear = all(not rect_hit(front[0] + (q[0] - front[0]) * k / 20, front[1] + (q[1] - front[1]) * k / 20, obs, 1.6) for k in range(1, 20))
-        if clear: lane = (rj, seg, q, dl); break
-    if lane:
-        rj, seg, q, dl = lane; Q = roads[rj]["_P"]
-        qq = (round(q[0], 2), round(q[1], 2))
-        if hyp(Q[seg][0] - q[0], Q[seg][1] - q[1]) > NEAR_V and hyp(Q[seg + 1][0] - q[0], Q[seg + 1][1] - q[1]) > NEAR_V: Q.insert(seg + 1, qq)
-        mid = ((door[0] + qq[0]) / 2, (door[1] + qq[1]) / 2)
-        P = [(round(door[0] + 1.0, 2), round(door[1], 2)), (round(front[0], 2), round(front[1], 2)), (round((front[0] + qq[0]) / 2, 2), round((front[1] + qq[1]) / 2, 2)), qq]
-        roads.append({"k": "lane", "w": 4.2, "p": [c for q2 in P for c in q2], "_P": P, "to": "farm_store", "note": "مدخل متجر المزرعة"})
-        log.append(f"ممر متجر المزرعة: {round(dl)}م إلى الطريق {rj} ({roads[rj]['k']})")
-    else: log.append("تحذير: لم يوجد ممر خالٍ لمتجر المزرعة")
+    def lane_for(name, start, dirs, wid=4.2, reach=90):
+        """أقصر خط مستقيم من نقطة المدخل إلى أقرب طريق صالح للمركبات لا يمر بعائق (منزل/جدار/حاجز)"""
+        cand = []
+        for ang in dirs:
+            for dist in range(8, reach, 3):
+                x, z = start[0] + dist * math.cos(ang), start[1] + dist * math.sin(ang)
+                d, rj, (seg, t), q = G.nearest(x, z, maxd=6, only=lambda o: o["k"] in ("village", "main", "lane", "dirt", "dirt2"))
+                if rj is None or d > 3: continue
+                cand.append((hyp(q[0] - start[0], q[1] - start[1]), rj, seg, q))
+        cand.sort(key=lambda c: c[0])
+        for (dl, rj, seg, q) in cand[:120]:
+            if all(not rect_hit(start[0] + (q[0] - start[0]) * k / 24, start[1] + (q[1] - start[1]) * k / 24, obs, 1.4) for k in range(2, 24)):
+                Q = roads[rj]["_P"]; qq = (round(q[0], 2), round(q[1], 2))
+                if hyp(Q[seg][0] - q[0], Q[seg][1] - q[1]) > NEAR_V and hyp(Q[seg + 1][0] - q[0], Q[seg + 1][1] - q[1]) > NEAR_V: Q.insert(seg + 1, qq)
+                P = [(round(start[0], 2), round(start[1], 2)), (round((start[0] + qq[0]) / 2, 2), round((start[1] + qq[1]) / 2, 2)), qq]
+                roads.append({"k": "lane", "w": wid, "p": [c for q2 in P for c in q2], "_P": P, "to": name, "note": "مدخل " + name})
+                log.append(f"ممر {name}: {round(dl)}م إلى الطريق {rj} ({roads[rj]['k']})"); return True
+        log.append(f"تحذير: لم يوجد ممر خالٍ لـ {name}"); return False
+    door = W(L["door"]["lx"], L["door"]["lz"]); front = (door[0] + 4.5, door[1])
+    G = Grid(roads, SKIP_JOIN + ("path",))
+    full = [a * math.pi / 12 for a in range(24)]
+    lane_for("farm_store", front, [a * 0.2 for a in range(-8, 9)])
+    G = Grid(roads, SKIP_JOIN + ("path",)); lane_for("build_store", (75.0, -2.0), full)     # باب متجر البناء (70.5,-2) يواجه +x
+    G = Grid(roads, SKIP_JOIN + ("path",)); lane_for("dealer_garage", (108.5, 91.0), full, wid=5.0)     # مخرج ساحة وقوف المعرض الشرقية (المركبات تظهر في المواقف عند x≈101)
+    # ---- 5) أطراف تلتقي بطريق آخر ← خط توقف عندها (village/main) ----
+    G = Grid(roads, SKIP_JOIN + ("path", "walk", "parking", "link")); nstop = 0
+    for ri, r in enumerate(roads):
+        r.pop("stop", None)
+        if r["k"] not in ("village", "main") or r.get("closed"): continue
+        fl = []
+        for end in (0, -1):
+            x, z = r["_P"][end]; d, rj, _, _ = G.nearest(x, z, excl=ri, maxd=8)
+            fl.append(bool(rj is not None and d <= 6))
+        if any(fl): r["stop"] = fl; nstop += 1
+    log.append(f"طرق بخطوط توقف عند التقاطع: {nstop}")
     for r in roads: setpts(r, r["_P"]); r.pop("_P", None)
     # الترتيب: الفروع نفسها، لا تغيير في الفهارس القديمة (الجديد في النهاية)
     if not check:

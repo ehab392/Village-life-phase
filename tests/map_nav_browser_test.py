@@ -24,7 +24,7 @@ var V={{x:118,z:-66}},PG_STORE_LAYOUT=null;
 {fns}
 window.PG_Extras={{houses:[],drawMapRoads(){{}},drawMapHouse(){{}}}};
 </script>
-<script src="/store_layout.js"></script><script src="/dealership_config.js"></script><script src="/fuel_config.js"></script>
+<script src="/store_layout.js"></script><script src="/dealership_config.js"></script><script src="/fuel_config.js"></script><script src="/build_store_config.js"></script>
 <script src="/map_nav.js"></script></body></html>"""
 class H(http.server.SimpleHTTPRequestHandler):
     def __init__(s, *a, **k): super().__init__(*a, directory=ROOT, **k)
@@ -63,6 +63,8 @@ async def main():
             facs = await pg.evaluate("PG_MapX.facilities().map(f=>({id:f.id,kind:f.kind,name:f.name,x:f.x,z:f.z}))")
             kinds = {f["kind"] for f in facs}
             chk(name + " المنشآت الأربع موجودة (متجر المزرعة/البناء/المعرض/المحطة)", kinds >= {"farm", "build", "car", "fuel"}, facs)
+            bs = [f for f in facs if f["id"] == "buildstore"]
+            chk(name + " متجر المعدات ومواد البناء الحقيقي (64,-2) على الخريطة بجانب المتجر القديم", len(bs) == 1 and bs[0]["x"] == 64 and bs[0]["z"] == -2 and any(f["id"] == "shop_build" for f in facs), facs)
             real = await pg.evaluate("({s:PG_STORE_LAYOUT.root,d:PG_DEAL_CFG.site.root,f:PG_FUEL_CFG.station.root})")
             byk = {f["kind"]: f for f in facs}
             chk(name + " إحداثيات المنشآت = إحداثيات الجذر الحقيقي", byk["farm"]["x"] == real["s"]["x"] and byk["car"]["z"] == real["d"]["z"] and byk["fuel"]["x"] == real["f"]["x"], (facs, real))
@@ -85,6 +87,9 @@ async def main():
                         a, c = allb[i][1], allb[j][1]
                         if allb[i][0] == "I" and allb[j][0] == "I": continue
                         if abs(a["x"] - c["x"]) * 2 < a["w"] + c["w"] and abs(a["y"] - c["y"]) * 2 < a["h"] + c["h"]: overlaps.append((k, allb[i][0], allb[j][0]))
+            await pg.evaluate("document.getElementById('map-all').click()"); await pg.wait_for_timeout(250); 
+            for _ in range(14): await pg.evaluate("document.getElementById('map-zout').click()")
+            await pg.wait_for_timeout(250); await pg.screenshot(path=f"/tmp/mapout_{name}.png")
             chk(name + " لا تداخل بين الأسماء/الأيقونات على 6 مستويات تكبير", not overlaps, overlaps[:5])
             # الضغط على أيقونة المتجر
             await pg.evaluate("document.getElementById('map-all').click()")

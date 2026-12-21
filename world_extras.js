@@ -372,6 +372,31 @@
     lane:    { c: [0.57, 0.49, 0.37], y: 0.14 },
   };
   const GRASS = [0.30, 0.40, 0.21];
+  // ---- ارتفاع سطح الطريق للمركبات (عرض فقط؛ لا يمسّ فيزياء المركبات ولا الخادم) ----
+  const LIFT_Y = { main: 0.10, village: 0.11, parking: 0.12, dirt2: 0.12, dirt: 0.13, lane: 0.14 };
+  let liftIdx = null, liftFor = null;
+  function roadLiftAt(x, z) {
+    if (!roadData) return 0;
+    if (liftFor !== roadData) {
+      liftFor = roadData; liftIdx = new Map();
+      roadData.roads.forEach((r, ri) => {
+        if (!LIFT_Y[r.k]) return; const p = r.p, pad = r.w * 0.59 + 1;
+        for (let i = 0; i + 3 < p.length; i += 2) {
+          const x0 = Math.floor((Math.min(p[i], p[i + 2]) - pad) / 32), x1 = Math.floor((Math.max(p[i], p[i + 2]) + pad) / 32), z0 = Math.floor((Math.min(p[i + 1], p[i + 3]) - pad) / 32), z1 = Math.floor((Math.max(p[i + 1], p[i + 3]) + pad) / 32);
+          for (let a = x0; a <= x1; a++) for (let b = z0; b <= z1; b++) { const k = a * 100003 + b; let l = liftIdx.get(k); if (!l) liftIdx.set(k, l = []); l.push(ri, i); }
+        }
+      });
+    }
+    const l = liftIdx.get(Math.floor(x / 32) * 100003 + Math.floor(z / 32)); if (!l) return 0;
+    let best = 0;
+    for (let n = 0; n < l.length; n += 2) {
+      const r = roadData.roads[l[n]], p = r.p, i = l[n + 1], dx = p[i + 2] - p[i], dz = p[i + 3] - p[i + 1], L2 = dx * dx + dz * dz;
+      let t = L2 ? ((x - p[i]) * dx + (z - p[i + 1]) * dz) / L2 : 0; t = t < 0 ? 0 : t > 1 ? 1 : t;
+      const d = Math.hypot(x - p[i] - dx * t, z - p[i + 1] - dz * t), lim = r.w * 0.59;     // نصف عرض الشريط المرسوم = 1.18 × نصف العرض
+      if (d < lim + 1.0) { const v = LIFT_Y[r.k] * Math.min(1, (lim + 1.0 - d) / 1.0); if (v > best) best = v; }
+    }
+    return best;
+  }
   const CELL = 128;
 
   function hash(i) { const s = Math.sin(i * 127.1 + 311.7) * 43758.5453; return s - Math.floor(s); }
@@ -414,15 +439,24 @@
         const A = offAt(i, o - w / 2), B = offAt(i, o + w / 2), C = offAt(i + 1, o - w / 2), D = offAt(i + 1, o + w / 2);
         cell.quads.push([A, B, C, D, col]);
       };
+      // انحناء كل مقطع: في المنعطفات يكون الخط الوسطي متصلاً أصفر (ممنوع التجاوز) وفي المستقيمات متقطعاً
+      const curvy = new Uint8Array(n);
+      for (let i = 1; i < n - 1; i++) { const ax = p[i * 2] - p[i * 2 - 2], az = p[i * 2 + 1] - p[i * 2 - 1], bx = p[i * 2 + 2] - p[i * 2], bz = p[i * 2 + 3] - p[i * 2 + 1], la = Math.hypot(ax, az), lb = Math.hypot(bx, bz); if (la > 0.01 && lb > 0.01 && (ax * bx + az * bz) / (la * lb) < 0.985) for (let k = i - 2; k <= i + 1; k++) if (k >= 0 && k < n) curvy[k] = 1; }
+      const stopBar = (i, cell) => {      // خط توقف عرضي (≈0.5م) على عرض الطريق
+        const lerp = (a2, b2, t) => [a2[0] + (b2[0] - a2[0]) * t, a2[1] + (b2[1] - a2[1]) * t];
+        const A = offAt(i, -hw * 0.8), B = offAt(i, hw * 0.8), A2 = offAt(i + 1, -hw * 0.8), B2 = offAt(i + 1, hw * 0.8);
+        cell.quads.push([A, B, lerp(A, A2, 0.16), lerp(B, B2, 0.16), WHITE]);
+      };
       for (let i = 0; i < n - 1; i++) {
         const mx = (p[i * 2] + p[i * 2 + 2]) / 2, mz = (p[i * 2 + 1] + p[i * 2 + 3]) / 2;
         const key = Math.floor(mx / CELL) + "," + Math.floor(mz / CELL);
         let c = markCells.get(key);
-        if (!c) markCells.set(key, c = { quads: [], y: 0.17, x0: 1e9, x1: -1e9, z0: 1e9, z1: -1e9 });
-        if (i % 3 === 0) strip(i, 0, 0.16, WHITE, c);                 // خط وسطي متقطع (≈3م خط / 6م فراغ)
+        if (!c) markCells.set(key, c = { quads: [], y: 0.135, x0: 1e9, x1: -1e9, z0: 1e9, z1: -1e9 });
+        if (curvy[i] || i % 3 === 0) strip(i, 0, 0.16, curvy[i] ? [0.93, 0.82, 0.25] : WHITE, c);   // متقطع في المستقيم، متصل أصفر في المنعطف
+        if (road.stop && ((road.stop[0] && i === 2) || (road.stop[1] && i === n - 4))) stopBar(i, c);   // خط توقف قبل التقاطع
         strip(i, -hw * 0.80, 0.14, WHITE, c); strip(i, hw * 0.80, 0.14, WHITE, c);   // خطان جانبيان
         if (hash(sd + i * 3.1) > 0.35) { strip(i, -hw * 0.28, 0.5, TIRE, c); strip(i, hw * 0.28, 0.5, TIRE, c); }   // آثار إطارات متقطعة
-        for (const q of c.quads.slice(-5)) for (const V of q.slice(0, 4)) { c.x0 = Math.min(c.x0, V[0]); c.x1 = Math.max(c.x1, V[0]); c.z0 = Math.min(c.z0, V[1]); c.z1 = Math.max(c.z1, V[1]); }
+        for (const q of c.quads.slice(-6)) for (const V of q.slice(0, 4)) { c.x0 = Math.min(c.x0, V[0]); c.x1 = Math.max(c.x1, V[0]); c.z0 = Math.min(c.z0, V[1]); c.z1 = Math.max(c.z1, V[1]); }
       }
     }
     for (const road of data.roads) {
@@ -520,6 +554,8 @@
     hpush,
     vhHeight,
     setModels(j) { MODELS = j && j.models ? j.models : j; },
+    /** ارتفاع شريط الأسفلت فوق الأرض عند (x,z) بالمتر (0 خارج الطريق، تدرّج 1م عند الحافة). تستعمله المركبات (عرضاً فقط) لتلامس العجلات سطح الطريق لا الأرض تحته. */
+    roadLift(x, z) { return roadLiftAt(x, z); },
     setLodScale(k) { lodScale = k; lastX = 1e9; },
     get roads() { return roadData ? roadData.roads : null; },
     get roadStats() { return roadsCtl ? roadsCtl.stat : null; },
@@ -533,11 +569,11 @@
         lods = await Promise.all([0, 1, 2].map((t) => Promise.all([0, 1, 2].map((l) => loadModel(THREE, "/houses/" + FILES[t] + (l ? "_LOD" + l : "") + ".glb")))));
       } catch (e) { console.warn("[world_extras] house models unavailable, using the simple village:", e); lods = null; MODELS = null; }
       try {
-        const r = await fetch("/world_roads_v2.json?v=3");
+        const r = await fetch("/world_roads_v2.json?v=4");
         if (r.ok) roadData = await r.json();
       } catch (e) { console.warn("[world_extras] roads unavailable:", e); roadData = null; }
       try {
-        const r = await fetch("/village_v2.json");
+        const r = await fetch("/village_v2.json?v=2");
         if (r.ok) villageData = await r.json();
       } catch (e) { console.warn("[world_extras] village props unavailable:", e); villageData = null; }
       api.modelsReady = !!lods;

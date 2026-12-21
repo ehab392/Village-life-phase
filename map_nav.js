@@ -191,6 +191,8 @@
       if (!s || s.id === "farm") continue;
       add("shop_" + s.id, s.id === "build" ? "build" : "shop", s.name || "متجر", s.x, s.z, { pri: 4 });
     }
+    const B = root.PG_BUILD_CFG;       // متجر المعدات ومواد البناء (FARM & BUILDING SUPPLY): مبناه الحقيقي عند site.root
+    if (B && B.site && B.site.root) add("buildstore", "build", B.storeNameAr || B.storeName || "متجر المعدات ومواد البناء", B.site.root.x, B.site.root.z, { pri: 5, desc: "FARM & BUILDING SUPPLY: معدات ومواد البناء والمناشير وأدوات المنشآت." });
     const D = root.PG_DEAL_CFG; if (D && D.site && D.site.root) add("dealer", "car", D.storeName || "معرض السيارات", D.site.root.x, D.site.root.z, { pri: 5 });
     const F = root.PG_FUEL_CFG; if (F && F.station && F.station.root) add("fuel", "fuel", F.storeName || "محطة الوقود", F.station.root.x, F.station.root.z, { pri: 5 });
     return out;
@@ -201,7 +203,7 @@
   function ensureRoads() {
     if (X.roads || X._loading) return;
     X._loading = true;
-    fetch("world_roads_v2.json?v=3").then((r) => r.json()).then((j) => {
+    fetch("world_roads_v2.json?v=4").then((r) => r.json()).then((j) => {
       X.roads = j.roads || []; X.graph = buildGraph(X.roads); X._loading = false; X.routeData = null; X._dirty = true;
     }).catch(() => { X._loading = false; });
   }
@@ -224,6 +226,20 @@
       c.putImageData(img, 0, 0);
     } catch (e) { /* التلوين تحسين بصري فقط */ }
     return canvas;
+  };
+
+  /* ---------- خلفية الخريطة: بحر/أفق متدرج بنقش خفيف (بلاط 128px يُنشأ مرة واحدة) + ظل وإطار للعالم ---------- */
+  let bgTile = null;
+  X.background = (ctx, W, H, x0, y0, size) => {
+    const g = ctx.createRadialGradient(W / 2, H / 2, Math.min(W, H) * 0.15, W / 2, H / 2, Math.max(W, H) * 0.8);
+    g.addColorStop(0, "#1b3a4a"); g.addColorStop(1, "#0c1a24"); ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+    if (!bgTile) {
+      bgTile = document.createElement("canvas"); bgTile.width = bgTile.height = 128; const c = bgTile.getContext("2d");
+      c.strokeStyle = "rgba(255,255,255,.045)"; c.lineWidth = 1;
+      for (let i = -128; i < 256; i += 16) { c.beginPath(); c.moveTo(i, 0); c.lineTo(i + 128, 128); c.stroke(); }
+    }
+    ctx.fillStyle = ctx.createPattern(bgTile, "repeat"); ctx.save(); ctx.translate((x0 * 0.3) % 128, (y0 * 0.3) % 128); ctx.fillRect(-128, -128, W + 256, H + 256); ctx.restore();
+    ctx.save(); ctx.shadowColor = "rgba(0,0,0,.55)"; ctx.shadowBlur = 24; ctx.fillStyle = "#13222d"; ctx.fillRect(x0, y0, size, size); ctx.restore();   // ظل العالم
   };
 
   /* ---------- رسم الطرق: غلاف + أولويات حسب التكبير ---------- */

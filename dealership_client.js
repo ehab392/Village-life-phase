@@ -21,6 +21,7 @@
   const angDiff = (a, b) => Math.atan2(Math.sin(a - b), Math.cos(a - b));
   let TH = null, group = null, heightFn = null;
   const gy = (x, z) => (heightFn ? heightFn(x, z) : SITE.groundY);
+  const gv = (x, z) => gy(x, z) + (window.PG_Extras && window.PG_Extras.roadLift ? window.PG_Extras.roadLift(x, z) : 0);   // سطح الأسفلت المرسوم: العجلات تلامسه لا الأرض تحته (عرض فقط)
   const dist2 = (ax, az, bx, bz) => Math.hypot(ax - bx, az - bz);
   const toast = (m) => { try { (window.PG_Store.toast || window.PG_toast || (() => {}))(m); } catch (e) {} };
 
@@ -154,7 +155,7 @@
     const full = d < 70;
     if (full) attachModel(e);
     const showModel = full && e.model; if (e.model) e.model.visible = !!showModel; e.proxy.visible = !showModel;
-    const w = wheelPts(sp, e.x, e.z, e.yaw), hF = (gy(w.fl.x, w.fl.z) + gy(w.fr.x, w.fr.z)) / 2, hR = (gy(w.rl.x, w.rl.z) + gy(w.rr.x, w.rr.z)) / 2, hL = (gy(w.fl.x, w.fl.z) + gy(w.rl.x, w.rl.z)) / 2, hRt = (gy(w.fr.x, w.fr.z) + gy(w.rr.x, w.rr.z)) / 2;
+    const w = wheelPts(sp, e.x, e.z, e.yaw), hF = (gv(w.fl.x, w.fl.z) + gv(w.fr.x, w.fr.z)) / 2, hR = (gv(w.rl.x, w.rl.z) + gv(w.rr.x, w.rr.z)) / 2, hL = (gv(w.fl.x, w.fl.z) + gv(w.rl.x, w.rl.z)) / 2, hRt = (gv(w.fr.x, w.fr.z) + gv(w.rr.x, w.rr.z)) / 2;
     e.root.position.set(e.x, (hF + hR) / 2, e.z); e.root.rotation.set(-Math.atan2(hF - hR, sp.wheelbase), e.yaw, Math.atan2(hL - hRt, sp.track));
     // دوران العجلات حسب المسافة
     const mv = (e.x - e.lastX) * Math.sin(e.yaw) + (e.z - e.lastZ) * Math.cos(e.yaw); e.lastX = e.x; e.lastZ = e.z;
