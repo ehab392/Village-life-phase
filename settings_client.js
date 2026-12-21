@@ -87,6 +87,8 @@
     { id: "G", sel: "#pgd-G", label: "تسارع ▲", base: "74px" }, { id: "B", sel: "#pgd-B", label: "فرامل/رجوع ▼", base: "74px" },
     { id: "LT", sel: "#pgd-LT", label: "الإضاءة 💡", base: "60px" }, { id: "EX", sel: "#pgd-EX", label: "النزول 🚪", base: "60px" },
     { id: "EN", sel: "#pgf-EN", label: "المحرك 🔑", base: "60px" },
+    { id: "GA", sel: "#pgf-gauge", label: "عدّاد الوقود ⛽", kind: "zoom", force: true, min: 0.6, max: 1.5 },
+    { id: "SP", sel: "#pgd-spd", label: "عدّاد السرعة", kind: "zoom", force: true, min: 0.6, max: 1.6 },
   ];
   CHAR[0].label = "عصا الحركة"; VEH[0].label = "التوجيه يساراً ◀"; VEH[1].label = "التوجيه يميناً ▶";
   const GROUPS = { char: CHAR, veh: VEH };
@@ -100,6 +102,7 @@
       const L = P.layout[g + "_" + o]; if (!L) continue;
       for (const d of GROUPS[g]) {
         const v = L[d.id]; if (!v) continue;
+        if (d.kind === "zoom") { css += `${d.sel}{position:fixed!important;left:clamp(10%,${(v.x * 100).toFixed(2)}%,90%)!important;top:clamp(5%,${(v.y * 100).toFixed(2)}%,95%)!important;right:auto!important;bottom:auto!important;translate:-50% -50%!important;transform:none!important;margin:0!important;zoom:${v.s.toFixed(3)}}\n`; continue; }
         const w = d.nosize ? "" : `--pgw:calc(${d.base} * ${v.s.toFixed(3)});width:var(--pgw)!important;height:var(--pgw)!important;`;
         const half = d.nosize ? "80px" : "calc(var(--pgw) / 2)";
         css += `${d.sel}{position:fixed!important;${w}left:clamp(calc(${half} + 4px),${(v.x * 100).toFixed(2)}%,calc(100% - ${half} - 4px))!important;top:clamp(calc(${d.nosize ? "22px" : half} + 4px),${(v.y * 100).toFixed(2)}%,calc(100% - ${d.nosize ? "22px" : half} - 4px))!important;right:auto!important;bottom:auto!important;translate:-50% -50%!important;margin:0!important;grid-area:auto!important;${d.id === "card" ? "transform:none!important;" : ""}}\n`;
@@ -159,6 +162,7 @@
   #pg-edit{position:fixed;inset:0;z-index:9200;display:none;direction:rtl;font:14px/1.4 ${FONT};color:#fff;background:rgba(10,18,12,.82);background-image:linear-gradient(rgba(255,255,255,.05) 1px,transparent 1px),linear-gradient(90deg,rgba(255,255,255,.05) 1px,transparent 1px);background-size:40px 40px;touch-action:none;user-select:none;-webkit-user-select:none}
   #pg-edit.on{display:block}
   #pg-edit .bt{position:absolute;top:max(8px,env(safe-area-inset-top));left:max(112px,calc(50% - 170px));width:min(340px,calc(100vw - 124px));display:flex;flex-wrap:wrap;gap:6px;justify-content:center;align-items:center;background:rgba(0,0,0,.72);border:1.5px solid rgba(224,176,74,.7);border-radius:14px;padding:7px 8px;z-index:5;box-sizing:border-box}
+  #pg-edit .bt.bot{top:auto;bottom:max(8px,env(safe-area-inset-bottom))}
   #pg-edit .bt .ti{flex:1 0 100%;text-align:center;line-height:1.3}#pg-edit .bt .ti b{display:block;font-size:15px}#pg-edit .bt .ti span{font-size:11.5px;opacity:.85}
   #pg-edit .bt button{min-height:42px;padding:0 10px;border-radius:11px;border:1.5px solid rgba(224,176,74,.6);background:rgba(255,255,255,.08);color:#fff;font:inherit;font-weight:700;cursor:pointer;touch-action:manipulation}
   #pg-edit .bt button.gold{background:#e0b04a;color:#1b1405;border-color:#f4d98a}
@@ -213,7 +217,7 @@
     // 3) 4) تخصيص الأزرار
     for (const [id, ic, title, g] of [["char", "🕹️", "تخصيص أزرار الشخصية", "char"], ["veh", "🚗", "تخصيص أزرار السيارة", "veh"]]) {
       sec(id, ic, title, (b) => {
-        mk("div", "note", g === "char" ? "حرّك عصا الحركة وأزرار القفز والمنظور والحقيبة والجلوس والانحناء والخريطة والتفاعل وغيّر أحجامها. لوحة السيارة مستقلة عن لوحة الشخصية." : "حرّك أزرار التوجيه والتسارع والفرامل والإضاءة والمحرك والنزول وغيّر أحجامها. لا يتغير عمل الأزرار.", b);
+        mk("div", "note", g === "char" ? "حرّك عصا الحركة وأزرار القفز والمنظور والحقيبة والجلوس والانحناء والخريطة والتفاعل وغيّر أحجامها. لوحة السيارة مستقلة عن لوحة الشخصية." : "حرّك أزرار التوجيه والتسارع والفرامل والإضاءة والمحرك والنزول، وعدّاد الوقود وعدّاد السرعة، وغيّر أحجامها. لا يتغير عمل الأزرار.", b);
         const e = mk("button", "btn gold", "فتح شاشة التخصيص", b); e.type = "button"; e.onclick = () => openEditor(g);
         const r = mk("button", "btn", "إعادة ضبط هذا القسم", b); r.type = "button"; r.onclick = () => { delete P.layout[g + "_l"]; delete P.layout[g + "_p"]; persist(); applyLayout(); toast("أُعيد الوضع الافتراضي"); };
       });
@@ -278,12 +282,15 @@
     const gx = $("btns"), gxv = gx ? gx.style.visibility : ""; if (gx) gx.style.visibility = "hidden";
     const cardEl = $("card"), cardWasHidden = cardEl && cardEl.hidden; if (cardEl && cardWasHidden) { cardEl.hidden = false; cardEl.style.visibility = "hidden"; if (!cardEl.firstChild) cardEl.textContent = "تفاعل"; }
     styleEl.disabled = true; const vw = root.innerWidth, vh = root.innerHeight;
+    const forced = [];
+    for (const d of list) if (d.force) { const el = document.querySelector(d.sel); forced.push([el, el.style.display, el.style.visibility]); el.style.display = "block"; el.style.visibility = "hidden"; }
     for (const d of list) {
       const el = document.querySelector(d.sel), r = el.getBoundingClientRect();
       const w = r.width || (d.id === "joy" ? 130 : d.nosize ? 150 : 60), h = r.height || (d.nosize ? 44 : w);
       out[d.id] = { x: r.width ? (r.left + r.width / 2) / vw : 0.5, y: r.width ? (r.top + r.height / 2) / vh : 0.85, w, h, html: el.innerHTML };
     }
     styleEl.disabled = false;
+    for (const [el, dsp, vis] of forced) { el.style.display = dsp; el.style.visibility = vis; }
     for (const [el, vals, props] of saved) { if (props === "hidden") el.hidden = vals; else props.forEach((p, i) => { el.style[p] = vals[i]; }); }
     if (gx) gx.style.visibility = gxv; if (cardEl && cardWasHidden) { cardEl.hidden = true; cardEl.style.visibility = ""; if (cardEl.textContent === "تفاعل") cardEl.textContent = ""; }
     return { list, out };
@@ -297,13 +304,14 @@
     const title = g === "char" ? "تخصيص أزرار الشخصية" : "تخصيص أزرار السيارة";
     const bt = mk("div", "bt", `<div class="ti"><b>${title}</b><span>اضغط مطولاً على أي زر ثم اسحبه · اختر الزر لتغيير حجمه</span></div>`, edEl);
     const sz = mk("label", "sz", 'الحجم <input type="range" min="50" max="180" value="100" disabled><output>—</output>', bt), si = sz.querySelector("input"), so = sz.querySelector("output");
-    const bs = mk("button", "gold", "حفظ التعديلات", bt), br = mk("button", "", "إعادة الوضع الافتراضي", bt), bc = mk("button", "", "إلغاء", bt);
+    const bs = mk("button", "gold", "حفظ التعديلات", bt), br = mk("button", "", "إعادة الوضع الافتراضي", bt), bc = mk("button", "", "إلغاء", bt), bm = mk("button", "", "⇅", bt);
+    bm.title = "نقل الشريط للأعلى/للأسفل"; bm.setAttribute("aria-label", "نقل شريط الأدوات"); bm.style.minWidth = "42px"; bm.onclick = () => { bt.classList.toggle("bot"); };
     const msg = mk("div", "msg", "", edEl);
     const flash = (t) => { msg.textContent = t; msg.style.display = "block"; clearTimeout(flash.t); flash.t = setTimeout(() => { msg.style.display = "none"; }, 2200); };
     const items = [];
     for (const d of list) {
-      const df = out[d.id], c = cur[d.id], it = { d, df, x: c ? c.x : df.x, y: c ? c.y : df.y, s: c ? c.s : 1, el: mk("div", "px" + (d.id === "joy" || ["jump", "view", "inv", "sit", "bend", "put", "map"].includes(d.id) ? "" : d.nosize ? " card" : " sq"), "", edEl) };
-      it.el.innerHTML = d.id === "joy" ? '<div class="lb">عصا الحركة</div>' : d.id === "card" ? `<div class="lb">${d.label}</div>` : df.html.replace(/<span class="lb"[^>]*>.*?<\/span>/, "") + `<span class="lb">${d.label}</span>`;
+      const df = out[d.id], c = cur[d.id], it = { d, df, x: c ? c.x : df.x, y: c ? c.y : df.y, s: c ? c.s : 1, el: mk("div", "px" + (d.id === "joy" || ["jump", "view", "inv", "sit", "bend", "put", "map"].includes(d.id) ? "" : d.nosize || d.kind === "zoom" ? " card" : " sq"), "", edEl) };
+      it.el.innerHTML = d.id === "joy" ? '<div class="lb">عصا الحركة</div>' : d.id === "card" || d.kind === "zoom" ? `<div class="lb">${d.label}</div>` : df.html.replace(/<span class="lb"[^>]*>.*?<\/span>/, "") + `<span class="lb">${d.label}</span>`;
       it.el.dataset.id = d.id; items.push(it);
     }
     const sizeOf = (it) => ({ w: it.df.w * it.s, h: it.df.h * it.s });
@@ -328,6 +336,8 @@
       it.x = fx; it.y = fy; return false;
     };
     // حلّ التداخل الابتدائي للتخطيط الافتراضي (قد تتقارب الأزرار في الشاشات الصغيرة)
+    const covered = () => { const bb = bt.getBoundingClientRect(); return items.filter((it) => { const x = it.x * vw, y = it.y * vh; return x > bb.left - 10 && x < bb.right + 10 && y > bb.top - 10 && y < bb.bottom + 10; }).length; };
+    const c0 = covered(); if (c0) { bt.classList.add("bot"); if (covered() >= c0) bt.classList.remove("bot"); }      // لا يُترك عنصر تحت شريط الأدوات: انقله للجهة الأقل ازدحاماً (⇅ للتبديل يدوياً)
     let sel = null;
     const select = (it) => { sel = it; for (const o2 of items) o2.el.classList.toggle("sel", o2 === it); const d = it.d; si.disabled = !!d.nosize; si.min = String((d.min || 0.6) * 100); si.max = String((d.max || 1.6) * 100); si.value = String(Math.round(it.s * 100)); so.textContent = d.nosize ? "—" : Math.round(it.s * 100) + "%"; };
     si.oninput = () => { if (!sel) return; const px = sel.x, py = sel.y, ps = sel.s; sel.s = +si.value / 100; clampIt(sel); if (!settle(sel, px, py)) { sel.s = ps; sel.x = px; sel.y = py; si.value = String(Math.round(ps * 100)); flash("لا توجد مساحة كافية لهذا الحجم"); } so.textContent = Math.round(sel.s * 100) + "%"; place(sel); };

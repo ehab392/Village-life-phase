@@ -11,7 +11,7 @@ HTML = f"""<!doctype html><html dir=rtl><head><meta charset=utf8><meta name=view
 <div id="pgd-drive" style="position:fixed;inset:0;display:none;pointer-events:none;z-index:55"><div class=spd id=pgd-spd>0</div>
 <div class="pad l" style="position:absolute;bottom:22px;left:18px;display:flex;gap:12px;pointer-events:auto"><div class=b id=pgd-L style="width:74px;height:74px">◀</div><div class=b id=pgd-R style="width:74px;height:74px">▶</div></div>
 <div class="pad r" style="position:absolute;bottom:22px;right:18px;display:flex;flex-direction:column;gap:12px;pointer-events:auto"><div class=b id=pgd-G style="width:74px;height:74px">▲</div><div class=b id=pgd-B style="width:74px;height:74px">▼</div></div>
-<div class=side style="position:absolute;left:18px;bottom:112px;display:flex;gap:12px;pointer-events:auto"><div class=b id=pgd-LT style="width:60px;height:60px">💡</div><div class=b id=pgd-EX style="width:60px;height:60px">🚪</div><div class=b id=pgf-EN style="width:60px;height:60px">🔑</div></div></div>
+<div class=side style="position:absolute;left:18px;bottom:112px;display:flex;gap:12px;pointer-events:auto"><div class=b id=pgd-LT style="width:60px;height:60px">💡</div><div class=b id=pgd-EX style="width:60px;height:60px">🚪</div><div class=b id=pgf-EN style="width:60px;height:60px">🔑</div></div><div id=pgf-gauge style="position:fixed;top:50px;left:calc(50% + 8px);width:196px;height:48px;display:none;background:#000b;color:#fff">⛽ 40/60</div></div>
 <script>window.__gfx=[];</script>
 <script src="/graphics_settings.js"></script><script src="/settings_client.js"></script>
 <script>
@@ -118,13 +118,25 @@ async def main():
             # محرر السيارة
             await pg.click("#pg-gear"); await pg.click("#pg-set .sec[data-id=veh] .sh"); await pg.click("#pg-set .sec[data-id=veh] .btn.gold"); await pg.wait_for_timeout(200)
             nv = await pg.evaluate("document.querySelectorAll('#pg-edit .px').length")
-            chk(name + " محرر السيارة يعرض 7 أزرار", nv == 7, nv)
+            chk(name + " محرر السيارة يعرض 9 عناصر (7 أزرار + عدّاد الوقود + عدّاد السرعة)", nv == 9, nv)
+            ga0 = await pg.evaluate(RECT, "#pg-edit .px[data-id=GA]")
+            under = await pg.evaluate("(()=>{const r=document.querySelector('#pg-edit .px[data-id=GA]').getBoundingClientRect();const e=document.elementFromPoint(r.left+r.width/2,r.top+r.height/2);return !!(e&&e.closest('.bt'))})()")
+            if under:
+                await pg.click("#pg-edit .bt button:has-text('⇅')"); await pg.wait_for_timeout(100)
+            chk(name + " عدّاد الوقود قابل للإمساك بعد تبديل موضع الشريط (⇅)", not await pg.evaluate("(()=>{const r=document.querySelector('#pg-edit .px[data-id=GA]').getBoundingClientRect();const e=document.elementFromPoint(r.left+r.width/2,r.top+r.height/2);return !!(e&&e.closest('.bt'))})()"))
+            await drag(pg, ga0["x"], ga0["y"], vp["width"] * 0.5, vp["height"] * 0.55)
+            ga1 = await pg.evaluate(RECT, "#pg-edit .px[data-id=GA]")
+            chk(name + " سحب عدّاد الوقود", abs(ga1["y"] - ga0["y"]) > 20 or abs(ga1["x"] - ga0["x"]) > 20, (ga0, ga1))
             g0 = await pg.evaluate(RECT, "#pg-edit .px[data-id=G]")
             await drag(pg, g0["x"], g0["y"], g0["x"] - 140, g0["y"] - 160)
             g1 = await pg.evaluate(RECT, "#pg-edit .px[data-id=G]")
             await pg.click("#pg-edit .bt .gold"); await pg.wait_for_timeout(200)
             await pg.evaluate("document.getElementById('pgd-drive').style.display='block'")
             gr = await pg.evaluate(RECT, "#pgd-G")
+            await pg.evaluate("document.getElementById('pgf-gauge').style.display='block'")
+            gr2 = await pg.evaluate(RECT, "#pgf-gauge")
+            chk(name + " عدّاد الوقود الحقيقي انتقل إلى المكان المحفوظ", abs(gr2["x"] - ga1["x"]) < 6 and abs(gr2["y"] - ga1["y"]) < 6, (gr2, ga1))
+            await pg.evaluate("document.getElementById('pgf-gauge').style.display='none'")
             chk(name + " زر التسارع الحقيقي انتقل", abs(gr["x"] - g1["x"]) < 3 and abs(gr["y"] - g1["y"]) < 3, (gr, g1))
             chk(name + " أزرار السيارة لم تؤثر على الشخصية", abs((await pg.evaluate(RECT, "#btn-jump"))["x"] - real["x"]) < 3)
             await pg.evaluate("document.getElementById('pgd-drive').style.display='none'")
