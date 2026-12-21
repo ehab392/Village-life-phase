@@ -64,5 +64,6 @@ a.ws.close(); await sleep(800);
 const a2 = new C(tokA); await a2.connect(); await sleep(600);
 const back = a2.net.find((v) => v.id === vid);
 ck("بعد العودة: المركبة ما زالت موجودة بوقودها والمال كما هو", back && back.fuel > 0 && a2.money === moneyBefore, JSON.stringify({ back, m: a2.money, moneyBefore }));
+ck("بعد العودة: المركبة ما زالت «خارج» ومملوكة لي وبلا سائق (زر الركوب سيظهر)", back && back.st === "out" && back.owner === a2.me && !back.driver, JSON.stringify(back));
 ck("لا أخطاء في سجل الخادم", !/Error|TypeError/.test(slog), slog.slice(-300));
 a2.ws.close(); b.ws.close(); srv.kill(); console.log(`\n${pass} PASS`); process.exit(0);

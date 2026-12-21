@@ -46,7 +46,7 @@ SETUP = """async()=>{
  et=await B('/world_zones_1024.bin');
  const plots=await J('/world_plots_v2.json'); window.he=()=>plots;
  const bm=await createImageBitmap(await (await fetch('/world_albedo_2048.jpg')).blob()); const cv=document.createElement('canvas'); cv.width=bm.width; cv.height=bm.height; const cx=cv.getContext('2d'); cx.drawImage(bm,0,0);
- window.ue=[{id:'farm',name:'FARM & ANIMAL SUPPLY STORE',hidden:true,x:70,z:-116.4,w:.5,d:.6,rot:0},{id:'build',name:'متجر مواد البناء',x:145,z:-102,w:9,d:7,rot:1}];
+ window.ue=[{id:'farm',name:'FARM & ANIMAL SUPPLY STORE',hidden:true,x:70,z:-116.4,w:.5,d:.6,rot:0}];
  PG_STORE_LAYOUT=window.PG_STORE_LAYOUT;
  window.P={pos:{x:118,y:0,z:-60},yaw:Math.PI};
  window.UI={modalOpen:false,mapOpen:false,view:'none',onModalChange(){}};
@@ -64,7 +64,7 @@ async def main():
             kinds = {f["kind"] for f in facs}
             chk(name + " المنشآت الأربع موجودة (متجر المزرعة/البناء/المعرض/المحطة)", kinds >= {"farm", "build", "car", "fuel"}, facs)
             bs = [f for f in facs if f["id"] == "buildstore"]
-            chk(name + " متجر المعدات ومواد البناء الحقيقي (64,-2) على الخريطة بجانب المتجر القديم", len(bs) == 1 and bs[0]["x"] == 64 and bs[0]["z"] == -2 and any(f["id"] == "shop_build" for f in facs), facs)
+            chk(name + " متجر المعدات ومواد البناء الحقيقي (64,-2) على الخريطة والمتجر القديم محذوف", len(bs) == 1 and bs[0]["x"] == 64 and bs[0]["z"] == -2 and not any(f["id"] == "shop_build" for f in facs), facs)
             real = await pg.evaluate("({s:PG_STORE_LAYOUT.root,d:PG_DEAL_CFG.site.root,f:PG_FUEL_CFG.station.root})")
             byk = {f["kind"]: f for f in facs}
             chk(name + " إحداثيات المنشآت = إحداثيات الجذر الحقيقي", byk["farm"]["x"] == real["s"]["x"] and byk["car"]["z"] == real["d"]["z"] and byk["fuel"]["x"] == real["f"]["x"], (facs, real))

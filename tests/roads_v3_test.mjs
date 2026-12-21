@@ -16,7 +16,7 @@ let worst = 0;
 for (const [r, i] of mains) { let run = 0; const p = r.p; for (let k = 0; k < p.length; k += 2) { let hit = false; const c = grid.get(Math.floor(p[k] / cell) * 100003 + Math.floor(p[k + 1] / cell)) || []; for (const n of c) if (seg[n][0] !== i && dseg(p[k], p[k + 1], seg[n]) < 0.5) { hit = true; break; } if (hit) { run += 3; worst = Math.max(worst, run); } else run = 0; } }
 ok(worst <= 45, `أطول تطابق بين طريقين رئيسيين ${worst}م (كان ≈2000م؛ المسموح دمج Y قصير فقط)`);
 // 3) وصول المنشآت وطول المسارات
-const F = { farm: [71, -116], build: [145, -102], dealer: [76, 90], fuel: [188, -186] };
+const F = { farm: [71, -116], build: [64, -2], dealer: [76, 90], fuel: [188, -186] };
 for (const [n, [x, z]] of Object.entries(F)) { const q = g.nearest(x, z, 200); ok(q && q.d < 35, `${n}: أقرب عقدة طريق ${q ? q.d.toFixed(0) : "-"}م`); }
 const pairs = [["farm", "build"], ["farm", "dealer"], ["farm", "fuel"], ["build", "fuel"], ["dealer", "fuel"], ["dealer", "build"]];
 for (const [a, b] of pairs) { const r = C.route(g, ...F[a], ...F[b]); const dir = Math.hypot(F[a][0] - F[b][0], F[a][1] - F[b][1]); ok(r.road && r.len < dir * 2.6 + 80, `مسار ${a}→${b}: ${Math.round(r.len)}م مقابل ${Math.round(dir)}م مباشرة`); }

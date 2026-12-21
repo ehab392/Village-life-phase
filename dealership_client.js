@@ -258,15 +258,20 @@
     if (S.pos && !V.driving && ui.style.display !== "block") {
       const dc = dist2(S.pos.x, S.pos.z, C.derived.clerk.x, C.derived.clerk.z);
       if (dc < SITE.clerkRange + 0.4) a = { label: "التحدث مع موظف المعرض (E)", run: () => send({ t: "veh.talk" }) };
-      else for (const r of V.net.values()) {
-        if (r.owner !== V.myId || r.st !== "out" || r.driver) continue;
-        const sp = SPEC.get(r.type); if (sp && dist2(S.pos.x, S.pos.z, r.x, r.z) < sp.dims.hl + 2.2) { a = { label: "ركوب " + sp.name + " (E)" + (V.vehTag ? V.vehTag(r) : ""), run: () => send({ t: "veh.enter", vid: r.id }) }; break; }
+      else {
+        let why = null;
+        for (const r of V.net.values()) {
+          const sp = SPEC.get(r.type); if (!sp || r.st !== "out" || dist2(S.pos.x, S.pos.z, r.x, r.z) >= sp.dims.hl + 2.2) continue;
+          if (r.owner === V.myId && !r.driver) { a = { label: "ركوب " + sp.name + " (E)" + (V.vehTag ? V.vehTag(r) : ""), run: () => send({ t: "veh.enter", vid: r.id }) }; why = null; break; }
+          why = r.owner !== V.myId ? "هذه المركبة ليست لك — اشترِ مركبتك من موظف المعرض" : "المركبة مستخدمة من لاعب آخر";
+        }
+        if (!a && why) a = { label: why, run: () => {}, info: true };      // تلميح فقط: يشرح لماذا لا يظهر زر الركوب
       }
     }
     let b = null;      // زر ثانوي من وحدات أخرى (مثل التزود بالوقود) يظهر مع زر الركوب بدل أن يخفيه
     if (S.pos && ui.style.display !== "block") for (const f of V.hudProviders) { try { b = f(S.pos); } catch (e) { b = null; } if (b) break; }
     const main = a || b, alt = a && b ? b : null;
-    hudAct = main; hudAlt = alt; hud.style.display = main ? "block" : "none"; if (main) $("pgd-hudbtn").textContent = main.label;
+    hudAct = main; hudAlt = alt; hud.style.display = main ? "block" : "none"; if (main) { const hb = $("pgd-hudbtn"); hb.textContent = main.label; hb.style.opacity = main.info ? "0.75" : ""; hb.style.filter = main.info ? "grayscale(.7)" : ""; }
     const b2 = $("pgd-hudbtn2"); b2.style.display = alt ? "block" : "none"; if (alt) b2.textContent = alt.label;
   }
   $("pgd-hudbtn").onclick = () => { if (hudAct) hudAct.run(); };

@@ -304,8 +304,7 @@ var SHOPS = [
     rot: 1,
     sells: ["axe", "pickaxe", "shovel", "plow", "seed_wheat", "seed_barley", "seed_corn", "seed_tomato", "seed_potato", "seed_onion", "sapling_fruit", "fert_organic", "fert_chem", "bucket", "hose", "sprinkler"],
     buys: ["tool", "seed", "fertilizer", "irrigation"]
-  },
-  { id: "build", name: "\u0645\u062A\u062C\u0631 \u0645\u0648\u0627\u062F \u0627\u0644\u0628\u0646\u0627\u0621", x: VILLAGE.x + 27, z: VILLAGE.z - 36, w: 9, d: 7, rot: 1, sells: ["wood", "stone", "nails"], buys: ["material"] }
+  }
 ];
 var SHOP_RANGE = 10;
 var shopById = (id) => SHOPS.find((s) => s.id === id);
