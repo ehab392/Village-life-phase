@@ -508,6 +508,16 @@
       this.curName = null;
       this.phase = 0;
     }
+    _logs(list) {
+      const key = window.PG_LogMesh ? list.join() : "";
+      if (key === (this.logKey ?? "")) return;
+      this.logKey = key;
+      for (const m of this.logMeshes ?? []) { this.root.remove(m); m.geometry.dispose(); }
+      this.logMeshes = (key ? list : []).map((s, i) => { // جذع على كل كتف
+        const m = window.PG_LogMesh(Math.min(0.15, 0.11 * s), 1.05);
+        m.rotation.x = Math.PI / 2; m.position.set(i ? -0.3 : 0.3, 1.55, 0); this.root.add(m); return m;
+      });
+    }
     chop(yaw) { this.chopYaw = yaw; this.chopEnd = performance.now() + 800; }
     _axe(on) {
       const PG = window.PG_Store, hand = this.skeleton.bones.find((b) => b.name === "Hand_R");
@@ -565,8 +575,11 @@
       const milking = this.milkYaw != null && (state === "idle" || state === "bend");
       if (milking) state = "milk";
       this.body.rotation.y = milking ? this.milkYaw - this.root.rotation.y : 0;
+      const carry = /\+log(\d)$/.exec(state);
+      if (carry) state = state.slice(0, carry.index);
+      this._logs(window.PG_Char.self === this ? window.PG_Store?.logs ?? [] : Array(+(carry?.[1] ?? 0)).fill(1));
       const PG = window.PG_Store, remote = state.endsWith("+axe"); if (remote) state = state.slice(0, -4);
-      this._axe(remote || (window.PG_Char.self === this && PG?.hand?.() === "axe"));
+      this._axe(!this.logKey && (remote || (window.PG_Char.self === this && PG?.hand?.() === "axe")));
       const chopping = this.chopEnd > performance.now();
       if (chopping) this.body.rotation.y = this.chopYaw - this.root.rotation.y;
       const name = chopping || state === "chop" ? "Chop" : STATE_CLIP[state] || "Idle";

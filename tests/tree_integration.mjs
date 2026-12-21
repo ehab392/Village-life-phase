@@ -72,7 +72,7 @@ const logs = a.msgs.filter((m) => m.t === "trees").at(-1).logs; assert.equal(log
 assert.equal((await a.op(chop)).ok, false); console.log("PASS log count, no second felling");
 await a.walkTo(logs[0].x, logs[0].z, 1);
 assert.ok((await a.op({ t: "store.takeLog", log: logs[0].id })).ok); assert.equal((await a.op({ t: "store.takeLog", log: logs[0].id })).ok, false);
-assert.equal(a.state.inv.wood, 1); console.log("PASS log collected once");
+await new Promise((r) => setTimeout(r, 300)); assert.equal(a.msgs.filter((x) => x.t === "logs.carry").at(-1).logs.length, 1); console.log("PASS log collected once");
 a.ws.close(); await sleep(500); const c = new Client(); await c.connect(); await sleep(500);
-const m = c.msgs.filter((x) => x.t === "trees").at(-1); assert.ok(m.cut[best.t + ":" + best.i]); assert.equal(m.logs.length, logs.length - 1); assert.equal(c.you.inv.wood, 1);
+const m = c.msgs.filter((x) => x.t === "trees").at(-1); assert.ok(m.cut[best.t + ":" + best.i]); assert.equal(m.logs.length, logs.length - 1); assert.equal(c.msgs.filter((x) => x.t === "logs.carry").at(-1).logs.length, 1);
 console.log("PASS state persists after rejoin"); srv.kill(); process.exit(0);

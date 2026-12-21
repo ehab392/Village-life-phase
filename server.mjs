@@ -684,7 +684,7 @@ var STORE_PEN_RECT = (() => {
   const P = STORE_LAYOUT.animalPen, i = ANIMAL_CFG.objects.penInset, a = worldOf(STORE_LAYOUT, P.x0 + i, P.z0 + i), b = worldOf(STORE_LAYOUT, P.x1 - i, P.z1 - i);
   return { x0: Math.min(a.x, b.x), x1: Math.max(a.x, b.x), z0: Math.min(a.z, b.z), z1: Math.max(a.z, b.z) };
 })();
-var FARM_OBJ_OPS = new Set(["store.grab", "store.release", "store.collectEgg", "store.butcher", "store.collectMeat", "store.place", "store.fill", "store.objPickup", "store.fillBucket", "store.pour", "store.milk", "store.pourMilk", "store.takeMilk", "store.dumpMilk", "store.shear", "store.hold"]);   // تعمل قرب الكائن نفسه لا قرب الجهاز
+var FARM_OBJ_OPS = new Set(["store.shoot", "store.grab", "store.release", "store.collectEgg", "store.butcher", "store.collectMeat", "store.place", "store.fill", "store.objPickup", "store.fillBucket", "store.pour", "store.milk", "store.pourMilk", "store.takeMilk", "store.dumpMilk", "store.shear", "store.hold"]);   // تعمل قرب الكائن نفسه لا قرب الجهاز
 function farmZoneOf(room, p, x, z) {
   if (inRect(STORE_PEN_RECT, x, z)) return "pickup";
   for (const [id, o] of room.plots) {
@@ -1002,6 +1002,7 @@ var GameServer = class {
     if (p.extra) { try { const yard = (room.buildYard ??= BUILD.newYard()); BUILD.tick(p.extra, Date.now()); yard.sync(BUILD.cfg, p.userId, BUILD.buildOf(p.extra).goods); pushBuild(room, p); room.buildDirty = true; pushBook(room, p); pushBookNet(room); } catch (e) { console.error("build join failed", e); } }
     await ensureTrees(this.repo, room);
     conn.send(treeMsg(room));
+    this.sendLogs(p);
     try { await this.vehJoin(room, p); } catch (e) { console.error("veh join failed", e); }
     return { player: p, room };
   }
@@ -1086,7 +1087,7 @@ var GameServer = class {
     if (p.conn.closed) return;
     if (msg.t === "plot.buy" || msg.t === "plot.sell") return this.plotOp(room, p, msg);
     if (msg.t.startsWith("store.")) return this.storeOp(room, p, msg);
-    if (msg.t.startsWith("build.")) return this.buildOp(room, p, msg);
+    if (msg.t.startsWith("build.")) return msg.t === "build.sawFeed" ? this.feedFromHands(room, p, msg) : this.buildOp(room, p, msg);
     if (msg.t.startsWith("book.")) return this.bookOp(room, p, msg);
     if (msg.t.startsWith("veh.")) return this.vehOp(room, p, msg);
     const shop = typeof msg.shop === "string" ? shopById(msg.shop) : void 0;
@@ -1237,6 +1238,21 @@ var GameServer = class {
       default: return bad({ message: "طلب غير معروف", code: "bad_request" });
     }
   }
+  sendLogs(p) {
+    p.conn.send(JSON.stringify({ t: "logs.carry", logs: p.extra.logs ?? [] }));
+  }
+  // المنشار يأخذ من اليدين أولاً، ثم من خشب الحقيبة القديم
+  async feedFromHands(room, p, msg) {
+    const held = p.extra.logs ?? [], n = held.length, had = p.inv.wood ?? 0;
+    p.inv.wood = had + n;
+    try { await this.buildOp(room, p, msg); }
+    finally {
+      const used = had + n - (p.inv.wood ?? 0), hands = Math.min(n, used), left = had - (used - hands);
+      held.splice(0, hands);
+      if (left > 0) p.inv.wood = left; else delete p.inv.wood;
+      await this.savePlayer(room, p); this.state(p); this.sendLogs(p);
+    }
+  }
   async buildOp(room, p, msg) {
     const now = Date.now();
     const yard = (room.buildYard ??= BUILD.newYard()), stock = (room.buildStock ??= BUILD.newStock());
@@ -1261,13 +1277,14 @@ var GameServer = class {
     pushBuild(room, p);
   }
   async storeOp(room, p, msg) {
-    if (msg.t === "store.chop" || msg.t === "store.takeLog") {
+    if (p.extra.logs?.length && /^store\.(chop|shoot|butcher|grab|milk(?!.*sell)|shear)/i.test(msg.t)) return this.result(p, false, "أفلت الجذوع أولاً");
+    if (msg.t === "store.chop" || msg.t === "store.takeLog" || msg.t === "store.dropLogs") {
       await ensureTrees(this.repo, room);
       const r = await treeOp(msg, p, room, { repo: this.repo, trees: TREES, radius: (t) => TREE_INFO[t].radius, addItem });
       if (!r.ok) return this.result(p, false, r.message);
       if (r.silent) return;
       this.result(p, true, r.message);
-      if (msg.t === "store.takeLog") { await this.savePlayer(room, p); this.state(p); }
+      if (msg.t !== "store.chop") { await this.savePlayer(room, p); this.state(p); this.sendLogs(p); }
       for (const o of room.players.values()) o.conn.send(treeMsg(room, r.fell));
       return;
     }
@@ -1346,7 +1363,7 @@ var GameServer = class {
       if (room.players.size < 2) continue;
       const all = [...room.players.values()];
       for (const p of all) {
-        const list2 = all.filter((o) => o !== p).map((o) => [o.userId, +o.x.toFixed(2), +o.y.toFixed(2), +o.z.toFixed(2), ...((o.state === "idle" || o.state === "bend") && o.milkUntil > Date.now() ? [+(o.milkYaw ?? o.yaw).toFixed(2), "milk"] : [+o.yaw.toFixed(2), o.extra?.farm?.hand === "axe" ? (o.chopUntil > Date.now() ? "chop" : o.state) + "+axe" : o.state])]);
+        const list2 = all.filter((o) => o !== p).map((o) => [o.userId, +o.x.toFixed(2), +o.y.toFixed(2), +o.z.toFixed(2), ...((o.state === "idle" || o.state === "bend") && o.milkUntil > Date.now() ? [+(o.milkYaw ?? o.yaw).toFixed(2), "milk"] : [+o.yaw.toFixed(2), o.extra?.logs?.length ? o.state + "+log" + o.extra.logs.length : o.extra?.farm?.hand === "axe" ? (o.chopUntil > Date.now() ? "chop" : o.state) + "+axe" : o.state])]);
         p.conn.send(JSON.stringify({ t: "snap", p: list2 }));
         const drag = all.filter((o) => o !== p && o.extra?.farm?.held).map((o) => [o.extra.farm.held, +o.x.toFixed(2), +o.z.toFixed(2)]);
         if (drag.length) p.conn.send(JSON.stringify({ t: "drag", list: drag }));
@@ -1431,6 +1448,7 @@ var GameServer = class {
 
 // server/src/http.ts
 import { createServer } from "node:http";
+import { installAdmin } from "./admin_system.mjs";
 import { readFile } from "node:fs/promises";
 import { gzipSync } from "node:zlib";
 import { extname, join, normalize, resolve } from "node:path";
@@ -1600,6 +1618,7 @@ function createApp(repo2, game2, staticDir2, opts = {}) {
     const h = req.headers.authorization;
     return h?.startsWith("Bearer ") ? h.slice(7) : null;
   };
+  const adminApi = installAdmin(repo2, game2);
   const requireUser = async (req) => {
     const u = await auth.userFromToken(bearer(req));
     if (!u) throw new AuthError("auth", "\u0633\u062C\u0651\u0644 \u0627\u0644\u062F\u062E\u0648\u0644 \u0623\u0648\u0644\u0627\u064B", 401);
@@ -1633,6 +1652,7 @@ function createApp(repo2, game2, staticDir2, opts = {}) {
       return json(res, 200, { ok: true });
     }
     const user = await requireUser(req);
+    if (await adminApi(req, res, path, user, readBody, json)) return;
     if (path === "/api/me" && method === "GET") return json(res, 200, { user: publicUser(user) });
     if (path === "/api/me" && method === "PATCH") {
       const b = await readBody(req);

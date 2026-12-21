@@ -11,6 +11,7 @@
   const HOLD = {
     axe: { name: "الفأس", icon: "🪓", model: "tools/axe.glb", size: 0.8 },
     milk_bucket_small: { name: "الدلو الصغير", icon: "🪣", model: "tools/bucket.glb", size: 0.36 },
+    pistol: { name: "المسدس", icon: "🔫", model: "weapons/Pistol_Prop.glb", size: 0.3 },
     butcher_knife: { name: "سكين التجهيز", icon: "🔪", model: "tools/knife.glb", size: 0.42 },
     shears: { name: "مقص الصوف", icon: "✂️", model: "tools/scissors.glb", size: 0.34 },
   };

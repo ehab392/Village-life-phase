@@ -30,7 +30,13 @@
     const T = PG.T;
     if (!wood) { const c = document.createElement("canvas"); c.width = c.height = 64; const g = c.getContext("2d"); g.fillStyle = "#c99b62"; g.fillRect(0, 0, 64, 64); g.strokeStyle = "#8a5f34"; for (let q = 5; q < 32; q += 6) { g.beginPath(); g.arc(32, 32, q, 0, 7); g.stroke(); }
       const end = new T.MeshLambertMaterial({ map: new T.CanvasTexture(c) }); wood = [new T.MeshLambertMaterial({ color: 0x6b4a2b }), end, end]; }
-    return new T.Mesh(new T.CylinderGeometry(r, r * 1.08, len, 10), wood);
+    const geo = new T.CylinderGeometry(r, r * 1.08, len, 10, 4), v = geo.attributes.position;
+    for (let i = 0; i < v.count; i++) { // لحاء غير منتظم وأطراف خشنة
+      const x = v.getX(i), y = v.getY(i), z = v.getZ(i), k = 1 + 0.08 * Math.sin(Math.atan2(z, x) * 3 + y * 7);
+      v.setXYZ(i, x * k, y + (Math.abs(y) > len * 0.49 && (x || z) ? 0.02 * Math.sin(x * 60 + z * 40) : 0), z * k);
+    }
+    geo.computeVertexNormals();
+    return new T.Mesh(geo, wood);
   }
   function fall(f) {
     const T = PG.T, a = data(f.t), o = f.i * 6, pivot = new T.Group(), tree = new T.Group();
@@ -48,10 +54,17 @@
     for (const [k, h] of hidden) if (!S.cut[k]) { data(h.c.t)[h.c.i * 6 + 4] = data(h.c.t).scales[h.c.i]; redraw(h.c.t, h.c.i); root.remove(h.stump); hidden.delete(k); }
     const want = new Set(S.logs.map((l) => l.id));
     for (const [id, m] of shown) if (!want.has(id)) { root.remove(m); shown.delete(id); }
-    for (const l of S.logs) if (!shown.has(l.id) && performance.now() > busy) { const m = cylinder(0.2, 1.05); m.rotation.set(Math.PI / 2, l.yaw, 0, "YXZ"); m.position.set(l.x, Y(l.x, l.z) + 0.2, l.z); root.add(m); shown.set(l.id, m); }
+    for (const l of S.logs) if (!shown.has(l.id) && performance.now() > busy) { const m = cylinder(0.2 * Math.min(1.4, l.s || 1), 1.05); m.rotation.set(Math.PI / 2, l.yaw, 0, "YXZ"); m.position.set(l.x, Y(l.x, l.z) + 0.2, l.z); root.add(m); shown.set(l.id, m); }
   }
   const prevNet = PG.onNet;
+  window.PG_LogMesh = cylinder;
+  const drop = document.createElement("button");
+  drop.textContent = "إفلات الجذوع";
+  drop.style.cssText = "position:fixed;right:16px;bottom:calc(250px + env(safe-area-inset-bottom,0px));z-index:61;display:none;font:bold 15px Tahoma;padding:12px 16px;border-radius:10px";
+  drop.onclick = () => send({ t: "store.dropLogs" });
+  document.body.append(drop);
   PG.onNet = (m) => {
+    if (m.t === "logs.carry") { PG.logs = m.logs; drop.style.display = m.logs.length ? "block" : "none"; return; }
     if (m.t !== "trees") return prevNet && prevNet(m);
     S = m; const f = m.fell;
     if (f && window.PG_TreeR && PG.worldGroup) { const a = data(f.t), x = a[f.i * 6], z = a[f.i * 6 + 2]; if (PG.pos && Math.hypot(PG.pos.x - x, PG.pos.z - z) < 60) { chips(x, z); noise(0.18, 1400, 0.8); if (f.hp) shake(f.t, f.i); else { busy = performance.now() + 2000; fall(f); } } }

@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 // قطع الأشجار: كل التحقق على الخادم، والحالة مشتركة للعالم وتُحفظ
 export const TREE_CFG = { hp: [8, 5, 6, 3, 5], logs: [5, 3, 4, 1, 3], cooldownMs: 900, reach: 1.9, regrowMs: Number(process.env.TREE_REGROW_MS) || 30 * 60000 };
 async function load(repo, id) {
@@ -25,9 +26,17 @@ export async function treeOp(msg, p, room, d) {
     const i = S.logs.findIndex((l) => l.id === msg.log), l = S.logs[i];
     if (!l) return fail("الجذع لم يعد موجوداً");
     if (Math.hypot(p.x - l.x, p.z - l.z) > 3) return fail("اقترب من الجذع");
-    if (!d.addItem(p.inv, "wood", 1)) return fail("الحقيبة ممتلئة");
-    S.logs.splice(i, 1); await save(d.repo, room);
-    return { ok: true, message: "جمعت جذعاً خشبياً" };
+    const held = (p.extra.logs ??= []);
+    if (held.length >= 2) return fail("يداك مشغولتان: لا تحمل أكثر من جذعين");
+    held.push(l.s ?? 1); S.logs.splice(i, 1); await save(d.repo, room);
+    return { ok: true, message: "حملت جذعاً" };
+  }
+  if (msg.t === "store.dropLogs") {
+    const held = p.extra.logs;
+    if (!held?.length) return fail("لا تحمل جذوعاً");
+    held.splice(0).forEach((s, n) => S.logs.push({ id: "d:" + randomUUID(), x: +(p.x + 0.5 * n - 0.25).toFixed(2), z: +(p.z + 0.6).toFixed(2), yaw: p.yaw || 0, s }));
+    await save(d.repo, room);
+    return { ok: true, message: "أفلتّ الجذوع" };
   }
   const t = msg.tree, i = msg.index, a = d.trees[t];
   if (!Number.isInteger(t) || !Number.isInteger(i) || !a || i < 0 || i * 6 >= a.length) return fail("لا توجد شجرة");
@@ -45,7 +54,7 @@ export async function treeOp(msg, p, room, d) {
   S.cut[k] = { t, i, x, z, scale, until: now + TREE_CFG.regrowMs };
   for (let n = 0; n < TREE_CFG.logs[t]; n++) {
     const along = 1.4 + n * 1.25, side = (n % 2 ? 0.45 : -0.45);
-    S.logs.push({ id: k + ":" + now + ":" + n, x: +(x + dx * along - dz * side).toFixed(2), z: +(z + dz * along + dx * side).toFixed(2), yaw: +(Math.atan2(dx, dz) + side * 0.5).toFixed(2) });
+    S.logs.push({ s: scale, id: k + ":" + now + ":" + n, x: +(x + dx * along - dz * side).toFixed(2), z: +(z + dz * along + dx * side).toFixed(2), yaw: +(Math.atan2(dx, dz) + side * 0.5).toFixed(2) });
   }
   if (S.logs.length > 600) S.logs.splice(0, S.logs.length - 600);
   await save(d.repo, room);

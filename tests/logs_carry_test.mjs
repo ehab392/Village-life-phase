@@ -1,0 +1,13 @@
+import assert from "node:assert"; import { treeOp } from "../tree_system.mjs";
+const room = { world: { id: "t" }, trees: { hp: {}, cut: {}, logs: [1, 2, 3].map((i) => ({ id: "L" + i, x: 0, z: 0, s: 1.2 })) } };
+const p = { x: 0, z: 0, yaw: 0, extra: {}, inv: {} }, d = { repo: {}, trees: [] };
+const op = (t, log) => treeOp({ t, log }, p, room, d);
+const [a, b] = await Promise.all([op("store.takeLog", "L1"), op("store.takeLog", "L1")]);
+assert(a.ok && !b.ok);
+assert((await op("store.takeLog", "L2")).ok);
+assert(!(await op("store.takeLog", "L3")).ok);
+assert.deepEqual(p.extra.logs, [1.2, 1.2]);
+assert((await op("store.dropLogs")).ok);
+assert(!(await op("store.dropLogs")).ok);
+assert.equal(room.trees.logs.length, 3);
+console.log("logs: all passed");

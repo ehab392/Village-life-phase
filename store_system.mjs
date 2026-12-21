@@ -1,5 +1,6 @@
 import { moveAnimal } from "./animal_move.mjs";
 import { butcher, collectMeat, sanitizeMeat } from "./animal_meat.mjs";
+import { shoot } from "./pistol_system.mjs";
 import { shearAnimal } from "./animal_shear.mjs";
 // store_system.mjs — FARM & ANIMAL SUPPLY STORE (المرحلة 1: منطق الخادم)
 // وحدة مستقلة: تأخذ تبعيات الاقتصاد الحالي (ITEMS/المخزون/السوق) بدل إنشاء نظام موازٍ.
@@ -61,6 +62,10 @@ export const ANIMALS = {
 // عناصر المتجر الجديدة + منتجات سيحتاجها نظام البيع (تُسجَّل الآن كي لا تحتاج ترحيل بيانات لاحقاً)
 const NEW_ITEMS = [
   // [id, الاسم, kind, السعر الأساسي, حجم الكومة, أيقونة, الوصف]
+  ["pistol",          "مسدس",           "tool",   600, 1,   "🔫", "للصيد. اللحم الناتج عنه أقل جودة من السكين."],
+  ["pistol_case",     "صندوق حفظ المسدس","tool",   90, 1,   "🧰", "صندوق لحفظ المسدس."],
+  ["ammo_box",        "صندوق ذخيرة (24)","tool",   48, 20,  "📦", "يحتوي 24 طلقة."],
+  ["ammo",            "طلقة إضافية",    "tool",     3, 240, "•", "طلقة مسدس واحدة."],
   ["shears",          "مقص صوف",        "tool",    90, 1,   "✂️", "لقص صوف الخراف البالغة."],
   ["butcher_knife",   "سكين تجهيز",     "tool",    70, 1,   "🔪", "لتجهيز الحيوانات والحصول على لحم بجودة أعلى."],
   ["milk_bucket_small","دلو",            "tool",    40, 1,   "🪣", "دلو للماء والحلب: املأه من الحافظة وضعه على الأرض لتشرب منه الحيوانات، وهو نفسه دلو حلب الأبقار والماعز."],
@@ -83,7 +88,7 @@ const NEW_ITEMS = [
 ];
 
 export const STORE_ITEMS = NEW_ITEMS;
-const STORE_SELLS_EXTRA = ["shears", "butcher_knife", "milk_bucket_small", "milk_bucket_large", "water_tank", "feed_bag"];
+const STORE_SELLS_EXTRA = ["pistol", "pistol_case", "ammo_box", "ammo", "shears", "butcher_knife", "milk_bucket_small", "milk_bucket_large", "water_tank", "feed_bag"];
 const STORE_BUYS_EXTRA = ["product"];
 const SELLABLE_KINDS = new Set(["product"]); // ما يوضع في SELL AREA
 
@@ -97,7 +102,7 @@ export const LIMITS = {
 
 const fail = (code, message) => ({ ok: false, code, message });
 // الأدوات التي تُمسَك في اليد (تُشترط في الحلب وتعبئة الماء والتجهيز). الحالة محفوظة في farm.hand ويتحقق منها الخادم دائماً.
-export const HOLDABLE = { axe: "الفأس", milk_bucket_small: "الدلو الصغير", butcher_knife: "سكين التجهيز", shears: "مقص الصوف" };
+export const HOLDABLE = { axe: "الفأس", milk_bucket_small: "الدلو الصغير", butcher_knife: "سكين التجهيز", shears: "مقص الصوف", pistol: "المسدس" };
 export const needHand = (w, item) => (w.farm.hand === item && (w.inv[item] ?? 0) > 0 ? null : fail("no_hand", `أمسك ${HOLDABLE[item]} في يدك أولاً (من الحقيبة: إمساك)`));
 const isInt = (n) => Number.isInteger(n) && n > 0;
 
@@ -130,6 +135,9 @@ export function createStoreSystem(d) {
     const out = { items: {}, animals: [], eggs: [], objects: [], hand: null, bucketWater: 0, bucketMilk: 0, bucketMilkType: null, lastMilkAt: 0, lastSim: 0, needsSince: 0, sellArea: {}, rids: [] };
     out.needsSince = clock();                                                  // مزرعة جديدة أو قديمة بلا needsSince: يبدأ حساب الجوع والعطش من الآن فقط
     out.meat = sanitizeMeat(raw?.meat);
+    if (raw?.wounds) out.wounds = { ...raw.wounds };
+    if (raw?.shots) out.shots = [...raw.shots];
+    if (raw?.shotAt) out.shotAt = raw.shotAt;
     if (!raw || typeof raw !== "object") return out;
     if (Number.isFinite(raw.needsSince) && raw.needsSince > 0) out.needsSince = raw.needsSince;
     if (Number.isFinite(raw.bucketWater)) out.bucketWater = Math.min(d.animalCfg.objects.water_bucket.capacity, Math.max(0, raw.bucketWater));   // ماء الدلو الذي يحمله اللاعب
@@ -430,6 +438,7 @@ export function createStoreSystem(d) {
       case "store.takeMilk": return takeMilk(msg, w, AN, OB, canAdd, addItem);
       case "store.dumpMilk": return dumpMilk(w);
       case "store.shear": return shearAnimal(msg, w, AN, d.layout, clock());
+      case "store.shoot": return shoot(msg, w, AN, d.layout, clock());
       case "store.butcher": return butcher(msg, w, AN, d.layout, clock());
       case "store.collectMeat": return collectMeat(msg, w, d.layout, canAdd, addItem);
       case "store.collectEgg": return collectEgg(w, msg.egg);

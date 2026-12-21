@@ -425,7 +425,7 @@
   }
   function sawStatus(s) {
     const cf = C.saws[IT[s.item]], eta = s.run ? Math.max(0, s.eta - Math.round((performance.now() - (B.recv || 0)) / 1000)) : 0;
-    return ["الحالة: " + (s.run ? "تعمل — الجذع القادم خلال " + fmt(eta) + " ث" : "متوقفة"), "الجذوع في الطابور: " + fmt(s.queue) + " / " + fmt(s.cap), "جذوع معك: " + fmt(B.D.logs),
+    return ["الحالة: " + (s.run ? "تعمل — الجذع القادم خلال " + fmt(eta) + " ث" : "متوقفة"), "الجذوع في الطابور: " + fmt(s.queue) + " / " + fmt(s.cap), "جذوع معك: " + fmt(B.D.logs + (window.PG_Store?.logs?.length ?? 0)),
       "السرعة: جذع كل " + fmt(cf.secPerLog) + " ث ← " + fmt(cf.planksPerLog) + " ألواح", "ألواح تنتظر مكاناً: " + fmt(s.out) + " · أنتج: " + fmt(s.made)].join("\n");
   }
   function renderSaw(tickOnly) {
@@ -434,7 +434,7 @@
     if (tickOnly && sawEl._st) { sawEl._st.textContent = sawStatus(s); return; }
     const p = BYID.get(IT[s.item]); sawEl._st = el("div", { style: "font-size:14px;line-height:1.9;white-space:pre-line" }, sawStatus(s));
     sawEl.replaceChildren(el("h3", { style: "margin:0 0 8px" }, "🪚 " + p.name), sawEl._st,
-      el("button", { type: "button", disabled: B.D.logs < 1 || s.queue >= s.cap ? "" : null, on: { click: () => send({ t: "build.sawFeed", saw: s.id }) } }, "ضع جذعاً في المنشار"),
+      el("button", { type: "button", disabled: B.D.logs + (window.PG_Store?.logs?.length ?? 0) < 1 || s.queue >= s.cap ? "" : null, on: { click: () => send({ t: "build.sawFeed", saw: s.id }) } }, "ضع جذعاً في المنشار"),
       el("button", { type: "button", disabled: s.queue > 0 || B.D.carried.length ? "" : null, on: { click: () => { send({ t: "build.sawPick", saw: s.id }); sawEl.style.display = "none"; } } }, "التقاط المنشار لنقله"),
       el("button", { type: "button", className: "c", on: { click: () => { sawEl.style.display = "none"; selSaw = null; } } }, "إغلاق"),
       el("div", { style: "font-size:11px;color:#9ab;margin-top:6px" }, "الألواح الناتجة تظهر أمام المنشار. الجذوع تُحصل بقطع الأشجار بالفأس."));
