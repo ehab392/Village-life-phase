@@ -114,7 +114,10 @@
       g.position.set(w.x, (PG.heightFn ? PG.heightFn(w.x, w.z) : 0) + 0.08, w.z); PG.worldGroup.add(g); ground.set(t.id, g);
       PG._instantiate("store_assets/" + def.model, PG.T).then((res) => {
         const m = res.scene.clone(true), s = new PG.T.Box3().setFromObject(m).getSize(new PG.T.Vector3());
-        m.scale.multiplyScalar((def.size || 0.5) / Math.max(s.x, s.y, s.z)); g.add(m); g.rotation.z = Math.PI / 2;
+        m.scale.multiplyScalar((def.size || 0.5) / Math.max(s.x, s.y, s.z));
+        const lay = new PG.T.Group(); lay.add(m); lay.rotation.z = Math.PI / 2;
+        const bb = new PG.T.Box3().setFromObject(lay), mid = bb.getCenter(new PG.T.Vector3());
+        lay.position.set(-mid.x, -bb.min.y, -mid.z); g.add(lay);
       }).catch((e) => console.warn(e));
     }
   }

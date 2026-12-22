@@ -30,7 +30,7 @@
   #pgfm-toast{top:auto !important;bottom:calc(112px + env(safe-area-inset-bottom,0px)) !important}`;
   document.head.append(css);
   const chip = document.createElement("div"); chip.id = "pg-hand"; chip.hidden = true; chip.setAttribute("role", "button"); document.body.append(chip);
-  chip.addEventListener("click", () => send({ t: "store.hold", item: null }));
+  chip.remove(); // حُذف الشريط بطلب اللاعب
 
   // ---------- زر «إمساك» في بطاقة العنصر بالحقيبة ----------
   const prevTip = PG.invTip;
