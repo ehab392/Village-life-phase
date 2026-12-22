@@ -26,7 +26,10 @@
     const draw = () => {
       const q = search.value.trim().toLowerCase(), hit = (s) => s.toLowerCase().includes(q);
       box.replaceChildren(el("h3", "الحسابات"), ...admin.users.filter((u) => hit(u.name + " " + u.email)).map((u) =>
-        row(`${u.name} — ${u.email} — ${date(u.createdAt)} — عوالم: ${u.worlds}${u.online ? " — متصل" : ""}${u.off ? " — موقوف" : ""}`, toggle("u", u))),
+        row(`${u.name} — ${u.email} — ${date(u.createdAt)} — عوالم: ${u.worlds}${u.online ? " — متصل" : ""}${u.off ? " — موقوف" : ""}`, toggle("u", u), el("button", "حذف الحساب", btn + ";color:#b00", run(async () => {
+          const email = prompt(`حذف نهائي للحساب وعوالمه (${u.worlds}) وكل بياناته. اكتب بريده للتأكيد: ${u.email}`);
+          if (email !== null) await api("admin/delete-user", "POST", { id: u.id, email });
+        })))),
         el("h3", "العوالم"), ...admin.worlds.filter((w) => hit(w.name + " " + w.owner)).map((w) =>
         row(`${w.name} — ${w.owner} — أعضاء: ${w.members} — متصلون: ${w.online} — ${w.privacy} — ${date(w.createdAt)}${w.off ? " — موقوف" : ""} — ${w.id}`, toggle("w", w), remove(w))));
     };

@@ -684,7 +684,7 @@ var STORE_PEN_RECT = (() => {
   const P = STORE_LAYOUT.animalPen, i = ANIMAL_CFG.objects.penInset, a = worldOf(STORE_LAYOUT, P.x0 + i, P.z0 + i), b = worldOf(STORE_LAYOUT, P.x1 - i, P.z1 - i);
   return { x0: Math.min(a.x, b.x), x1: Math.max(a.x, b.x), z0: Math.min(a.z, b.z), z1: Math.max(a.z, b.z) };
 })();
-var FARM_OBJ_OPS = new Set(["store.shoot", "store.box", "store.dropTool", "store.grabTool", "store.grab", "store.release", "store.collectEgg", "store.butcher", "store.collectMeat", "store.place", "store.fill", "store.objPickup", "store.fillBucket", "store.pour", "store.milk", "store.pourMilk", "store.takeMilk", "store.dumpMilk", "store.shear", "store.hold"]);   // تعمل قرب الكائن نفسه لا قرب الجهاز
+var FARM_OBJ_OPS = new Set(["store.cargo", "store.shoot", "store.box", "store.dropTool", "store.grabTool", "store.grab", "store.release", "store.collectEgg", "store.butcher", "store.collectMeat", "store.place", "store.fill", "store.objPickup", "store.fillBucket", "store.pour", "store.milk", "store.pourMilk", "store.takeMilk", "store.dumpMilk", "store.shear", "store.hold"]);   // تعمل قرب الكائن نفسه لا قرب الجهاز
 function farmZoneOf(room, p, x, z) {
   if (inRect(STORE_PEN_RECT, x, z)) return "pickup";
   for (const [id, o] of room.plots) {
@@ -1278,6 +1278,17 @@ var GameServer = class {
   }
   async storeOp(room, p, msg) {
     if (p.extra.farm?.boxes?.some((b) => b.carried) && /^store\.(chop|takeLog)/.test(msg.t)) return this.result(p, false, "ضع ما تحمله أولاً");
+    if (msg.t === "store.cargo") {
+      const rec = (await this.regOf(room)).v[msg.vid], mine = rec && !DL.ownRec({ cfg: DEAL_CFG, reg: await this.regOf(room), p }, msg.vid).err;
+      msg = { t: msg.t, act: msg.act, _veh: mine ? rec : null, _driven: !!(mine && this.vehDriver(room, rec.id)), _blocked: (x, z) => this.vehBlockedAt(x, z) };
+    }
+    if (msg.t === "store.box" && msg.act === "pour") {
+      const reg = await this.regOf(room), mine = !DL.ownRec({ cfg: DEAL_CFG, reg, p }, msg.vid).err, rec = mine ? reg.v[msg.vid] : null;
+      msg = { t: msg.t, act: msg.act, box: msg.box, rid: msg.rid, _veh: rec, _driven: !!(rec && this.vehDriver(room, rec.id)) };
+    } else if (msg.t === "store.box") { delete msg._veh; }
+    if (msg.t === "store.grab" && p.driving) return this.result(p, false, "انزل من المركبة أولاً");
+    if (msg.t === "veh.enter" && p.extra.farm?.held) return this.result(p, false, "فك الحبل أولاً قبل القيادة");
+    if (msg.t === "veh.sell" && p.extra.farm?.cargo?.[msg.vid]?.length) return this.result(p, false, "أنزل الحيوانات قبل بيع المركبة");
     if (p.extra.logs?.length && /^store\.(chop|shoot|butcher|grab|milk(?!.*sell)|shear)/i.test(msg.t)) return this.result(p, false, "أفلت الجذوع أولاً");
     if (msg.t === "store.chop" || msg.t === "store.takeLog" || msg.t === "store.dropLogs") {
       await ensureTrees(this.repo, room);
@@ -1301,6 +1312,7 @@ var GameServer = class {
     if (sellPhysical ? !inRect(STORE_SELL_RECT, p.x, p.z) : !FARM_OBJ_OPS.has(msg.t) && Math.hypot(p.x - shop.x, p.z - shop.z) > STORE_LAYOUT.range) return this.result(p, false, sellPhysical ? "\u0627\u0630\u0647\u0628 \u0625\u0644\u0649 \u0645\u0646\u0637\u0642\u0629 \u0627\u0644\u0628\u064A\u0639" : "\u0627\u0628\u062A\u0639\u062F\u062A \u0639\u0646 \u0627\u0644\u0645\u062A\u062C\u0631", "far");
     const w = { money: p.money, inv: { ...p.inv }, farm: structuredClone(STORE.farmOf(p.extra)), pos: { x: p.x, z: p.z }, zoneOf: (x, z) => farmZoneOf(room, p, x, z), blockedAt: (x, z) => farmBlockedAt(room, p, x, z) };
     const r = STORE.handle(msg, w, shop, room.market);
+    if (msg.act === "pour" && r.ok) await DL.saveRegistry(this.repo, room);
     if (!r.ok) return this.result(p, false, r.message, r.code);
     p.money = w.money;
     p.inv = w.inv;
@@ -1364,7 +1376,7 @@ var GameServer = class {
       if (room.players.size < 2) continue;
       const all = [...room.players.values()];
       for (const p of all) {
-        const list2 = all.filter((o) => o !== p).map((o) => [o.userId, +o.x.toFixed(2), +o.y.toFixed(2), +o.z.toFixed(2), ...((o.state === "idle" || o.state === "bend") && o.milkUntil > Date.now() ? [+(o.milkYaw ?? o.yaw).toFixed(2), "milk"] : [+o.yaw.toFixed(2), o.extra?.logs?.length ? o.state + "+log" + o.extra.logs.length : o.extra?.farm?.hand === "axe" ? (o.chopUntil > Date.now() ? "chop" : o.state) + "+axe" : o.state])]);
+        const list2 = all.filter((o) => o !== p).map((o) => [o.userId, +o.x.toFixed(2), +o.y.toFixed(2), +o.z.toFixed(2), ...((o.state === "idle" || o.state === "bend") && o.milkUntil > Date.now() ? [+(o.milkYaw ?? o.yaw).toFixed(2), "milk"] : [+o.yaw.toFixed(2), o.extra?.logs?.length ? o.state + "+log" + o.extra.logs.length : o.extra?.farm?.boxes?.some((b) => b.carried) ? o.state + "+" + o.extra.farm.boxes.find((b) => b.carried).type : o.extra?.farm?.hand === "pistol" ? o.state + "+pistol" : o.extra?.farm?.hand === "axe" ? (o.chopUntil > Date.now() ? "chop" : o.state) + "+axe" : o.state])]);
         p.conn.send(JSON.stringify({ t: "snap", p: list2 }));
         const drag = all.filter((o) => o !== p && o.extra?.farm?.held).map((o) => [o.extra.farm.held, +o.x.toFixed(2), +o.z.toFixed(2)]);
         if (drag.length) p.conn.send(JSON.stringify({ t: "drag", list: drag }));

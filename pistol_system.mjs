@@ -24,7 +24,13 @@ export function shoot(msg, w, AN, L, now) {
   const rot = (x, z) => ({ x: x * c - z * s, z: x * s + z * c });
   const me = rot(w.pos.x - L.root.x, w.pos.z - L.root.z), dir = rot(msg.dx / len, msg.dz / len), P = L.animalPen;
   let hit = null, best = GUN.range;
-  for (const a of f.animals) {
+  // الهدف الذي اختاره اللاعب على شاشته (من حيواناته فقط)، لأنها تتحرك في العرض
+  const aimedAt = f.animals.find((a) => a.id === msg.target && a.where !== "pickup" && GUN.hp[a.type]);
+  if (aimedAt) {
+    const at = aimedAt.pos ?? { x: P.cols[aimedAt.slot % P.cols.length], z: P.z_first + Math.floor(aimedAt.slot / P.cols.length) * P.z_step };
+    if (Math.hypot(at.x - me.x, at.z - me.z) <= GUN.range * 2) hit = { a: aimedAt, at };
+  }
+  for (const a of hit ? [] : f.animals) {
     if (a.where === "pickup" || !GUN.hp[a.type]) continue;
     const at = a.pos ?? { x: P.cols[a.slot % P.cols.length], z: P.z_first + Math.floor(a.slot / P.cols.length) * P.z_step };
     const x = at.x - me.x, z = at.z - me.z, along = x * dir.x + z * dir.z, side = Math.abs(x * dir.z - z * dir.x);
@@ -32,7 +38,7 @@ export function shoot(msg, w, AN, L, now) {
     if (along > 0 && along < best && side <= radius) { best = along; hit = { a, at }; }
   }
   const left = `الذخيرة: ${(inv.ammo ?? 0) + GUN.box * (inv.ammo_box ?? 0)}`;
-  if (!hit) return { ok: true, message: `لم تصب شيئاً — ${left}` };
+  if (!hit) return { ok: true, silent: true, dirty: true };
   const { a, at } = hit, stage = AN.describe(a, now).stage;
   if (stage === "newborn") return { ok: true, message: `لا يمكن صيد المولود — ${left}` };
   f.wounds ??= {};

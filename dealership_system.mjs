@@ -169,7 +169,7 @@ export function buy(ctx, msg) {
   reg.v[rec.id] = rec;
   return { ok: true, rec, message: `تم شراء ${spec.name} بـ ${spec.price} ${cfg.currency}. وجدتها في موقف المعرض رقم ${rec.slot + 1}` };
 }
-const ownRec = (ctx, vid) => {
+export const ownRec = (ctx, vid) => {
   const { reg, p } = ctx, rec = typeof vid === "string" ? reg.v[vid] : null;
   if (!rec) return { err: fail("not_found", "المركبة غير موجودة") };
   if (rec.owner !== p.userId || vehOf(p.extra).owned[rec.type] !== rec.id) return { err: fail("not_owner", "هذه المركبة ليست ملكك") };

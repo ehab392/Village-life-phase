@@ -1,5 +1,9 @@
 // الحافظة (12 لحم) والسلة (40 بيضة، غير معروضة للبيع حتى يصل مجسمها). كل التحقق على الخادم.
+import { readFileSync } from "node:fs";
+const read = (n) => JSON.parse(readFileSync(new URL(n, import.meta.url), "utf8"));
+export const JERRY = read("./jerry_config.json"), FUEL = read("./fuel_config.json");
 export const BOXES = {
+  jerrycan: { cap: JERRY.liters },
   meat_cooler: { cap: 12, list: "meat", max: 32, lid: true },
   egg_basket: { cap: 40, list: "eggs", max: 64, lid: false },
 };
@@ -36,6 +40,30 @@ export function boxOp(msg, w, L, now, uuid) {
   }
   if (msg.act === "open" || msg.act === "close") { b.open = msg.act === "open"; return ok(b.open ? "فتحتها" : "أغلقتها"); }
   if (msg.act === "put" && b.carried) b.open = true; // لمس اللحم والحافظة في اليد يفتحها
+  if (b.type === "jerrycan") {
+    const liters = b.liters ?? 0;
+    if (msg.act === "fill") {
+      const st = FUEL.station.root;
+      if (!b.carried || Math.hypot(w.pos.x - st.x, w.pos.z - st.z) > FUEL.rules.playerRange) return bad("احمل الجركل واذهب إلى المحطة");
+      const price = FUEL.prices[JERRY.fuelType], n = Math.min(k.cap - liters, Math.floor(w.money / price));
+      if (n <= 0) return bad(liters >= k.cap ? "الجركل ممتلئ" : "المال لا يكفي");
+      w.money -= Math.ceil(n * price); b.liters = +(liters + n).toFixed(1);
+      return ok(`عبأت ${n.toFixed(1)} لتر`);
+    }
+    if (msg.act === "pour") {
+      const rec = msg._veh;
+      if (!b.carried || !rec || rec.st !== "out") return bad("احمل الجركل واقترب من سيارتك");
+      if (Math.hypot(w.pos.x - rec.x, w.pos.z - rec.z) > 6) return bad("اقترب من المركبة");
+      if (msg._driven || rec.eng) return bad("أطفئ المحرك أولاً");
+      const spec = FUEL.vehicles[rec.type];
+      if (spec?.fuelType !== JERRY.fuelType) return bad("نوع الوقود غير متوافق");
+      const n = Math.min(JERRY.pourStep, liters, spec.tank - (rec.fuel ?? 0));
+      if (!(n > 0.05)) return bad(liters <= 0 ? "الجركل فارغ" : "الخزان ممتلئ");
+      rec.fuel = +((rec.fuel ?? 0) + n).toFixed(2); b.liters = +(liters - n).toFixed(2);
+      return ok(`الجركل ${b.liters} لتر — الخزان ${rec.fuel} / ${spec.tank}`);
+    }
+    return bad("طلب غير صحيح");
+  }
   if (k.lid && !b.open) return bad("افتح الغطاء أولاً");
   if (msg.act === "put") {
     if (b.items.length >= k.cap) return bad("ممتلئة");

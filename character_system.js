@@ -508,6 +508,20 @@
       this.curName = null;
       this.phase = 0;
     }
+    _carry(name) {
+      if (name === (this.carryName ?? "")) return;
+      this.carryName = name;
+      if (this.carryMesh) { this.root.remove(this.carryMesh); this.carryMesh = null; }
+      const PG = window.PG_Store, def = { pistol: ["weapons/Pistol_Prop", 0.3, -0.3, 0.85, 0.15], meat_cooler: ["tools/ranch_cooler_closed", 0.8, 0, 0.85, 0.5], egg_basket: ["tools/farm_basket", 0.55, 0, 0.85, 0.45], jerrycan: ["tools/jerrycan_20L", 0.5, 0.35, 0.35, 0] }[name];
+      if (!def) return;
+      if (!PG?._instantiate || !PG.T) { this.carryName = ""; return; }
+      const [file, size, x, y, z] = def;
+      PG._instantiate("store_assets/" + file + ".glb", PG.T).then((r) => {
+        if (this.carryName !== name || this.carryMesh) return;
+        const m = r.scene.clone(true), v = new PG.T.Box3().setFromObject(m).getSize(new PG.T.Vector3()), g = new PG.T.Group();
+        m.scale.multiplyScalar(size / Math.max(v.x, v.y, v.z)); g.add(m); g.position.set(x, y, z); this.root.add((this.carryMesh = g));
+      }).catch((e) => console.warn(e));
+    }
     _logs(list) {
       const key = window.PG_LogMesh ? list.join() : "";
       if (key === (this.logKey ?? "")) return;
@@ -575,6 +589,9 @@
       const milking = this.milkYaw != null && (state === "idle" || state === "bend");
       if (milking) state = "milk";
       this.body.rotation.y = milking ? this.milkYaw - this.root.rotation.y : 0;
+      const item = /\+(pistol|meat_cooler|egg_basket|jerrycan)$/.exec(state); // ما يحمله لاعب آخر
+      if (item) state = state.slice(0, item.index);
+      this._carry(item?.[1] ?? "");
       const carry = /\+log(\d)$/.exec(state);
       if (carry) state = state.slice(0, carry.index);
       this._logs(window.PG_Char.self === this ? window.PG_Store?.logs ?? [] : Array(+(carry?.[1] ?? 0)).fill(1));

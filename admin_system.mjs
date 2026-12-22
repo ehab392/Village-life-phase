@@ -55,6 +55,38 @@ export function installAdmin(repo, game) {
     await setOff("w:" + id, false);
   }
 
+  async function stripVehicles(userId) {
+    const strip = (reg) => { let n = 0; for (const [k, r] of Object.entries(reg?.v ?? {})) if (r.owner === userId) { delete reg.v[k]; n++; } return n; };
+    for (const room of game.rooms.values()) strip(room.veh);
+    if (pg) {
+      if (!(await pg.query("SELECT to_regclass('world_vehicles') AS t")).rows[0].t) return;
+      for (const row of (await pg.query("SELECT world_id, data FROM world_vehicles")).rows) {
+        const data = typeof row.data === "string" ? JSON.parse(row.data) : row.data;
+        if (strip(data)) await pg.query("UPDATE world_vehicles SET data=$2 WHERE world_id=$1", [row.world_id, JSON.stringify(data)]);
+      }
+    } else for (const data of repo.vehStore?.values() ?? []) strip(data);
+  }
+  async function destroyUser(id) {
+    await setOff("u:" + id, true);
+    await evict(null, id);
+    const inRoom = () => [...game.rooms.values()].some((r) => r.players.has(id));
+    for (let i = 0; i < 100 && inRoom(); i++) await new Promise((r) => setTimeout(r, 50));
+    if (inRoom()) throw new Error("user still connected; retry");
+    const owned = pg ? (await pg.query("SELECT id FROM worlds WHERE owner_id=$1", [id])).rows.map((r) => r.id) : [...repo.worlds.values()].filter((w) => w.ownerId === id).map((w) => w.id);
+    for (const w of owned) await destroy(w);
+    await stripVehicles(id);
+    if (pg) {
+      await pg.query("DELETE FROM plots WHERE owner_id=$1", [id]);
+      await pg.query("DELETE FROM users WHERE id=$1", [id]); // الجلسات والعضويات واللاعبون بالتتالي
+    } else {
+      repo.users.delete(id);
+      for (const m of [repo.mem, repo.bans, repo.saves]) for (const k of [...m.keys()]) if (k.endsWith(":" + id)) m.delete(k);
+      for (const [k, owner] of [...repo.plots]) if (owner === id) repo.plots.delete(k);
+      for (const [k, s] of [...repo.sessions]) if (s.userId === id) repo.sessions.delete(k);
+    }
+    await setOff("u:" + id, false);
+  }
+
   return async function handle(req, res, path, user, readBody, json) {
     await ready();
     const del = req.method === "DELETE" && path.match(/^\/api\/worlds\/([0-9a-f-]{36})$/);
@@ -81,6 +113,15 @@ export function installAdmin(repo, game) {
       if (b.kind === "u" && b.id === user.id) return no(400, "لا يمكنك إيقاف حسابك");
       await setOff(b.kind + ":" + b.id, !!b.off);
       if (b.off) await evict(b.kind === "w" ? b.id : null, b.kind === "u" ? b.id : null);
+      return json(res, 200, { ok: true }), true;
+    }
+    if (path === "/api/admin/delete-user" && req.method === "POST") {
+      const b = await readBody(req);
+      const u = (await list()).users.find((x) => x.id === b?.id);
+      if (!u) return no(404, "الحساب غير موجود");
+      if (u.id === user.id) return no(400, "لا يمكنك حذف حسابك");
+      if (b.email !== u.email) return no(400, "اكتب بريد الحساب للتأكيد");
+      await destroyUser(u.id);
       return json(res, 200, { ok: true }), true;
     }
     return no(404, "غير موجود");

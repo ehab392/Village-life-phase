@@ -25,5 +25,14 @@ try {
   assert.equal((await del(ali.token, "farm"))[0], 200);
   await closed;
   assert.notEqual((await join())[0], 200);
+  const [, made2] = await call("/api/worlds", omar.token, "POST", { name: "omarfarm", privacy: "invite" }); assert.ok(made2.world);
+  const du = (t, id, email) => call("/api/admin/delete-user", t, "POST", { id, email });
+  assert.equal((await du(ali.token, omar.user.id, "omar@x.com"))[0], 403);
+  assert.equal((await du(boss.token, omar.user.id, "wrong"))[0], 400);
+  assert.equal((await du(boss.token, boss.user.id, "boss@x.com"))[0], 400);
+  assert.equal((await du(boss.token, omar.user.id, "omar@x.com"))[0], 200);
+  assert.equal((await call("/api/me", omar.token))[0], 401);
+  const [, after] = await call("/api/admin/list", boss.token);
+  assert.equal(after.users.length, 2); assert.equal(after.worlds.length, 0);
   console.log("admin: all passed");
 } finally { s.kill(); }

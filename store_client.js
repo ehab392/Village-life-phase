@@ -529,7 +529,7 @@
     { id: "seeds", name: "البذور" },
     { id: "supplies", name: "مستلزمات المزرعة" },
   ];
-  const TOOL_IDS = new Set(["axe", "pickaxe", "shovel", "plow", "shears", "butcher_knife", "milk_bucket_small", "milk_bucket_large"]);
+  const TOOL_IDS = new Set(["egg_basket", "jerrycan", "meat_cooler", "pistol", "pistol_case", "ammo_box", "ammo", "axe", "pickaxe", "shovel", "plow", "shears", "butcher_knife", "milk_bucket_small", "milk_bucket_large"]);
   const catOfItem = (id, meta) => (TOOL_IDS.has(id) ? "tools" : /^seed_|^sapling_/.test(id) ? "seeds" : "supplies");
   const ANIMAL_ICON = { cow: "🐄", bull: "🐂", goat_doe: "🐐", goat_buck: "🐐", ewe: "🐑", ram: "🐏", hen: "🐔", rooster: "🐓", chick: "🐤" };
   const fmt = (n) => new Intl.NumberFormat("ar-EG").format(Math.round(n));

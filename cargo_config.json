@@ -1,0 +1,2 @@
+{ "capacity": { "farm_buggy": 6, "suv": 3, "pickup": 12, "cargo_truck": 30 },
+  "size": { "hen": 1, "rooster": 1, "chick": 1, "goat_doe": 3, "goat_buck": 3, "ewe": 3, "ram": 3, "cow": 10, "bull": 10 } }

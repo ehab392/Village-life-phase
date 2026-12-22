@@ -38,6 +38,7 @@
   for (const c of C.derived.colliders) S.colliders.push(c);
   const prevCam = S.camBlocked;
   S.camBlocked = function (x, y, z) {      // الكاميرا لا تخترق سقف الصالة
+    if (V.inside && V.inside(x, y, z)) return true;
     if (prevCam && prevCam(x, y, z)) return true;
     const l = localOf(x, z), Z = SITE.zone;
     return l.lx > Z.x0 - 0.3 && l.lx < Z.x1 + 0.3 && l.lz > Z.z0 - 0.3 && l.lz < Z.z1 + 0.3 && y - SITE.groundY > 3.3;
@@ -113,6 +114,25 @@
     return tpl.get(type);
   }
   const ents = V.ents = new Map();
+  // تصادم اللاعب الماشي مع هياكل المركبات (صندوق يدور مع المركبة)
+  V.push = (p, r) => {
+    if (V.driving) return;
+    for (const e of ents.values()) {
+      const at = e.root.position, c = Math.cos(e.root.rotation.y), s = Math.sin(e.root.rotation.y), dx = p.x - at.x, dz = p.z - at.z;
+      const lx = dx * c - dz * s, lz = dx * s + dz * c, ox = e.sp.dims.hw + r - Math.abs(lx), oz = e.sp.dims.hl + r - Math.abs(lz);
+      if (ox <= 0 || oz <= 0) continue;
+      const mx = ox < oz ? (lx < 0 ? -ox : ox) : 0, mz = ox < oz ? 0 : (lz < 0 ? -oz : oz);
+      p.x += mx * c + mz * s; p.z += -mx * s + mz * c;
+    }
+  };
+  V.inside = (x, y, z) => {
+    if (V.driving) return false;
+    for (const e of ents.values()) {
+      const at = e.root.position, c = Math.cos(e.root.rotation.y), s = Math.sin(e.root.rotation.y), dx = x - at.x, dz = z - at.z;
+      if (y > at.y - 0.2 && y < at.y + e.sp.dims.height && Math.abs(dx * c - dz * s) < e.sp.dims.hw && Math.abs(dx * s + dz * c) < e.sp.dims.hl) return true;
+    }
+    return false;
+  };
   const mkBox = (sp, color) => { const g = new TH.Mesh(new TH.BoxGeometry(sp.dims.hw * 2, sp.dims.height * 0.7, sp.dims.hl * 2), new TH.MeshLambertMaterial({ color })); g.position.y = sp.dims.height * 0.38; return g; };
   const PROXY = { suv: 0x3a4a3a, pickup: 0x2e4a8a, farm_buggy: 0x2f6b3a, cargo_truck: 0xdddddd };
   function mkLights(sp) {

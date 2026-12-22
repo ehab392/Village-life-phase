@@ -59,6 +59,7 @@
   const go = (text, msg) => ({ text, run: () => send(msg) });
   function notMilkable(m) { return m.canMilk === false ? "هذه صغيرة ولا تُحلب" : m.sex === "m" ? "الذكور لا تُحلب" : "لا يُحلب هذا الحيوان"; }
   function planAnimal(t) {
+    if (PG.hand?.() === "pistol") return { text: "", run: () => window.PG_Shoot(t.o.meta.id) };
     const m = t.o.meta, nm = NAME[m.type] || "الحيوان", held = PG.data && PG.data.pickup && PG.data.pickup.held, bird = BIRDS.includes(m.type), h = hand();
     if (held === t.id) return go(bird ? `المس ${nm} لتضعها` : `المس ${nm} لفكّ الحبل`, { t: "store.release" });
     if (dist(t) > RANGE_A) return say("اقترب من الحيوان أكثر");
@@ -154,7 +155,7 @@
       for (const c of candidates()) { const d = dist(c); if (d < bd) { bd = d; best = c; } }
       const p = best && api.plan(best, false);
       if (!p || !p.text) { hint.style.display = "none"; return; }
-      hint.textContent = (p.warn ? "ⓘ " : "👆 ") + p.text; hint.style.display = "block";
+      hint.textContent = (p.warn ? "ⓘ " : "👆 ") + p.text; hint.style.display = "none";
     } catch (e) { hint.style.display = "none"; }
   }, 250);
   api.hint = hint; api.candidates = candidates;

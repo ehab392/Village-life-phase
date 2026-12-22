@@ -8,7 +8,7 @@
     const inv = PG.inv || {}, h = window.PG_HOLD || {};
     return [{ id: null, name: "يد فارغة", icon: "✋", own: true },
       ...Object.entries(h).map(([id, d]) => ({ id, name: d.name, icon: d.icon, own: inv[id] > 0 })),
-      { name: "المعول", icon: "⛏️" }, { name: "المجرفة", icon: "🥄" }, { name: "الجركل", icon: "⛽" }];
+      { edit: true, name: "تخصيص الأزرار", icon: "⚙️", own: true }, { name: "المعول", icon: "⛏️" }, { name: "المجرفة", icon: "🥄" }];
   };
   function draw() {
     const it = items[sel], inv = PG.inv || {};
@@ -33,9 +33,36 @@
   }
   function close(choose) {
     const it = items[sel]; open = false; ui.style.display = "none";
+    if (choose && it?.edit) return setEdit(true);
     if (choose && it?.own && PG.conn) PG.conn.send({ t: "store.hold", item: it.id });
   }
   const stop = (e) => { e.preventDefault(); e.stopImmediatePropagation(); };
+  // تخصيص مواضع الأزرار الإضافية (تُحفظ على هذا الجهاز)
+  let saved = {}, edit = false, drag;
+  try { saved = JSON.parse(localStorage.getItem("vls_buttons")) || {}; } catch {}
+  const style = document.createElement("style");
+  style.textContent = "body.pg-edit [data-move]{display:block!important;outline:3px dashed #fc3;touch-action:none}";
+  const done = document.createElement("button");
+  done.textContent = "تم"; done.style.cssText = "position:fixed;left:50%;top:40%;z-index:9999;display:none;padding:12px 28px;font:bold 16px Tahoma;border-radius:10px";
+  done.onclick = () => setEdit(false);
+  document.head.append(style); document.body.append(done);
+  function setEdit(on) { edit = on; document.body.classList.toggle("pg-edit", on); done.style.display = on ? "block" : "none"; }
+  const place = (el, p) => { for (const [k, v] of [["left", p.x * 100 + "%"], ["top", p.y * 100 + "%"], ["right", "auto"], ["bottom", "auto"], ["transform", "none"]]) el.style.setProperty(k, v); };
+  setInterval(() => { for (const el of document.querySelectorAll("[data-move]")) if (saved[el.dataset.move]) place(el, saved[el.dataset.move]); }, 500);
+  addEventListener("pointerdown", (e) => {
+    const el = edit && e.target.closest?.("[data-move]"); if (!el) return;
+    stop(e); const r = el.getBoundingClientRect(); drag = { el, id: e.pointerId, dx: e.clientX - r.left, dy: e.clientY - r.top };
+  }, true);
+  addEventListener("pointermove", (e) => {
+    if (!drag || e.pointerId !== drag.id) return; stop(e);
+    const { el } = drag, x = Math.min(innerWidth - el.offsetWidth, Math.max(0, e.clientX - drag.dx)), y = Math.min(innerHeight - el.offsetHeight, Math.max(0, e.clientY - drag.dy));
+    saved[el.dataset.move] = { x: x / innerWidth, y: y / innerHeight }; place(el, saved[el.dataset.move]);
+  }, true);
+  for (const type of ["pointerup", "pointercancel"]) addEventListener(type, () => {
+    if (!drag) return; drag = null;
+    try { localStorage.setItem("vls_buttons", JSON.stringify(saved)); } catch {}
+  }, true);
+  addEventListener("click", (e) => { if (edit && e.target.closest?.("[data-move]")) stop(e); }, true);
   addEventListener("pointerdown", (e) => {
     const b = e.target.closest?.("#btn-inv"); if (!b || pass) return;
     stop(e); pid = e.pointerId;
@@ -48,10 +75,8 @@
   }, true);
   const release = (e) => {
     if (e.pointerId !== pid) return; pid = null;
-    if (timer) { // ضغطة قصيرة: تفتح الحقيبة كما كانت
-      clearTimeout(timer); timer = 0;
-      const b = document.getElementById("btn-inv");
-      if (e.type === "pointerup") { pass = true; for (const t of ["pointerdown", "pointerup"]) b.dispatchEvent(new PointerEvent(t, { bubbles: true, pointerId: e.pointerId })); pass = false; }
+    if (timer) { // الضغطة القصيرة لا تفعل شيئاً
+      clearTimeout(timer); timer = 0; stop(e);
     } else if (open) { stop(e); close(e.type === "pointerup"); }
   };
   addEventListener("pointerup", release, true); addEventListener("pointercancel", release, true);

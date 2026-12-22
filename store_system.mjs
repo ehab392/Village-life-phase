@@ -1,5 +1,6 @@
 import { moveAnimal } from "./animal_move.mjs";
 import { butcher, collectMeat, sanitizeMeat } from "./animal_meat.mjs";
+import { cargoOp } from "./cargo_system.mjs";
 import { boxOp } from "./box_system.mjs";
 import { shoot } from "./pistol_system.mjs";
 import { shearAnimal } from "./animal_shear.mjs";
@@ -63,6 +64,8 @@ export const ANIMALS = {
 // عناصر المتجر الجديدة + منتجات سيحتاجها نظام البيع (تُسجَّل الآن كي لا تحتاج ترحيل بيانات لاحقاً)
 const NEW_ITEMS = [
   // [id, الاسم, kind, السعر الأساسي, حجم الكومة, أيقونة, الوصف]
+  ["egg_basket",      "سلة بيض (40)",    "tool",   40, 1,   "🧺", "تحمل 40 بيضة."],
+  ["jerrycan",        "جركل وقود",       "tool",   35, 1,   "⛽", "يُملأ من محطة الوقود."],
   ["meat_cooler",     "حافظة لحوم (12)","tool",  120, 1,   "🧊", "تحمل 12 قطعة لحم."],
   ["pistol",          "مسدس",           "tool",   600, 1,   "🔫", "للصيد. اللحم الناتج عنه أقل جودة من السكين."],
   ["pistol_case",     "صندوق حفظ المسدس","tool",   90, 1,   "🧰", "صندوق لحفظ المسدس."],
@@ -90,7 +93,7 @@ const NEW_ITEMS = [
 ];
 
 export const STORE_ITEMS = NEW_ITEMS;
-const STORE_SELLS_EXTRA = ["meat_cooler", "pistol", "pistol_case", "ammo_box", "ammo", "shears", "butcher_knife", "milk_bucket_small", "milk_bucket_large", "water_tank", "feed_bag"];
+const STORE_SELLS_EXTRA = ["egg_basket", "jerrycan", "meat_cooler", "pistol", "pistol_case", "ammo_box", "ammo", "shears", "butcher_knife", "milk_bucket_small", "milk_bucket_large", "water_tank", "feed_bag"];
 const STORE_BUYS_EXTRA = ["product"];
 const SELLABLE_KINDS = new Set(["product"]); // ما يوضع في SELL AREA
 
@@ -142,6 +145,7 @@ export function createStoreSystem(d) {
     if (raw?.shotAt) out.shotAt = raw.shotAt;
     if (Array.isArray(raw?.boxes)) out.boxes = structuredClone(raw.boxes);
     if (Array.isArray(raw?.dropped)) out.dropped = structuredClone(raw.dropped.slice(0, 32));
+    if (raw?.cargo) out.cargo = structuredClone(raw.cargo);
     if (raw?.boxRids) out.boxRids = [...raw.boxRids];
     if (!raw || typeof raw !== "object") return out;
     if (Number.isFinite(raw.needsSince) && raw.needsSince > 0) out.needsSince = raw.needsSince;
@@ -339,6 +343,7 @@ export function createStoreSystem(d) {
         meat: f.meat,
         boxes: f.boxes ?? [],
         tools: f.dropped ?? [],
+        cargo: Object.fromEntries(Object.entries(f.cargo ?? {}).map(([id, l]) => [id, l.length])),
       },
       objects: f.objects.map((o) => AN.needs.describeObject(o)),
       carry: { water: +f.bucketWater.toFixed(2), cap: d.animalCfg.objects.water_bucket.capacity, milk: +f.bucketMilk.toFixed(2), milkType: f.bucketMilkType, hand: f.hand },
@@ -466,6 +471,7 @@ export function createStoreSystem(d) {
         addItem(w.inv, t.item, 1); list.splice(i, 1); w.farm.hand = t.item;
         return { ok: true, message: "التقطتها" };
       }
+      case "store.cargo": return cargoOp(msg, w, d.layout);
       case "store.box": return boxOp(msg, w, d.layout, clock(), randomUUID);
       case "store.shoot": return shoot(msg, w, AN, d.layout, clock());
       case "store.butcher": return butcher(msg, w, AN, d.layout, clock());

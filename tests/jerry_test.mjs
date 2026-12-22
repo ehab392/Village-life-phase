@@ -1,0 +1,10 @@
+import assert from "node:assert"; import { boxOp, FUEL } from "../box_system.mjs";
+const L = { root: { x: 0, z: 0, yaw: 0 } }, st = FUEL.station.root; let r = 0;
+const w = { pos: { x: 0, z: 0 }, money: 100, inv: { jerrycan: 1 }, farm: { meat: [], eggs: [] } };
+const op = (o) => boxOp({ rid: "r" + r++, ...o }, w, L, 0, () => "j");
+op({ act: "take", item: "jerrycan" }); assert(!op({ act: "fill", box: "j" }).ok);
+w.pos = { x: st.x, z: st.z }; assert(op({ act: "fill", box: "j" }).ok); assert.equal(w.money, 60); assert(!op({ act: "fill", box: "j" }).ok);
+const car = { type: "farm_buggy", st: "out", x: st.x, z: st.z, fuel: 33, eng: 1 };
+assert(!op({ act: "pour", box: "j", _veh: car }).ok); car.eng = 0; assert(op({ act: "pour", box: "j", _veh: car }).ok);
+assert.equal(car.fuel, 35); assert.equal(w.farm.boxes[0].liters, 18); assert(!op({ act: "pour", box: "j", _veh: car }).ok); assert.equal(w.money, 60);
+console.log("jerry: all passed");
