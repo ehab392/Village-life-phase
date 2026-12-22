@@ -8,7 +8,7 @@
   "use strict";
   const PG = window.PG_Store; if (!PG) return;
   const A = "store_assets/";
-  const HOLD = {
+  const HOLD = window.PG_HOLD = {
     axe: { name: "الفأس", icon: "🪓", model: "tools/axe.glb", size: 0.8 },
     milk_bucket_small: { name: "الدلو الصغير", icon: "🪣", model: "tools/bucket.glb", size: 0.36 },
     pistol: { name: "المسدس", icon: "🔫", model: "weapons/Pistol_Prop.glb", size: 0.3 },

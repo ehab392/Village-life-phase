@@ -1,5 +1,6 @@
 import { moveAnimal } from "./animal_move.mjs";
 import { butcher, collectMeat, sanitizeMeat } from "./animal_meat.mjs";
+import { boxOp } from "./box_system.mjs";
 import { shoot } from "./pistol_system.mjs";
 import { shearAnimal } from "./animal_shear.mjs";
 // store_system.mjs — FARM & ANIMAL SUPPLY STORE (المرحلة 1: منطق الخادم)
@@ -62,6 +63,7 @@ export const ANIMALS = {
 // عناصر المتجر الجديدة + منتجات سيحتاجها نظام البيع (تُسجَّل الآن كي لا تحتاج ترحيل بيانات لاحقاً)
 const NEW_ITEMS = [
   // [id, الاسم, kind, السعر الأساسي, حجم الكومة, أيقونة, الوصف]
+  ["meat_cooler",     "حافظة لحوم (12)","tool",  120, 1,   "🧊", "تحمل 12 قطعة لحم."],
   ["pistol",          "مسدس",           "tool",   600, 1,   "🔫", "للصيد. اللحم الناتج عنه أقل جودة من السكين."],
   ["pistol_case",     "صندوق حفظ المسدس","tool",   90, 1,   "🧰", "صندوق لحفظ المسدس."],
   ["ammo_box",        "صندوق ذخيرة (24)","tool",   48, 20,  "📦", "يحتوي 24 طلقة."],
@@ -88,7 +90,7 @@ const NEW_ITEMS = [
 ];
 
 export const STORE_ITEMS = NEW_ITEMS;
-const STORE_SELLS_EXTRA = ["pistol", "pistol_case", "ammo_box", "ammo", "shears", "butcher_knife", "milk_bucket_small", "milk_bucket_large", "water_tank", "feed_bag"];
+const STORE_SELLS_EXTRA = ["meat_cooler", "pistol", "pistol_case", "ammo_box", "ammo", "shears", "butcher_knife", "milk_bucket_small", "milk_bucket_large", "water_tank", "feed_bag"];
 const STORE_BUYS_EXTRA = ["product"];
 const SELLABLE_KINDS = new Set(["product"]); // ما يوضع في SELL AREA
 
@@ -138,6 +140,9 @@ export function createStoreSystem(d) {
     if (raw?.wounds) out.wounds = { ...raw.wounds };
     if (raw?.shots) out.shots = [...raw.shots];
     if (raw?.shotAt) out.shotAt = raw.shotAt;
+    if (Array.isArray(raw?.boxes)) out.boxes = structuredClone(raw.boxes);
+    if (Array.isArray(raw?.dropped)) out.dropped = structuredClone(raw.dropped.slice(0, 32));
+    if (raw?.boxRids) out.boxRids = [...raw.boxRids];
     if (!raw || typeof raw !== "object") return out;
     if (Number.isFinite(raw.needsSince) && raw.needsSince > 0) out.needsSince = raw.needsSince;
     if (Number.isFinite(raw.bucketWater)) out.bucketWater = Math.min(d.animalCfg.objects.water_bucket.capacity, Math.max(0, raw.bucketWater));   // ماء الدلو الذي يحمله اللاعب
@@ -332,6 +337,8 @@ export function createStoreSystem(d) {
         held: f.held || null, animals: f.animals.map((a) => AN.describe(a, clock())),
         eggs: f.eggs.map((e) => ({ id: e.id, x: e.x, z: e.z })),
         meat: f.meat,
+        boxes: f.boxes ?? [],
+        tools: f.dropped ?? [],
       },
       objects: f.objects.map((o) => AN.needs.describeObject(o)),
       carry: { water: +f.bucketWater.toFixed(2), cap: d.animalCfg.objects.water_bucket.capacity, milk: +f.bucketMilk.toFixed(2), milkType: f.bucketMilkType, hand: f.hand },
@@ -424,6 +431,7 @@ export function createStoreSystem(d) {
   function handle(msg, w, shop, market) {
     const rid = msg.rid;
     if (w.farm.hand && (w.inv[w.farm.hand] ?? 0) < 1) w.farm.hand = null;            // الأداة لم تعد معه (وُضعت أو بيعت)
+    if (msg.t === "store.hold" && msg.item != null && w.farm.boxes?.some((b) => b.carried)) return fail("hands", "ضع ما تحمله أولاً");
     switch (msg.t) {
       case "store.hold": {                                                              // إمساك أداة من الحقيبة أو إفلاتها (item: null)
         if (msg.item == null) { const had = w.farm.hand; w.farm.hand = null; return { ok: true, silent: !had, message: had ? `أفلتَّ ${HOLDABLE[had]}` : "" }; }
@@ -438,6 +446,27 @@ export function createStoreSystem(d) {
       case "store.takeMilk": return takeMilk(msg, w, AN, OB, canAdd, addItem);
       case "store.dumpMilk": return dumpMilk(w);
       case "store.shear": return shearAnimal(msg, w, AN, d.layout, clock());
+      case "store.dropTool": {
+        const item = w.farm.hand, list = (w.farm.dropped ??= []);
+        if (!item || !(w.inv[item] > 0)) return fail("hands", "يدك فارغة");
+        if (list.length >= 32) return fail("full", "على الأرض أدوات كثيرة");
+        if (--w.inv[item] === 0) delete w.inv[item];
+        const c = Math.round(Math.cos(d.layout.root.yaw)), s = Math.round(Math.sin(d.layout.root.yaw)), dx = w.pos.x - d.layout.root.x, dz = w.pos.z - d.layout.root.z;
+        list.push({ id: randomUUID(), item, x: +(dx * c - dz * s + 0.5).toFixed(2), z: +(dx * s + dz * c).toFixed(2) });
+        w.farm.hand = null;
+        return { ok: true, message: "أفلتّها، المسها لالتقاطها" };
+      }
+      case "store.grabTool": {
+        const list = w.farm.dropped ?? [], i = list.findIndex((t) => t.id === msg.id), t = list[i];
+        if (!t) return fail("bad_request", "غير موجودة");
+        const p = worldOf(d.layout, t.x, t.z);
+        if (Math.hypot(w.pos.x - p.x, w.pos.z - p.z) > 3.5) return fail("far", "اقترب منها");
+        if (w.farm.boxes?.some((b) => b.carried)) return fail("hands", "ضع ما تحمله أولاً");
+        if (!canAdd(w.inv, t.item, 1)) return fail("full", "الحقيبة ممتلئة");
+        addItem(w.inv, t.item, 1); list.splice(i, 1); w.farm.hand = t.item;
+        return { ok: true, message: "التقطتها" };
+      }
+      case "store.box": return boxOp(msg, w, d.layout, clock(), randomUUID);
       case "store.shoot": return shoot(msg, w, AN, d.layout, clock());
       case "store.butcher": return butcher(msg, w, AN, d.layout, clock());
       case "store.collectMeat": return collectMeat(msg, w, d.layout, canAdd, addItem);
