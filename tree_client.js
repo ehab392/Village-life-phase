@@ -60,7 +60,7 @@
   window.PG_LogMesh = cylinder;
   const drop = document.createElement("button");
   drop.textContent = "إفلات الجذوع";
-  drop.style.cssText = "position:fixed;right:16px;bottom:calc(250px + env(safe-area-inset-bottom,0px));z-index:61;display:none;font:bold 15px Tahoma;padding:12px 16px;border-radius:10px";
+  drop.style.cssText = "position:fixed;right:130px;bottom:calc(80px + env(safe-area-inset-bottom,0px));z-index:61;display:none;font:bold 15px Tahoma;padding:12px 16px;border-radius:10px";
   drop.onclick = () => send({ t: "store.dropLogs" });
   document.body.append(drop);
   PG.onNet = (m) => {

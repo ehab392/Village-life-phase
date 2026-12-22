@@ -168,7 +168,7 @@ body:has(#touch-ui:not([hidden])) #hud-debug { top: calc(clamp(44px, 8.5vmin, 54
     <div id="btns">
       <button id="btn-jump" class="gbtn" type="button" aria-label="قفز"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V6"/><path d="M6.5 11.5 12 6l5.5 5.5"/><path d="M7 21h10"/></svg><span class="lb">قفز</span></button>
       <button id="btn-view" class="gbtn" type="button" aria-label="المنظور"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.6-6.5 10-6.5S22 12 22 12s-3.6 6.5-10 6.5S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg><span class="lb">المنظور</span></button>
-      <button id="btn-inv" class="gbtn" type="button" aria-label="الحقيبة"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 7V6a4 4 0 0 1 8 0v1"/><path d="M5.5 7h13l1.2 12.2a1.8 1.8 0 0 1-1.8 2H6.1a1.8 1.8 0 0 1-1.8-2z"/><path d="M9 12.5h6"/></svg><span class="lb">الحقيبة</span></button>
+      <button id="btn-inv" class="gbtn" type="button" aria-label="الأدوات"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="3"/><path d="M12 3v6M12 15v6M3 12h6M15 12h6"/></svg><span class="lb">الأدوات</span></button>
       <button id="btn-sit" class="gbtn" type="button" aria-label="جلوس"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4v8a2 2 0 0 0 2 2h8"/><path d="M17 14v6"/><path d="M7 14v6"/><path d="M5 11h4"/></svg><span class="lb">جلوس</span></button>
     </div>
   </div>
@@ -215,7 +215,7 @@ body:has(#touch-ui:not([hidden])) #hud-debug { top: calc(clamp(44px, 8.5vmin, 54
 <script src="world_extras.js?v=7"></script>
 <script src="store_layout.js?v=20"></script>
 <script src="store_client.js?v=21"></script>
-<script src="farm_client.js?v=19"></script><script src="farm_net.js?v=24"></script><script src="tree_client.js?v=27"></script><script src="animal_move_client.js?v=19"></script>
+<script src="farm_client.js?v=19"></script><script src="farm_net.js?v=24"></script><script src="tree_client.js?v=28"></script><script src="animal_move_client.js?v=19"></script>
 <script src="milk_client.js?v=20"></script><script src="shear_client.js?v=23"></script><script src="hand_client.js?v=27"></script><script src="tap_client.js?v=23"></script><script src="controls_client.js?v=22"></script>
 <script src="build_store_config.js?v=2"></script><script src="build_store_client.js?v=3"></script>
 <script src="plot_sign.js?v=1"></script>
@@ -553,9 +553,9 @@ chunks ${a.chunkCount}  pending ${a.pending}
 pos ${c.pos.x.toFixed(0)}, ${c.pos.y.toFixed(1)}, ${c.pos.z.toFixed(0)} (ground ${_(c.pos.x,c.pos.z).toFixed(1)})
 state ${c.state}  ${c.thirdPerson?"3rd":"1st"}  online ${f?E.count+1:"offline"}`)}};requestAnimationFrame(Me),B.showStart(()=>{w=!0,M=performance.now(),x.lockPointer()}),gt.addEventListener("click",()=>{w&&!x.locked&&!l.modalOpen&&x.lockPointer()}),document.addEventListener("visibilitychange",()=>{M=performance.now()})}Qo().catch(s=>{console.error(s),B.showLoading(""),B.showError("\u062D\u062F\u062B \u062E\u0637\u0623 \u0623\u062B\u0646\u0627\u0621 \u0627\u0644\u062A\u0634\u063A\u064A\u0644: "+(s instanceof Error?s.message:String(s)))});})();
 </script>
-<script src="admin_client.js?v=1"></script>
-<script src="pistol_client.js?v=1"></script>
-<script src="wheel_client.js?v=1"></script>
-<script src="box_client.js?v=2"></script>
+<script src="admin_client.js?v=2"></script>
+<script src="pistol_client.js?v=2"></script>
+<script src="wheel_client.js?v=2"></script>
+<script src="box_client.js?v=3"></script>
 </body>
 </html>

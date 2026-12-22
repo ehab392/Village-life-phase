@@ -3,7 +3,7 @@
   const make = (css) => { const e = document.createElement("div"); e.style.cssText = "position:fixed;z-index:62;display:none;" + css; document.body.append(e); return e; };
   const cross = make("left:50%;top:50%;transform:translate(-50%,-50%);color:#fff;font:28px monospace;text-shadow:0 0 3px #000;pointer-events:none");
   cross.textContent = "+";
-  const fire = make("right:16px;bottom:calc(315px + env(safe-area-inset-bottom,0px));padding:16px 20px;border-radius:50px;background:#a22;color:#fff;font:bold 16px Tahoma;direction:rtl;user-select:none;touch-action:none");
+  const fire = make("right:130px;bottom:calc(20px + env(safe-area-inset-bottom,0px));padding:16px 20px;border-radius:50px;background:#a22;color:#fff;font:bold 16px Tahoma;direction:rtl;user-select:none;touch-action:none");
   let last = 0, audio;
   function bang() {
     audio ??= new (window.AudioContext || window.webkitAudioContext)();

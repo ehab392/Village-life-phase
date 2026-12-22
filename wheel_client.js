@@ -2,7 +2,7 @@
   const PG = window.PG_Store; if (!PG) return;
   let timer, open = false, center, items = [], sel = -1, pass = false, pid, key = false, vx = 0, vy = 0;
   const ui = document.createElement("div");
-  ui.style.cssText = "position:fixed;z-index:9000;display:none;width:240px;height:240px;border-radius:50%;background:#000a;pointer-events:none;font:13px Tahoma;color:#fff;direction:rtl;text-align:center";
+  ui.style.cssText = "position:fixed;z-index:2147483000;display:none;width:240px;height:240px;border-radius:50%;background:#111e;pointer-events:none;font:13px Tahoma;color:#fff;direction:rtl;text-align:center";
   document.body.append(ui);
   const list = () => {
     const inv = PG.inv || {}, h = window.PG_HOLD || {};
