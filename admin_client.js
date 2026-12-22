@@ -36,5 +36,5 @@
   const open = el("button", "إدارة العوالم", btn + ";position:fixed;top:calc(8px + env(safe-area-inset-top,0px));left:8px;z-index:9999", show);
   document.body.append(panel, open);
   open.hidden = true;
-  setInterval(() => { open.hidden = !localStorage.getItem("vls_token") || !!document.getElementById("btn-inv")?.checkVisibility({ visibilityProperty: true, opacityProperty: true }); }, 1000);
+  setInterval(() => { open.hidden = !localStorage.getItem("vls_token") || document.getElementById("hud")?.hidden === false; }, 1000);
 })();
