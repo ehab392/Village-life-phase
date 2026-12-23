@@ -40,15 +40,16 @@ export function shoot(msg, w, AN, L, now) {
   const left = `الذخيرة: ${(inv.ammo ?? 0) + GUN.box * (inv.ammo_box ?? 0)}`;
   if (!hit) return { ok: true, silent: true, dirty: true };
   const { a, at } = hit, stage = AN.describe(a, now).stage;
+  const fx = (dead) => ({ id: a.id, type: a.type, dead, x: +(L.root.x + at.x * c + at.z * s).toFixed(2), z: +(L.root.z - at.x * s + at.z * c).toFixed(2) });
   if (stage === "newborn") return { ok: true, message: `لا يمكن صيد المولود — ${left}` };
   f.wounds ??= {};
   const dmg = (f.wounds[a.id] ?? 0) + 1;
-  if (dmg < GUN.hp[a.type]) { f.wounds[a.id] = dmg; return { ok: true, message: `أصبت الحيوان (${GUN.hp[a.type] - dmg} صحة متبقية) — ${left}` }; }
+  if (dmg < GUN.hp[a.type]) { f.wounds[a.id] = dmg; return { ok: true, fx: fx(false), message: `أصبت الحيوان (${GUN.hp[a.type] - dmg} صحة متبقية) — ${left}` }; }
   delete f.wounds[a.id];
   f.animals.splice(f.animals.indexOf(a), 1);
   if (f.held === a.id) delete f.held;
   const [kind, base] = MEAT[a.type];
   // أكياس اللحم القديمة لا تُمنع بالحد: عند الامتلاء يموت الحيوان دون لحم
   if (f.meat.length < 32) f.meat.push({ id: "m_" + a.id, item: `meat_${kind}_gun`, qty: Math.max(1, Math.round(base * (FACTOR[stage] ?? 0.5))), x: +at.x.toFixed(2), z: +at.z.toFixed(2) });
-  return { ok: true, message: `سقط الحيوان، اجمع اللحم — ${left}` };
+  return { ok: true, fx: fx(true), message: `سقط الحيوان، اجمع اللحم — ${left}` };
 }

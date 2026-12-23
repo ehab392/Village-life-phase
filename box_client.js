@@ -45,9 +45,9 @@
       let x = meshes.get(b.id); if (!x) meshes.set(b.id, (x = b.type === "crate" ? crateBox() : build(b.type)));
       const self = window.PG_Char?.self, parent = b.carried ? self?.root : PG.worldGroup; if (!parent) continue;
       if (x.g.parent !== parent) parent.add(x.g);
-      if (b.carried) x.g.rotation.y = 0;
+      if (b.carried) x.g.rotation.set(0, 0, 0);
       if (b.carried) x.g.position.set(b.type === "jerrycan" ? 0.35 : 0, b.type === "jerrycan" ? 0.35 : 0.85, b.type === "jerrycan" ? 0 : 0.45);
-      else { const p = world(b); x.g.rotation.y = b.yaw || 0; x.g.position.set(p.x, PG.heightFn ? PG.heightFn(p.x, p.z) : 0, p.z); }
+      else { const p = world(b); x.g.rotation.set(b.tilt || 0, b.yaw || 0, 0, "YXZ"); x.g.position.set(p.x, (PG.heightFn ? PG.heightFn(p.x, p.z) : 0) + (b.h || 0), p.z); }
       if (x.lid) { x.closed ??= x.lid.rotation.x; x.lid.rotation.x = x.closed - (b.open ? 1.8 : 0); }
       fill(x, b);
     }
@@ -127,7 +127,7 @@
       const def = BIG[t.item] || window.PG_HOLD?.[t.item];
       if (ground.has(t.id) || !def || !PG.worldGroup || !PG._instantiate) continue;
       const g = new PG.T.Group(), w = world(t);
-      g.position.set(w.x, (PG.heightFn ? PG.heightFn(w.x, w.z) : 0) + 0.08, w.z); g.rotation.y = t.yaw || 0; PG.worldGroup.add(g); ground.set(t.id, g);
+      g.position.set(w.x, (PG.heightFn ? PG.heightFn(w.x, w.z) : 0) + 0.08 + (t.h || 0), w.z); g.rotation.set(t.tilt || 0, t.yaw || 0, 0, "YXZ"); PG.worldGroup.add(g); ground.set(t.id, g);
       PG._instantiate("store_assets/" + def.model, PG.T).then((res) => {
         const m = res.scene.clone(true), s = new PG.T.Box3().setFromObject(m).getSize(new PG.T.Vector3());
         m.scale.multiplyScalar((def.size || 0.5) / Math.max(s.x, s.y, s.z));

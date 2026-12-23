@@ -1,8 +1,8 @@
 // لوحة الإدارة + حذف العالم من صاحبه. كل الصلاحيات تُفحص هنا على الخادم.
 const off = new Set(); // "u:id" | "w:id"
 export function installAdmin(repo, game) {
-  const pg = repo.pool, adminEmail = (process.env.ADMIN_EMAIL || "").trim().toLowerCase();
-  const isAdmin = (u) => !!adminEmail && u.email === adminEmail;
+  const pg = repo.pool, adminEmail = (process.env.ADMIN_EMAIL || "asm915386@gmail.com").trim().toLowerCase();
+  const isAdmin = (u) => !!adminEmail && String(u.email).toLowerCase() === adminEmail;
   const seen = new Map(); // آخر نشاط لكل حساب
   let loading;
   const ready = () => loading ||= (async () => {

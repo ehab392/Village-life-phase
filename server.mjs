@@ -1317,6 +1317,7 @@ var GameServer = class {
     const w = { money: p.money, inv: { ...p.inv }, farm: structuredClone(STORE.farmOf(p.extra)), pos: { x: p.x, z: p.z }, zoneOf: (x, z) => farmZoneOf(room, p, x, z), blockedAt: (x, z) => farmBlockedAt(room, p, x, z) };
     if (msg.t === "store.checkout") msg = { ...msg, toPickup: true }; // المشتريات تظهر في منطقة الاستلام
     const r = STORE.handle(msg, w, shop, room.market);
+    if (r.ok && r.fx) p.conn.send(JSON.stringify({ t: "fx", ...r.fx }));
     if (/^store\.(box|dropTool|grabTool)$/.test(msg.t)) setTimeout(() => this.sendGround(room), 60);
     if (msg.act === "pour" && r.ok) await DL.saveRegistry(this.repo, room);
     if (!r.ok) return this.result(p, false, r.message, r.code);
@@ -1745,7 +1746,7 @@ function createApp(repo2, game2, staticDir2, opts = {}) {
     let rel = normalize(decodeURIComponent(urlPath)).replace(/^(\.\.[/\\])+/, "");
     if (rel === "/" || rel === "\\" || rel === ".") rel = "index.html";
     const file = resolve(join(root, rel));
-    if (!file.startsWith(root)) {
+    if (!file.startsWith(root) || /\.mjs$/i.test(file) || /(^|[\/\\])(\.|tests[\/\\])/.test(file.slice(root.length))) {
       res.writeHead(403);
       res.end();
       return;

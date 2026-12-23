@@ -8,6 +8,8 @@ try {
   const made = await call("/api/worlds", ali.token, "POST", { name: "farm", privacy: "invite" }); const w = made[1].world; if (!w) console.log(made);
   assert.equal((await call("/api/admin/list", ali.token))[0], 403);
   assert.equal((await call("/api/admin/list", boss.token))[1].users.length, 3);
+  for (const f of ["/server.mjs", "/admin_system.mjs", "/tests/admin_integration.mjs", "/.env"]) assert.notEqual((await fetch("http://127.0.0.1:8791" + f)).status, 200, f);
+  assert.equal((await fetch("http://127.0.0.1:8791/admin_client.js")).status, 200);
   const [, info] = await call("/api/admin/list", boss.token);
   assert.ok(info.users.find((u) => u.id === ali.user.id).lastSeen > 0);
   assert.deepEqual(info.worlds[0].memberNames, ["ali"]);

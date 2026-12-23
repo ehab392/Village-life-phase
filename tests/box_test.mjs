@@ -28,3 +28,6 @@ w.farm.boxes.forEach((b) => (b.carried = false)); w.farm.dropped = []; w.inv.wat
 assert(op({ act: "crate", item: "water_tank" }).ok); const cr = w.farm.boxes.at(-1); assert.equal(cr.type, "crate"); assert(!w.inv.water_tank);
 assert(op({ act: "open", box: cr.id }).ok); assert(!op({ act: "open", box: cr.id }).ok); assert.equal(w.farm.dropped.length, 1);
 console.log("crate: all passed");
+const last = w.farm.boxes.at(-1) ?? w.farm.boxes[0]; last.carried = true;
+assert(op({ act: "drop", box: last.id, h: 99, tilt: 1.5 }).ok); assert.equal(last.h, 2); assert.equal(last.tilt, 1.5);
+console.log("lift/tilt: all passed");

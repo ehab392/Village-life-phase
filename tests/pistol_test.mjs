@@ -13,4 +13,6 @@ delete w.inv.ammo; assert(!go("e", 6000).ok);
 w.inv.ammo = 5; w.farm.animals = [{ id: "h", type: "hen", pos: { x: 6, z: 6 } }];
 assert(shoot({ dx: 0, dz: -1, rid: "t", target: "h" }, w, AN, L, 9000).ok); assert.equal(w.farm.animals.length, 0);
 assert(shoot({ dx: 0, dz: 1, rid: "m" }, w, AN, L, 10000).silent);
+w.inv.ammo = 5; w.farm.animals = [{ id: "k", type: "hen", pos: { x: 0, z: 4 } }];
+const hitr = shoot({ dx: 0, dz: 1, rid: "fx" }, w, AN, L, 20000); assert.deepEqual(hitr.fx, { id: "k", type: "hen", dead: true, x: 0, z: 4 });
 console.log("pistol: all passed");

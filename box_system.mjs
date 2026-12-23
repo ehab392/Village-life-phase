@@ -17,7 +17,8 @@ export function spot(L, pos, msg, def) {
   let x = Number(msg.off?.x), z = Number(msg.off?.z);
   if (!Number.isFinite(x) || !Number.isFinite(z)) ({ x, z } = def);
   const k = Math.min(1, 3.5 / (Math.hypot(x, z) || 1)), yaw = Number.isFinite(msg.yaw) ? +msg.yaw.toFixed(2) : 0;
-  return { ...local(L, { x: pos.x + x * k, z: pos.z + z * k }), yaw };
+  const h = Math.min(2, Math.max(0, +msg.h || 0)), tilt = Number.isFinite(msg.tilt) ? +(msg.tilt % (2 * Math.PI)).toFixed(2) : 0;
+  return { ...local(L, { x: pos.x + x * k, z: pos.z + z * k }), yaw, h: +h.toFixed(2), tilt };
 }
 export function boxOp(msg, w, L, now, uuid) {
   const f = w.farm, boxes = (f.boxes ??= []), me = local(L, w.pos);
