@@ -600,6 +600,7 @@
     #pgst .top h1{font-size:16px}#pgst .bal{padding:6px 12px;font-size:14px}
     #pgst .grid{grid-template-columns:repeat(auto-fill,minmax(130px,1fr))}
   }`;
+  PG.metaOf = (id) => metaOf(id);
   function metaOf(id) { return (PG.data && PG.data.meta && PG.data.meta[id]) || { name: id, icon: "📦", desc: "", base: 1 }; }
   function lineInfo(key) {
     if (key.startsWith("a:")) { const type = key.slice(2), a = PG.data.buy.animals.find((x) => x.type === type); return a ? { name: a.name, icon: ANIMAL_ICON[type], unit: a.price, total: (q) => a.price * q } : null; }

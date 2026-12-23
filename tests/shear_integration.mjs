@@ -81,7 +81,7 @@ const woolDrops = () => c.store.pickup.meat.filter((d) => d.item === "wool");
 const woolTotal = () => woolDrops().reduce((s, d) => s + d.qty, 0);
 await test("شراء نعجة وكبش وبقرة + مقص + دلو؛ للخراف وحدها بيانات صوف", async () => {
   const r = await c.op({ t: "store.checkout", rid: "ck", lines: [{ kind: "animal", type: "ewe", qty: 1 }, { kind: "animal", type: "ram", qty: 1 }, { kind: "animal", type: "cow", qty: 1 }, { kind: "item", id: "shears", qty: 1 }, { kind: "item", id: "milk_bucket_small", qty: 1 }] });
-  assert.ok(r.ok, r.message); await until(() => c.store && c.store.pickup.animals.length === 3 && c.state.inv.shears === 1 && c.state.inv.milk_bucket_small === 1, 4000, "bought");
+  assert.ok(r.ok, r.message); for (const item of ["shears", "milk_bucket_small"]) assert.ok((await c.op({ t: "store.claim", item, qty: 1 })).ok, "claim " + item); await until(() => c.store && c.store.pickup.animals.length === 3 && c.state.inv.shears === 1 && c.state.inv.milk_bucket_small === 1, 4000, "bought");
   for (const t of ["ewe", "ram"]) { const a = animal(t); assert.equal(a.wool, 1, t); assert.equal(a.canShear, true, t); assert.ok(a.woolReady > 0); }
   assert.equal(animal("cow").wool, undefined, "البقرة بلا بيانات صوف");
 });

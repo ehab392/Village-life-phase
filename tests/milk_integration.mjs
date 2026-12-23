@@ -80,7 +80,7 @@ const animal = (t) => c.store.pickup.animals.find((a) => a.type === t);
 let canId = null;
 await test("شراء بقرة وماعز وثور وخروف + دلو صغير وكبير", async () => {
   const r = await c.op({ t: "store.checkout", rid: "ck", lines: [{ kind: "animal", type: "cow", qty: 1 }, { kind: "animal", type: "goat_doe", qty: 1 }, { kind: "animal", type: "bull", qty: 1 }, { kind: "animal", type: "ewe", qty: 1 }, { kind: "item", id: "milk_bucket_small", qty: 1 }, { kind: "item", id: "milk_bucket_large", qty: 1 }] });
-  assert.ok(r.ok, r.message); await until(() => c.store && c.store.pickup.animals.length === 4 && c.state.inv.milk_bucket_small === 1 && c.state.inv.milk_bucket_large === 1, 4000, "bought");
+  assert.ok(r.ok, r.message); for (const item of ["milk_bucket_small", "milk_bucket_large"]) assert.ok((await c.op({ t: "store.claim", item, qty: 1 })).ok, "claim " + item); await until(() => c.store && c.store.pickup.animals.length === 4 && c.state.inv.milk_bucket_small === 1 && c.state.inv.milk_bucket_large === 1, 4000, "bought");
   for (const t of ["cow", "goat_doe"]) { const a = animal(t); assert.equal(a.canMilk, true); assert.ok(a.milkCap > 0); }
   for (const t of ["bull", "ewe"]) assert.equal(animal(t).canMilk, undefined, "الذكر/الخروف لا يحمل بيانات حليب");
 });

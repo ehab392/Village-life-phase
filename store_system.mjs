@@ -201,13 +201,13 @@ export function createStoreSystem(d) {
 
   // ---------- الشراء ----------
   // w = { money, inv, farm }  (نسخة عمل؛ الخادم يطبّقها فقط عند النجاح)
-  function buyItem(w, shop, itemId, qty, market, rid) {
+  function buyItem(w, shop, itemId, qty, market, rid, toPickup) {
     if (typeof itemId !== "string" || !ITEMS[itemId] || !isInt(qty) || qty > 999) return fail("bad_request", "طلب غير صحيح");
     if (!shop.sells.includes(itemId)) return fail("not_sold", "هذا المتجر لا يبيع هذا العنصر");
     if (seenRid(w.farm, rid)) return fail("dup", "تمت معالجة هذا الطلب مسبقاً");
     const total = market.quote(itemId, qty, "buy");
     if (w.money < total) return fail("money", "رصيدك غير كافٍ");
-    const fit = maxFit(w.inv, itemId, qty), over = qty - fit;
+    const fit = toPickup ? 0 : maxFit(w.inv, itemId, qty), over = qty - fit;
     if (over > 0 && pickupUnits(w.farm) + over > LIMITS.maxPickupUnits) return fail("pickup_full", "مساحة الاستلام ممتلئة");
     if (fit > 0) addItem(w.inv, itemId, fit);
     if (over > 0) {
@@ -240,7 +240,7 @@ export function createStoreSystem(d) {
 
 
   // ---------- السلة: شراء عدة عناصر وحيوانات في طلب واحد (كل شيء أو لا شيء) ----------
-  function checkout(w, shop, lines, market, rid) {
+  function checkout(w, shop, lines, market, rid, toPickup) {
     if (!Array.isArray(lines) || lines.length < 1 || lines.length > 30) return fail("bad_request", "السلة فارغة أو غير صحيحة");
     const items = {}, animals = {};
     for (const l of lines) {
@@ -255,7 +255,7 @@ export function createStoreSystem(d) {
     const recorded = [], deferred = { quote: (a, b, c) => market.quote(a, b, c), record: (id, q) => recorded.push([id, q]) };
     let total = 0;
     for (const [id, qty] of Object.entries(items)) {
-      const r = buyItem(work, shop, id, qty, deferred, null);
+      const r = buyItem(work, shop, id, qty, deferred, null, toPickup);
       if (!r.ok) return fail(r.code, `${ITEMS[id].name}: ${r.message}`);
       total += r.total;
     }
@@ -483,7 +483,7 @@ export function createStoreSystem(d) {
       case "store.fillBucket": return fillBucket(w, msg.obj);
       case "store.pour": return pourBucket(w, msg.obj);
       case "store.buy": return buyItem(w, shop, msg.item, msg.qty, market, rid);
-      case "store.checkout": return checkout(w, shop, msg.lines, market, rid);
+      case "store.checkout": return checkout(w, shop, msg.lines, market, rid, msg.toPickup === true);
       case "store.buyAnimal": return buyAnimal(w, msg.type, rid);
       case "store.claim": return claimItem(w, msg.item, msg.qty);
       case "store.sellPut": return sellPut(w, msg.item, msg.qty);

@@ -1309,8 +1309,9 @@ var GameServer = class {
     }
     const sellPhysical = msg.t === "store.sellPut" || msg.t === "store.sellRemove";
     if (msg.t === "store.sync") { pushStore(room, p); return; }
-    if (sellPhysical ? !inRect(STORE_SELL_RECT, p.x, p.z) : !FARM_OBJ_OPS.has(msg.t) && Math.hypot(p.x - shop.x, p.z - shop.z) > STORE_LAYOUT.range) return this.result(p, false, sellPhysical ? "\u0627\u0630\u0647\u0628 \u0625\u0644\u0649 \u0645\u0646\u0637\u0642\u0629 \u0627\u0644\u0628\u064A\u0639" : "\u0627\u0628\u062A\u0639\u062F\u062A \u0639\u0646 \u0627\u0644\u0645\u062A\u062C\u0631", "far");
+    if (sellPhysical ? !inRect(STORE_SELL_RECT, p.x, p.z) : !FARM_OBJ_OPS.has(msg.t) && Math.hypot(p.x - shop.x, p.z - shop.z) > (msg.t === "store.claim" ? 30 : STORE_LAYOUT.range)) return this.result(p, false, sellPhysical ? "\u0627\u0630\u0647\u0628 \u0625\u0644\u0649 \u0645\u0646\u0637\u0642\u0629 \u0627\u0644\u0628\u064A\u0639" : "\u0627\u0628\u062A\u0639\u062F\u062A \u0639\u0646 \u0627\u0644\u0645\u062A\u062C\u0631", "far");
     const w = { money: p.money, inv: { ...p.inv }, farm: structuredClone(STORE.farmOf(p.extra)), pos: { x: p.x, z: p.z }, zoneOf: (x, z) => farmZoneOf(room, p, x, z), blockedAt: (x, z) => farmBlockedAt(room, p, x, z) };
+    if (msg.t === "store.checkout") msg = { ...msg, toPickup: true }; // المشتريات تظهر في منطقة الاستلام
     const r = STORE.handle(msg, w, shop, room.market);
     if (msg.act === "pour" && r.ok) await DL.saveRegistry(this.repo, room);
     if (!r.ok) return this.result(p, false, r.message, r.code);

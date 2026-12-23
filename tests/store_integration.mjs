@@ -126,7 +126,7 @@ await test("منطقة البيع: لا يمكن وضع ما لا يملكه ا�
 
 await test("السلة عبر الخادم: أدوات + حيوان بطلب واحد", async () => {
   const m = c.state.money; const r = await c.op({ t: "store.checkout", rid: "co1", lines: [{ kind: "item", id: "feed_bag", qty: 3 }, { kind: "animal", type: "hen", qty: 1 }] });
-  assert.ok(r.ok, r.message); assert.equal(c.state.inv.feed_bag, 3); assert.ok(c.state.money < m);
+  assert.ok(r.ok, r.message); assert.ok(!c.state.inv.feed_bag); const got = await c.op({ t: "store.claim", item: "feed_bag", qty: 3 }); assert.ok(got.ok, got.message); assert.equal(c.state.inv.feed_bag, 3); assert.ok(c.state.money < m);
   const m2 = c.state.money; const r2 = await c.op({ t: "store.checkout", rid: "co1", lines: [{ kind: "item", id: "feed_bag", qty: 3 }] });
   assert.equal(r2.code, "dup"); assert.equal(c.state.money, m2);
 });
