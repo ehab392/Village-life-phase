@@ -26,17 +26,17 @@
     const draw = () => {
       const q = search.value.trim().toLowerCase(), hit = (s) => s.toLowerCase().includes(q);
       box.replaceChildren(el("h3", "الحسابات"), ...admin.users.filter((u) => hit(u.name + " " + u.email)).map((u) =>
-        row(`${u.name} — ${u.email} — ${date(u.createdAt)} — عوالم: ${u.worlds}${u.online ? " — متصل" : ""}${u.off ? " — موقوف" : ""}`, toggle("u", u), el("button", "حذف الحساب", btn + ";color:#b00", run(async () => {
+        row(`${u.name} — ${u.email} — ${date(u.createdAt)} — عوالم: ${u.worlds} — آخر نشاط: ${u.lastSeen ? new Date(u.lastSeen).toLocaleString("ar") : "غير مسجل"}${u.online ? " — متصل" : ""}${u.off ? " — موقوف" : ""}`, toggle("u", u), el("button", "حذف الحساب", btn + ";color:#b00", run(async () => {
           const email = prompt(`حذف نهائي للحساب وعوالمه (${u.worlds}) وكل بياناته. اكتب بريده للتأكيد: ${u.email}`);
           if (email !== null) await api("admin/delete-user", "POST", { id: u.id, email });
         })))),
         el("h3", "العوالم"), ...admin.worlds.filter((w) => hit(w.name + " " + w.owner)).map((w) =>
-        row(`${w.name} — ${w.owner} — أعضاء: ${w.members} — متصلون: ${w.online} — ${w.privacy} — ${date(w.createdAt)}${w.off ? " — موقوف" : ""} — ${w.id}`, toggle("w", w), remove(w))));
+        row(`${w.name} — ${w.owner} — أعضاء: ${w.members} (${w.memberNames.join("، ")}) — متصلون: ${w.online} — ${w.privacy} — ${date(w.createdAt)}${w.off ? " — موقوف" : ""} — ${w.id}`, toggle("w", w), remove(w))));
     };
     search.oninput = draw; draw(); panel.append(search, box);
   }
   // يظهر الزر خارج اللعب فقط حتى لا يغطي أزرار التحكم
-  const open = el("button", "إدارة العوالم · 21", btn + ";position:fixed;top:calc(8px + env(safe-area-inset-top,0px));left:8px;z-index:9999", show);
+  const open = el("button", "إدارة العوالم · 23", btn + ";position:fixed;top:calc(8px + env(safe-area-inset-top,0px));left:8px;z-index:9999", show);
   document.body.append(panel, open);
   open.hidden = true;
   setInterval(() => { open.hidden = !localStorage.getItem("vls_token") || document.getElementById("hud")?.hidden === false; }, 1000);

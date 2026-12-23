@@ -8,6 +8,9 @@ try {
   const made = await call("/api/worlds", ali.token, "POST", { name: "farm", privacy: "invite" }); const w = made[1].world; if (!w) console.log(made);
   assert.equal((await call("/api/admin/list", ali.token))[0], 403);
   assert.equal((await call("/api/admin/list", boss.token))[1].users.length, 3);
+  const [, info] = await call("/api/admin/list", boss.token);
+  assert.ok(info.users.find((u) => u.id === ali.user.id).lastSeen > 0);
+  assert.deepEqual(info.worlds[0].memberNames, ["ali"]);
   const sus = (kind, id, off) => call("/api/admin/suspend", boss.token, "POST", { kind, id, off });
   await sus("u", omar.user.id, true); assert.equal((await call("/api/me", omar.token))[0], 401);
   await sus("u", omar.user.id, false); assert.equal((await call("/api/me", omar.token))[0], 200);

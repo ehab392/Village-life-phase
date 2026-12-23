@@ -125,6 +125,33 @@
       p.x += mx * c + mz * s; p.z += -mx * s + mz * c;
     }
   };
+  // الباب الخلفي يُفتح ويُغلق بلمسه (للعرض على جهازك)
+  const REAR = [["Door_Rear_L", "y", -1.9], ["Door_Rear_R", "y", 1.9], ["Tailgate_Hinge", "x", -1.6], ["Tailgate", null, 0]];
+  V.toggleRear = (e) => {
+    const hinge = e.root.getObjectByName("Tailgate_Hinge");
+    for (const [name, axis, angle] of REAR) {
+      const n = e.root.getObjectByName(name); if (!n) continue;
+      let ax = axis, a = angle;
+      if (!ax) { if (hinge) continue; [ax, a] = e.sp.id === "suv" ? ["y", 1.9] : ["x", -1.6]; }
+      n.userData.closed ??= n.rotation[ax];
+      n.userData.open = !n.userData.open; n.rotation[ax] = n.userData.closed + (n.userData.open ? a : 0);
+    }
+  };
+  let down;
+  addEventListener("pointerdown", (ev) => (down = ev.target.tagName === "CANVAS" ? { x: ev.clientX, y: ev.clientY, id: ev.pointerId } : null), true);
+  addEventListener("pointerup", (ev) => {
+    const P = window.PG_Store;
+    if (!down || down.id !== ev.pointerId || Math.hypot(ev.clientX - down.x, ev.clientY - down.y) > 12 || V.driving || !P?.camera || !P.pos) return;
+    const r = ev.target.getBoundingClientRect(); let hit, best = 90;
+    for (const e of ents.values()) {
+      const at = e.root.position, yaw = e.root.rotation.y, x = at.x - e.sp.dims.hl * Math.sin(yaw), z = at.z - e.sp.dims.hl * Math.cos(yaw);
+      if (Math.hypot(x - P.pos.x, z - P.pos.z) > 3) continue;
+      const v = new P.T.Vector3(x, at.y + e.sp.dims.height * 0.4, z).project(P.camera);
+      const d = Math.hypot(r.left + (v.x + 1) * r.width / 2 - ev.clientX, r.top + (1 - v.y) * r.height / 2 - ev.clientY);
+      if (v.z < 1 && d < best) { best = d; hit = e; }
+    }
+    if (hit) V.toggleRear(hit);
+  }, true);
   V.inside = (x, y, z) => {
     if (V.driving) return false;
     for (const e of ents.values()) {

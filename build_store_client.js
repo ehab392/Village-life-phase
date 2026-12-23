@@ -402,10 +402,12 @@
     if (S.pos && B.loaded && !U.open) {
       const kw = B.kioskWorld;
       if (kw && dist2(kw.x, kw.z) < 4.5) items.push(["kiosk", "🛒 افتح جهاز المتجر", () => B.open()]);
+      for (const id in (!D.carried.length && window.PG_Store?.inv) || {}) if (BYID.has(id) && window.PG_Store.inv[id] > 0) items.push(["out_" + id, "📦 أخرج " + (BYID.get(id).name || id), () => send({ t: "build.takeOut", item: id, qty: 1 })]);
+      window.PG_BuildCarry = /saw/i.test(JSON.stringify(D.carried));
       if (D.carried.length) {
         items.push(["info", "تحمل: " + fmt(D.carry.count) + " · " + tn(D.carry.kg) + " كجم" + (D.carry.mode === "drag" ? " (سحب — بطيء)" : ""), null]);
         items.push(["drop", "⬇ ضع هنا", dropAll]);
-        items.push(["stow", "🎒 ضع في الحقيبة", () => send({ t: "build.stow", id: B.D.carried[0].id })]);
+
         items.push(["yard", "↩ أرجع للساحة", () => send({ t: "build.toYard", id: B.D.carried[0].id })]);
       }
       let best = null, bd = C.carry.pickRange;

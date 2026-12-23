@@ -3,18 +3,31 @@ const off = new Set(); // "u:id" | "w:id"
 export function installAdmin(repo, game) {
   const pg = repo.pool, adminEmail = (process.env.ADMIN_EMAIL || "").trim().toLowerCase();
   const isAdmin = (u) => !!adminEmail && u.email === adminEmail;
+  const seen = new Map(); // آخر نشاط لكل حساب
   let loading;
   const ready = () => loading ||= (async () => {
     if (!pg) return;
     await pg.query("CREATE TABLE IF NOT EXISTS admin_suspended (k text PRIMARY KEY)");
     for (const r of (await pg.query("SELECT k FROM admin_suspended")).rows) off.add(r.k);
+    await pg.query("CREATE TABLE IF NOT EXISTS admin_seen (id text PRIMARY KEY, t bigint NOT NULL)");
+    for (const r of (await pg.query("SELECT id, t FROM admin_seen")).rows) seen.set(r.id, Number(r.t));
   })().catch((e) => { loading = null; throw e; });
   const block = (name, kind) => {
     const f = repo[name].bind(repo);
     repo[name] = async (...a) => { await ready(); const x = await f(...a); return x && off.has(kind + x.id) ? null : x; };
     return f;
   };
-  block("sessionUser", "u:"); block("userByEmail", "u:"); block("worldByCode", "w:");
+  block("sessionUser", "u:");
+  const session = repo.sessionUser;
+  repo.sessionUser = async (...a) => {
+    const u = await session(...a);
+    if (u && Date.now() - (seen.get(u.id) ?? 0) > 60000) { // كتابة واحدة في الدقيقة على الأكثر
+      seen.set(u.id, Date.now());
+      pg?.query("INSERT INTO admin_seen VALUES ($1,$2) ON CONFLICT (id) DO UPDATE SET t=$2", [u.id, Date.now()]).catch((e) => console.error("admin_seen", e.message));
+    }
+    return u;
+  };
+  block("userByEmail", "u:"); block("worldByCode", "w:");
   const rawWorld = block("worldById", "w:");
 
   async function list() {
@@ -103,6 +116,10 @@ export function installAdmin(repo, game) {
     if (!isAdmin(user)) return no(403, "غير مسموح");
     if (path === "/api/admin/list" && req.method === "GET") {
       const d = await list();
+      const pairs = pg ? (await pg.query("SELECT world_id AS w, user_id AS u FROM members")).rows : [...repo.mem.keys()].map((k) => ({ w: k.split(":")[0], u: k.split(":")[1] }));
+      const names = new Map(d.users.map((u) => [u.id, u.name]));
+      for (const w of d.worlds) w.memberNames = pairs.filter((m) => m.w === w.id).map((m) => names.get(m.u)).filter(Boolean);
+      for (const u of d.users) u.lastSeen = seen.get(u.id) ?? null;
       for (const u of d.users) { u.off = off.has("u:" + u.id); u.online = [...game.rooms.values()].some((r) => r.players.has(u.id)); }
       for (const w of d.worlds) { w.off = off.has("w:" + w.id); w.online = game.online(w.id); }
       return json(res, 200, d), true;
