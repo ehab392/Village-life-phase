@@ -8,7 +8,7 @@
     const inv = PG.inv || {}, h = window.PG_HOLD || {};
     return [{ id: null, name: "يد فارغة", icon: "✋", own: true },
       ...Object.entries(h).map(([id, d]) => ({ id, name: d.name, icon: d.icon, own: inv[id] > 0 })),
-      { edit: true, name: "تخصيص الأزرار", icon: "⚙️", own: true }, { name: "المعول", icon: "⛏️" }, { name: "المجرفة", icon: "🥄" }];
+      ...[["egg_basket", "سلة البيض", "🧺"], ["meat_cooler", "حافظة اللحوم", "🧊"], ["jerrycan", "الجركل", "⛽"]].map(([box, name, icon]) => ({ box, name, icon, own: inv[box] > 0 })), { edit: true, name: "تخصيص الأزرار", icon: "⚙️", own: true }, { name: "المعول", icon: "⛏️" }, { name: "المجرفة", icon: "🥄" }];
   };
   function draw() {
     const it = items[sel], inv = PG.inv || {};
@@ -34,6 +34,7 @@
   function close(choose) {
     const it = items[sel]; open = false; ui.style.display = "none";
     if (choose && it?.edit) return setEdit(true);
+    if (it?.box) { if (choose && it.own) PG.conn?.send({ t: "store.box", act: "take", item: it.box, rid: Date.now().toString(36) + "w" }); return; }
     if (choose && it?.own && PG.conn) PG.conn.send({ t: "store.hold", item: it.id });
   }
   const stop = (e) => { e.preventDefault(); e.stopImmediatePropagation(); };

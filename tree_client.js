@@ -82,12 +82,25 @@
   };
   function find() {
     const p = PG.pos; let best = null, bd = 2.6;
-    for (const l of S.logs) { const d = Math.hypot(l.x - p.x, l.z - p.z); if (d < bd) { bd = d; best = { log: l.id }; } }
-    if (best || !(PG.hand && PG.hand() === "axe")) return best;
+    if (!(PG.hand && PG.hand() === "axe")) return best;
     bd = 2.6;
     for (let t = 0; t < 5; t++) { const a = data(t); if (a) for (let i = 0, o = 0; o < a.length; i++, o += 6) { if (Math.abs(a[o] - p.x) > 3 || Math.abs(a[o + 2] - p.z) > 3 || !a[o + 4]) continue; const d = Math.hypot(a[o] - p.x, a[o + 2] - p.z); if (d < bd) { bd = d; best = { tree: t, index: i, x: a[o], z: a[o + 2] }; } } }
     return best;
   }
+  // الجذع يُحمل بلمسه مباشرة
+  let down;
+  addEventListener("pointerdown", (e) => (down = e.target.tagName === "CANVAS" ? { x: e.clientX, y: e.clientY, id: e.pointerId } : null), true);
+  addEventListener("pointerup", (e) => {
+    if (!down || down.id !== e.pointerId || Math.hypot(e.clientX - down.x, e.clientY - down.y) > 12 || !PG.camera || !PG.pos) return;
+    const r = e.target.getBoundingClientRect(); let hit, best = 70;
+    for (const l of S.logs) {
+      if (Math.hypot(l.x - PG.pos.x, l.z - PG.pos.z) > 3) continue;
+      const v = new PG.T.Vector3(l.x, Y(l.x, l.z) + 0.2, l.z).project(PG.camera);
+      const d = Math.hypot(r.left + (v.x + 1) * r.width / 2 - e.clientX, r.top + (1 - v.y) * r.height / 2 - e.clientY);
+      if (v.z < 1 && d < best) { best = d; hit = l; }
+    }
+    if (hit) send({ t: "store.takeLog", log: hit.id });
+  }, true);
   let scan = 0;
   (function loop(now) {
     requestAnimationFrame(loop);

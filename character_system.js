@@ -513,6 +513,10 @@
       this.carryName = name;
       if (this.carryMesh) { this.root.remove(this.carryMesh); this.carryMesh = null; }
       const PG = window.PG_Store, def = { pistol: ["weapons/Pistol_Prop", 0.3, -0.3, 0.85, 0.15], meat_cooler: ["tools/ranch_cooler_closed", 0.8, 0, 0.85, 0.5], egg_basket: ["tools/farm_basket", 0.55, 0, 0.85, 0.45], jerrycan: ["tools/jerrycan_20L", 0.5, 0.35, 0.35, 0] }[name];
+      if (name === "crate" && PG?.T) {
+        const m = new PG.T.Mesh(new PG.T.BoxGeometry(0.55, 0.4, 0.55), new PG.T.MeshLambertMaterial({ color: 0x9a6a38 }));
+        m.position.set(0, 1.0, 0.45); this.root.add((this.carryMesh = m)); return;
+      }
       if (!def) return;
       if (!PG?._instantiate || !PG.T) { this.carryName = ""; return; }
       const [file, size, x, y, z] = def;
@@ -589,7 +593,7 @@
       const milking = this.milkYaw != null && (state === "idle" || state === "bend");
       if (milking) state = "milk";
       this.body.rotation.y = milking ? this.milkYaw - this.root.rotation.y : 0;
-      const item = /\+(pistol|meat_cooler|egg_basket|jerrycan)$/.exec(state); // ما يحمله لاعب آخر
+      const item = /\+(pistol|meat_cooler|egg_basket|jerrycan|crate)$/.exec(state); // ما يحمله لاعب آخر
       if (item) state = state.slice(0, item.index);
       this._carry(item?.[1] ?? "");
       const carry = /\+log(\d)$/.exec(state);

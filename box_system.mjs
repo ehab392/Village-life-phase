@@ -1,15 +1,24 @@
 // الحافظة (12 لحم) والسلة (40 بيضة، غير معروضة للبيع حتى يصل مجسمها). كل التحقق على الخادم.
 import { readFileSync } from "node:fs";
 const read = (n) => JSON.parse(readFileSync(new URL(n, import.meta.url), "utf8"));
+export const BIG = read("./big_items.json");
 export const JERRY = read("./jerry_config.json"), FUEL = read("./fuel_config.json");
 export const BOXES = {
   jerrycan: { cap: JERRY.liters },
+  crate: {},
   meat_cooler: { cap: 12, list: "meat", max: 32, lid: true },
   egg_basket: { cap: 40, list: "eggs", max: 64, lid: false },
 };
 const bad = (message) => ({ ok: false, code: "box", message });
 const ok = (message) => ({ ok: true, message });
 const local = (L, p) => { const c = Math.round(Math.cos(L.root.yaw)), s = Math.round(Math.sin(L.root.yaw)), dx = p.x - L.root.x, dz = p.z - L.root.z; return { x: +(dx * c - dz * s).toFixed(2), z: +(dx * s + dz * c).toFixed(2) }; };
+// موضع الوضع: إزاحة من اللاعب لا تتجاوز 3.5 متر
+export function spot(L, pos, msg, def) {
+  let x = Number(msg.off?.x), z = Number(msg.off?.z);
+  if (!Number.isFinite(x) || !Number.isFinite(z)) ({ x, z } = def);
+  const k = Math.min(1, 3.5 / (Math.hypot(x, z) || 1)), yaw = Number.isFinite(msg.yaw) ? +msg.yaw.toFixed(2) : 0;
+  return { ...local(L, { x: pos.x + x * k, z: pos.z + z * k }), yaw };
+}
 export function boxOp(msg, w, L, now, uuid) {
   const f = w.farm, boxes = (f.boxes ??= []), me = local(L, w.pos);
   const near = (o) => Math.hypot(o.x - me.x, o.z - me.z) <= 3.5;
@@ -25,6 +34,19 @@ export function boxOp(msg, w, L, now, uuid) {
     boxes.push({ id: uuid(), type: msg.item, carried: true, open: false, x: me.x, z: me.z, items: [] }); f.hand = null;
     return ok("حملتها");
   }
+  if (msg.act === "crate") { // معدة كبيرة: تُحمل داخل صندوق
+    if (!BIG.includes(msg.item) || !(w.inv[msg.item] > 0)) return bad("لا تملكها");
+    if (boxes.some((x) => x.carried)) return bad("يداك مشغولتان");
+    if (--w.inv[msg.item] === 0) delete w.inv[msg.item];
+    boxes.push({ id: uuid(), type: "crate", item: msg.item, carried: true, open: false, items: [], x: me.x, z: me.z }); f.hand = null;
+    return ok("حملت الصندوق");
+  }
+  if (msg.act === "unpack") { // فتح صندوق جديد: يظهر على الأرض
+    if (!Object.hasOwn(BOXES, msg.item) || !(w.inv[msg.item] > 0)) return bad("لا تملكها");
+    if (--w.inv[msg.item] === 0) delete w.inv[msg.item];
+    boxes.push({ id: uuid(), type: msg.item, carried: false, open: false, items: [], ...spot(L, w.pos, msg, { x: 0.8, z: 0 }) });
+    return ok("ظهرت على الأرض");
+  }
   const b = boxes.find((x) => x.id === msg.box);
   if (!b) return bad("غير موجودة");
   if (!b.carried && !near(b)) return bad("اقترب منها");
@@ -36,7 +58,13 @@ export function boxOp(msg, w, L, now, uuid) {
   }
   if (msg.act === "drop") {
     if (!b.carried) return bad("لست تحملها");
-    b.carried = false; return ok("وضعتها على الأرض");
+    Object.assign(b, spot(L, w.pos, msg, { x: 0, z: 0 })); b.carried = false; return ok("وضعتها على الأرض");
+  }
+  if (b.type === "crate" && msg.act === "open") {
+    const list = (f.dropped ??= []);
+    if (list.length >= 32) return bad("على الأرض أشياء كثيرة");
+    list.push({ id: uuid(), item: b.item, ...spot(L, w.pos, msg, { x: 0.8, z: 0 }) }); boxes.splice(boxes.indexOf(b), 1);
+    return ok("فتحت الصندوق");
   }
   if (msg.act === "open" || msg.act === "close") { b.open = msg.act === "open"; return ok(b.open ? "فتحتها" : "أغلقتها"); }
   if (msg.act === "put" && b.carried) b.open = true; // لمس اللحم والحافظة في اليد يفتحها

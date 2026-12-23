@@ -36,7 +36,7 @@
     search.oninput = draw; draw(); panel.append(search, box);
   }
   // يظهر الزر خارج اللعب فقط حتى لا يغطي أزرار التحكم
-  const open = el("button", "إدارة العوالم · 17", btn + ";position:fixed;top:calc(8px + env(safe-area-inset-top,0px));left:8px;z-index:9999", show);
+  const open = el("button", "إدارة العوالم · 21", btn + ";position:fixed;top:calc(8px + env(safe-area-inset-top,0px));left:8px;z-index:9999", show);
   document.body.append(panel, open);
   open.hidden = true;
   setInterval(() => { open.hidden = !localStorage.getItem("vls_token") || document.getElementById("hud")?.hidden === false; }, 1000);

@@ -1,7 +1,7 @@
 import { moveAnimal } from "./animal_move.mjs";
 import { butcher, collectMeat, sanitizeMeat } from "./animal_meat.mjs";
 import { cargoOp } from "./cargo_system.mjs";
-import { boxOp } from "./box_system.mjs";
+import { boxOp, spot, BIG } from "./box_system.mjs";
 import { shoot } from "./pistol_system.mjs";
 import { shearAnimal } from "./animal_shear.mjs";
 // store_system.mjs — FARM & ANIMAL SUPPLY STORE (المرحلة 1: منطق الخادم)
@@ -343,7 +343,7 @@ export function createStoreSystem(d) {
         meat: f.meat,
         boxes: f.boxes ?? [],
         tools: f.dropped ?? [],
-        cargo: Object.fromEntries(Object.entries(f.cargo ?? {}).map(([id, l]) => [id, l.length])),
+        cargo: Object.fromEntries(Object.entries(f.cargo ?? {}).map(([id, l]) => [id, l.map((a) => a.type)])),
       },
       objects: f.objects.map((o) => AN.needs.describeObject(o)),
       carry: { water: +f.bucketWater.toFixed(2), cap: d.animalCfg.objects.water_bucket.capacity, milk: +f.bucketMilk.toFixed(2), milkType: f.bucketMilkType, hand: f.hand },
@@ -452,13 +452,12 @@ export function createStoreSystem(d) {
       case "store.dumpMilk": return dumpMilk(w);
       case "store.shear": return shearAnimal(msg, w, AN, d.layout, clock());
       case "store.dropTool": {
-        const item = w.farm.hand, list = (w.farm.dropped ??= []);
+        const item = msg.item ?? w.farm.hand, list = (w.farm.dropped ??= []);
         if (!item || !(w.inv[item] > 0)) return fail("hands", "يدك فارغة");
         if (list.length >= 32) return fail("full", "على الأرض أدوات كثيرة");
         if (--w.inv[item] === 0) delete w.inv[item];
-        const c = Math.round(Math.cos(d.layout.root.yaw)), s = Math.round(Math.sin(d.layout.root.yaw)), dx = w.pos.x - d.layout.root.x, dz = w.pos.z - d.layout.root.z;
-        list.push({ id: randomUUID(), item, x: +(dx * c - dz * s + 0.5).toFixed(2), z: +(dx * s + dz * c).toFixed(2) });
-        w.farm.hand = null;
+        list.push({ id: randomUUID(), item, ...spot(d.layout, w.pos, msg, { x: 0.8, z: 0 }) });
+        if (w.farm.hand === item) w.farm.hand = null;
         return { ok: true, message: "أفلتّها، المسها لالتقاطها" };
       }
       case "store.grabTool": {
@@ -468,7 +467,7 @@ export function createStoreSystem(d) {
         if (Math.hypot(w.pos.x - p.x, w.pos.z - p.z) > 3.5) return fail("far", "اقترب منها");
         if (w.farm.boxes?.some((b) => b.carried)) return fail("hands", "ضع ما تحمله أولاً");
         if (!canAdd(w.inv, t.item, 1)) return fail("full", "الحقيبة ممتلئة");
-        addItem(w.inv, t.item, 1); list.splice(i, 1); w.farm.hand = t.item;
+        addItem(w.inv, t.item, 1); list.splice(i, 1); if (!BIG.includes(t.item)) w.farm.hand = t.item;
         return { ok: true, message: "التقطتها" };
       }
       case "store.cargo": return cargoOp(msg, w, d.layout);

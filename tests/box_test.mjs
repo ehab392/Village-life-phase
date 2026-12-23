@@ -20,3 +20,11 @@ const dup = { act: "out", box: basket, rid: "same" }; assert(boxOp(dup, w, L, 0,
 w.farm.boxes[0].carried = true; w.farm.boxes[1].carried = false; w.farm.boxes[0].open = false;
 assert(op({ act: "put", box, id: "b" }).ok); assert(w.farm.boxes[0].open);
 console.log("box: all passed");
+w.inv.jerrycan = 1; assert(op({ act: "unpack", item: "jerrycan" }).ok); assert(!w.inv.jerrycan); assert(!op({ act: "unpack", item: "jerrycan" }).ok);
+w.farm.boxes.forEach((b) => (b.carried = false)); const j = w.farm.boxes.at(-1);
+assert(op({ act: "lift", box: j.id }).ok); assert(op({ act: "drop", box: j.id, off: { x: 100, z: 0 }, yaw: 1 }).ok); assert.equal(j.x, 3.5); assert.equal(j.yaw, 1);
+console.log("place: all passed");
+w.farm.boxes.forEach((b) => (b.carried = false)); w.farm.dropped = []; w.inv.water_tank = 1;
+assert(op({ act: "crate", item: "water_tank" }).ok); const cr = w.farm.boxes.at(-1); assert.equal(cr.type, "crate"); assert(!w.inv.water_tank);
+assert(op({ act: "open", box: cr.id }).ok); assert(!op({ act: "open", box: cr.id }).ok); assert.equal(w.farm.dropped.length, 1);
+console.log("crate: all passed");

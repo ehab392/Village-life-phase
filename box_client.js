@@ -6,6 +6,7 @@
   document.body.append(ui);
   const meshes = new Map(), tpls = {}, busy = {}; let sig = "";
   const FILES = { meat_cooler: "tools/ranch_cooler_closed", egg_basket: "tools/farm_basket", jerrycan: "tools/jerrycan_20L", egg: "animals/egg" };
+  const BIG = { water_tank: { model: "farm/water_tank.glb", size: 1.2, up: true }, milk_bucket_large: { model: "tools/milk_can.glb", size: 0.7, up: true }, feed_bag: { model: "farm/feed_sack.glb", size: 0.7, up: true } };
   const SIZE = { meat_cooler: 0.8, egg_basket: 0.55, jerrycan: 0.5 };
   const need = (n) => { if (!busy[n] && PG._instantiate) busy[n] = PG._instantiate("store_assets/" + FILES[n] + ".glb", PG.T).then((r) => (tpls[n] = r.scene)).catch((e) => console.warn(e)); };
   const send = (o) => PG.conn && PG.conn.send({ t: "store.box", rid: Date.now().toString(36) + Math.random().toString(36).slice(2, 7), ...o });
@@ -19,7 +20,12 @@
     const T = PG.T, g = new T.Group(), { m, h } = fit(tpls[type], SIZE[type]), inside = new T.Group(); g.add(m, inside);
     return { g, lid: m.getObjectByName("Lid"), inside, h, closed: null };
   }
+  function crateBox() {
+    const T = PG.T, g = new T.Group(), inside = new T.Group(), m = new T.Mesh(new T.BoxGeometry(0.55, 0.4, 0.55), new T.MeshLambertMaterial({ color: 0x9a6a38 }));
+    m.position.y = 0.2; g.add(m, inside); return { g, inside, h: 0.4, closed: null };
+  }
   function fill(x, b) {
+    if (b.type === "crate") return;
     const T = PG.T, egg = b.type === "egg_basket";
     if (egg && !tpls.egg) return need("egg");
     const n = b.type === "jerrycan" ? 0 : b.items.length;
@@ -35,12 +41,13 @@
   function draw(boxes) {
     for (const [id, x] of meshes) if (!boxes.some((b) => b.id === id)) { x.g.parent?.remove(x.g); meshes.delete(id); }
     for (const b of boxes) {
-      if (!tpls[b.type]) { need(b.type); continue; }
-      let x = meshes.get(b.id); if (!x) meshes.set(b.id, (x = build(b.type)));
+      if (b.type !== "crate" && !tpls[b.type]) { need(b.type); continue; }
+      let x = meshes.get(b.id); if (!x) meshes.set(b.id, (x = b.type === "crate" ? crateBox() : build(b.type)));
       const self = window.PG_Char?.self, parent = b.carried ? self?.root : PG.worldGroup; if (!parent) continue;
       if (x.g.parent !== parent) parent.add(x.g);
+      if (b.carried) x.g.rotation.y = 0;
       if (b.carried) x.g.position.set(b.type === "jerrycan" ? 0.35 : 0, b.type === "jerrycan" ? 0.35 : 0.85, b.type === "jerrycan" ? 0 : 0.45);
-      else { const p = world(b); x.g.position.set(p.x, PG.heightFn ? PG.heightFn(p.x, p.z) : 0, p.z); }
+      else { const p = world(b); x.g.rotation.y = b.yaw || 0; x.g.position.set(p.x, PG.heightFn ? PG.heightFn(p.x, p.z) : 0, p.z); }
       if (x.lid) { x.closed ??= x.lid.rotation.x; x.lid.rotation.x = x.closed - (b.open ? 1.8 : 0); }
       fill(x, b);
     }
@@ -56,15 +63,21 @@
     const key = JSON.stringify([b, fresh, drop?.id, car]); if (key === sig) return; sig = key;
     ui.replaceChildren();
     const add = (text, o) => { const e = document.createElement("button"); e.textContent = text; e.style.cssText = "min-height:40px;margin:3px;padding:6px 10px;border-radius:8px"; e.onclick = () => send(o); ui.append(e); };
-    for (const t of fresh) add("احمل " + TITLE[t], { act: "take", item: t });
+    
     if (!b) return;
     const types = {}; for (const it of b.items) { const [, kind, q] = it.item.split("_"); const n = NAMES[kind] + " (" + NAMES[q] + ")"; types[n] = (types[n] || 0) + 1; }
     const info = document.createElement("div");
     info.textContent = `اللحوم: ${b.items.length} / 12 — المتبقي ${12 - b.items.length} ${Object.entries(types).map(([n, v]) => `| ${n}: ${v}`).join(" ")}`;
     ui.append(info);
     const id = b.id;
+    if (b.type === "crate") {
+      info.textContent = "صندوق: " + (PG.metaOf?.(b.item)?.name ?? b.item);
+      if (b.carried) add("إفلات", { act: "drop", box: id });
+      add("فتح", { act: "open", box: id });
+      return;
+    }
     if (b.type !== "meat_cooler") {
-      add(b.carried ? "إفلات" : "حمل", { act: b.carried ? "drop" : "lift", box: id });
+      if (b.carried) add("إفلات", { act: "drop", box: id });
       if (b.type === "egg_basket") {
         info.textContent = `البيض: ${b.items.length} / 40 — المتبقي ${40 - b.items.length}` + (b.carried ? " | المس بيضة لإضافتها" : "");
         if (b.items.length) { add("أخرج بيضة", { act: "out", box: id }); add("تفريغ", { act: "empty", box: id }); }
@@ -74,19 +87,21 @@
       }
       return;
     }
-    add(b.carried ? "إفلات" : "حمل", { act: b.carried ? "drop" : "lift", box: id });
+    if (b.carried) add("إفلات", { act: "drop", box: id });
     add(b.open ? "إغلاق الحافظة" : "فتح الحافظة", { act: b.open ? "close" : "open", box: id });
     if (b.open && drop) add("ضع قطعة لحم", { act: "put", box: id, id: drop.id });
     if (b.open && b.items.length) { add("أخرج قطعة", { act: "out", box: id }); add("تفريغ", { act: "empty", box: id }); }
   }
   // اللمس: إسقاط موقع العنصر على الشاشة واختيار الأقرب للإصبع
-  let down;
+  let down, others = { boxes: [], tools: [] };
+  const prevNet = PG.onNet;
+  PG.onNet = (m) => (m.t === "ground" ? void (others = m) : prevNet?.(m));
   addEventListener("pointerdown", (e) => (down = e.target.tagName === "CANVAS" ? { x: e.clientX, y: e.clientY, id: e.pointerId, t: e.timeStamp } : null), true);
   addEventListener("pointerup", (e) => {
     const data = PG.data?.pickup, cam = PG.camera;
     if (!down || down.id !== e.pointerId || e.timeStamp - down.t > 400 || Math.hypot(e.clientX - down.x, e.clientY - down.y) > 12 || !data || !cam || !PG.T) return;
     const r = e.target.getBoundingClientRect(), box = (data.boxes || []).find((b) => b.carried);
-    const list = !box ? data.tools || [] : box.type === "egg_basket" ? data.eggs || [] : box.type === "meat_cooler" ? (data.meat || []).filter((m) => /^meat_/.test(m.item)) : [];
+    const list = !box ? [...(data.tools || []), ...(data.boxes || [])] : box.type === "egg_basket" ? data.eggs || [] : box.type === "meat_cooler" ? (data.meat || []).filter((m) => /^meat_/.test(m.item)) : [];
     let hit, best = 60;
     for (const o of list) {
       const w = world(o);
@@ -97,6 +112,7 @@
     }
     if (!hit) return;
     if (box) send({ act: "put", box: box.id, id: hit.id });
+    else if (hit.type) send({ act: "lift", box: hit.id });
     else PG.conn.send({ t: "store.grabTool", id: hit.id });
   }, true);
   const dropBtn = document.createElement("button");
@@ -108,14 +124,14 @@
   function drawTools(list) {
     for (const [id, g] of ground) if (!list.some((t) => t.id === id)) { g.parent?.remove(g); ground.delete(id); }
     for (const t of list) {
-      const def = window.PG_HOLD?.[t.item];
+      const def = BIG[t.item] || window.PG_HOLD?.[t.item];
       if (ground.has(t.id) || !def || !PG.worldGroup || !PG._instantiate) continue;
       const g = new PG.T.Group(), w = world(t);
-      g.position.set(w.x, (PG.heightFn ? PG.heightFn(w.x, w.z) : 0) + 0.08, w.z); PG.worldGroup.add(g); ground.set(t.id, g);
+      g.position.set(w.x, (PG.heightFn ? PG.heightFn(w.x, w.z) : 0) + 0.08, w.z); g.rotation.y = t.yaw || 0; PG.worldGroup.add(g); ground.set(t.id, g);
       PG._instantiate("store_assets/" + def.model, PG.T).then((res) => {
         const m = res.scene.clone(true), s = new PG.T.Box3().setFromObject(m).getSize(new PG.T.Vector3());
         m.scale.multiplyScalar((def.size || 0.5) / Math.max(s.x, s.y, s.z));
-        const lay = new PG.T.Group(); lay.add(m); lay.rotation.z = Math.PI / 2;
+        const lay = new PG.T.Group(); lay.add(m); lay.rotation.z = def.up ? 0 : Math.PI / 2;
         const bb = new PG.T.Box3().setFromObject(lay), mid = bb.getCenter(new PG.T.Vector3());
         lay.position.set(-mid.x, -bb.min.y, -mid.z); g.add(lay);
       }).catch((e) => console.warn(e));
@@ -123,7 +139,7 @@
   }
   setInterval(() => {
     const data = PG.data?.pickup; if (!data || !PG.pos || !PG.T) return;
-    draw(data.boxes || []); panel(data); drawTools(data.tools || []);
+    draw([...(data.boxes || []), ...others.boxes]); panel(data); drawTools([...(data.tools || []), ...others.tools]);
     dropBtn.style.display = PG.hand?.() ? "block" : "none";
   }, 250);
 })();

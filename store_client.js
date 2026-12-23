@@ -601,6 +601,7 @@
     #pgst .grid{grid-template-columns:repeat(auto-fill,minmax(130px,1fr))}
   }`;
   PG.metaOf = (id) => metaOf(id);
+  PG.adultFile = (type) => ADULT_FILE[type];
   function metaOf(id) { return (PG.data && PG.data.meta && PG.data.meta[id]) || { name: id, icon: "📦", desc: "", base: 1 }; }
   function lineInfo(key) {
     if (key.startsWith("a:")) { const type = key.slice(2), a = PG.data.buy.animals.find((x) => x.type === type); return a ? { name: a.name, icon: ANIMAL_ICON[type], unit: a.price, total: (q) => a.price * q } : null; }

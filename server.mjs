@@ -1003,6 +1003,7 @@ var GameServer = class {
     await ensureTrees(this.repo, room);
     conn.send(treeMsg(room));
     this.sendLogs(p);
+    this.sendGround(room);
     try { await this.vehJoin(room, p); } catch (e) { console.error("veh join failed", e); }
     return { player: p, room };
   }
@@ -1238,6 +1239,9 @@ var GameServer = class {
       default: return bad({ message: "طلب غير معروف", code: "bad_request" });
     }
   }
+  sendGround(room) {
+    for (const q of room.players.values()) q.conn.send(JSON.stringify(groundFor(room.players.values(), q.userId)));
+  }
   sendLogs(p) {
     p.conn.send(JSON.stringify({ t: "logs.carry", logs: p.extra.logs ?? [] }));
   }
@@ -1313,6 +1317,7 @@ var GameServer = class {
     const w = { money: p.money, inv: { ...p.inv }, farm: structuredClone(STORE.farmOf(p.extra)), pos: { x: p.x, z: p.z }, zoneOf: (x, z) => farmZoneOf(room, p, x, z), blockedAt: (x, z) => farmBlockedAt(room, p, x, z) };
     if (msg.t === "store.checkout") msg = { ...msg, toPickup: true }; // المشتريات تظهر في منطقة الاستلام
     const r = STORE.handle(msg, w, shop, room.market);
+    if (/^store\.(box|dropTool|grabTool)$/.test(msg.t)) setTimeout(() => this.sendGround(room), 60);
     if (msg.act === "pour" && r.ok) await DL.saveRegistry(this.repo, room);
     if (!r.ok) return this.result(p, false, r.message, r.code);
     p.money = w.money;
@@ -1422,6 +1427,7 @@ var GameServer = class {
     if (room.players.get(p.userId) === p) {
       room.players.delete(p.userId);
       this.sendAll(room, { t: "leave", id: p.userId });
+      this.sendGround(room);
       pushFarms(room);
       room.buildYard?.release(p.userId); room.buildDirty = true;
     }
@@ -1462,6 +1468,7 @@ var GameServer = class {
 
 // server/src/http.ts
 import { createServer } from "node:http";
+import { groundFor } from "./ground_view.mjs";
 import { installAdmin } from "./admin_system.mjs";
 import { readFile } from "node:fs/promises";
 import { gzipSync } from "node:zlib";

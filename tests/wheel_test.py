@@ -16,7 +16,7 @@ with sync_playwright() as p:
     pick(1); assert g.evaluate("sent") == [{"t": "store.hold", "item": "axe"}]
     pick(2); assert g.evaluate("[sent.length,bag]") == [1, 0]
     g.evaluate("""document.body.insertAdjacentHTML("beforeend",'<div data-move="fire" style="position:fixed;left:10px;top:10px;width:60px;height:40px;background:red;display:none">F</div>')""")
-    pick(3)
+    pick(6)
     g.mouse.move(20, 20); g.mouse.down(); g.mouse.move(120, 220, steps=4); g.mouse.up()
     assert g.evaluate("JSON.stringify(Object.keys(JSON.parse(localStorage.getItem('vls_buttons'))))") == '["fire"]'
     print("wheel: all passed")
