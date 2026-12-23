@@ -1640,7 +1640,7 @@ function createApp(repo2, game2, staticDir2, opts = {}) {
     const h = req.headers.authorization;
     return h?.startsWith("Bearer ") ? h.slice(7) : null;
   };
-  const adminApi = installAdmin(repo2, game2);
+  const adminApi = installAdmin(repo2, game2, auth);
   const requireUser = async (req) => {
     const u = await auth.userFromToken(bearer(req));
     if (!u) throw new AuthError("auth", "\u0633\u062C\u0651\u0644 \u0627\u0644\u062F\u062E\u0648\u0644 \u0623\u0648\u0644\u0627\u064B", 401);

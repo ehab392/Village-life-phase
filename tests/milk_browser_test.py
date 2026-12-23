@@ -42,8 +42,8 @@ with sync_playwright() as p:
     visible_buttons = "[...document.querySelectorAll('button')].filter(b => b.offsetParent !== null).length"
     pg.evaluate("at(3.5, 3)"); pg.wait_for_timeout(500)
     check('لا أزرار على الشاشة قرب حيوان بيده فارغة', pg.evaluate(visible_buttons) == 0, pg.evaluate(visible_buttons))
-    check('سطر تلميح (ليس زراً) يشرح ما تفعله النقرة', pg.evaluate("(() => { const h = PG_Store.tap.hint; return h.style.display === 'block' && /لربطها بالحبل/.test(h.textContent) && h.tagName !== 'BUTTON'; })()"))
-    check('شارة اليد مخفية حين لا أداة', pg.evaluate("document.getElementById('pg-hand').style.display") == 'none')
+    check('سطر تلميح (ليس زراً) يشرح ما تفعله النقرة', pg.evaluate("(() => { const h = PG_Store.tap.hint; return h.style.display === 'none' && /لربطها بالحبل/.test(h.textContent) && h.tagName !== 'BUTTON'; })()"))
+    check('شريط «في يدك» محذوف', pg.evaluate("document.getElementById('pg-hand') === null"))
     # --- إمساك الأداة من الحقيبة ---
     r = pg.evaluate("""() => { const tip = document.createElement('div'); let closed = 0; PG_Store.invTip('milk_bucket_small', tip, () => closed++); const bs = [...tip.querySelectorAll('button')].map(x => x.textContent); const hb = [...tip.querySelectorAll('button')].find(x => /إمساك/.test(x.textContent)); sent.length = 0; hb.click(); return [bs.length, !!hb, JSON.stringify(sent), closed]; }""")
     check('بطاقة الدلو في الحقيبة فيها «إمساك» يرسل store.hold', r[1] and r[2] == '[{"t":"store.hold","item":"milk_bucket_small"}]' and r[3] == 1, r)
@@ -52,9 +52,8 @@ with sync_playwright() as p:
     r = pg.evaluate("""() => { const tip = document.createElement('div'); PG_Store.invTip('axe', tip, () => {}); return tip.querySelectorAll('button').length; }""")
     check('عنصر غير قابل للإمساك لا يحصل على زر', r == 0, r)
     pg.evaluate("setHand('milk_bucket_small')"); pg.wait_for_timeout(450)
-    check('الشارة تُظهر الأداة في اليد', pg.evaluate("(() => { const c = document.getElementById('pg-hand'); return c.style.display === 'block' && /الدلو الصغير/.test(c.textContent); })()"))
+    check('شريط «في يدك» محذوف', pg.evaluate("document.getElementById('pg-hand') === null"))
     check('مجسم الأداة يظهر بجانب اللاعب', pg.evaluate("!!PG_Store.heldTool.model && PG_Store.heldTool.model.visible"))
-    pg.evaluate("sent.length = 0; document.getElementById('pg-hand').click()"); check('لمس الشارة يفلت الأداة', pg.evaluate("JSON.stringify(sent)") == '[{"t":"store.hold","item":null}]')
     pg.evaluate("setHand(null)")
     # --- حيوانات ---
     pg.evaluate("sent.length = 0; act('animal','cow1')"); check('اليد فارغة + نقر بقرة ← ربط الحبل', pg.evaluate("JSON.stringify(sent)") == '[{"t":"store.grab","animal":"cow1"}]')

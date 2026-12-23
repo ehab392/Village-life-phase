@@ -1,6 +1,7 @@
 // لوحة الإدارة + حذف العالم من صاحبه. كل الصلاحيات تُفحص هنا على الخادم.
 const off = new Set(); // "u:id" | "w:id"
-export function installAdmin(repo, game) {
+export function installAdmin(repo, game, auth) {
+  const tries = new Map();
   const pg = repo.pool, adminEmail = (process.env.ADMIN_EMAIL || "asm915386@gmail.com").trim().toLowerCase();
   const isAdmin = (u) => !!adminEmail && String(u.email).toLowerCase() === adminEmail;
   const seen = new Map(); // آخر نشاط لكل حساب
@@ -103,7 +104,7 @@ export function installAdmin(repo, game) {
   return async function handle(req, res, path, user, readBody, json) {
     await ready();
     const del = req.method === "DELETE" && path.match(/^\/api\/worlds\/([0-9a-f-]{36})$/);
-    if (!del && !path.startsWith("/api/admin/")) return false;
+    if (!del && !path.startsWith("/api/admin/") && path !== "/api/account/delete") return false;
     const no = (s, message) => (json(res, s, { error: "admin", message }), true);
     if (del) {
       const w = await rawWorld(del[1]);
@@ -111,6 +112,16 @@ export function installAdmin(repo, game) {
       if (w.ownerId !== user.id && !isAdmin(user)) return no(403, "الحذف لصاحب العالم فقط");
       if ((await readBody(req))?.confirm !== w.name) return no(400, "اكتب اسم العالم للتأكيد");
       await destroy(w.id);
+      return json(res, 200, { ok: true }), true;
+    }
+    // أي لاعب يحذف حسابه هو، بعد إثبات كلمة مروره
+    if (path === "/api/account/delete" && req.method === "POST") {
+      const t = (tries.get(user.id) ?? []).filter((x) => Date.now() - x < 60000);
+      if (t.length >= 5) return no(429, "محاولات كثيرة، انتظر دقيقة");
+      tries.set(user.id, [...t, Date.now()]);
+      const password = (await readBody(req))?.password;
+      try { await auth.login(user.email, password); } catch { return no(400, "كلمة المرور غير صحيحة"); }
+      await destroyUser(user.id);
       return json(res, 200, { ok: true }), true;
     }
     if (!isAdmin(user)) return no(403, "غير مسموح");

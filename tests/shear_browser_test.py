@@ -53,8 +53,8 @@ with sync_playwright() as p:
     }""")
     S = lambda js: pg.evaluate("sent.length = 0; " + js + "; JSON.stringify(sent)")
     pg.evaluate("setHand('shears'); at(100.5, 3)"); pg.wait_for_timeout(450)
-    check('شارة اليد تعرض مقص الصوف', pg.evaluate("(() => { const c = document.getElementById('pg-hand'); return c.style.display === 'block' && /مقص الصوف/.test(c.textContent); })()"))
-    check('تلميح (ليس زراً) قرب نعجة بالغة: قصّ الصوف', pg.evaluate("(() => { const h = PG_Store.tap.hint; return h.style.display === 'block' && /لقصّ الصوف/.test(h.textContent) && h.tagName !== 'BUTTON'; })()"))
+    check('شريط «في يدك» محذوف', pg.evaluate("document.getElementById('pg-hand') === null"))
+    check('تلميح (ليس زراً) قرب نعجة بالغة: قصّ الصوف', pg.evaluate("(() => { const h = PG_Store.tap.hint; return h.style.display === 'none' && /لقصّ الصوف/.test(h.textContent) && h.tagName !== 'BUTTON'; })()"))
     check('لا أزرار على الشاشة', pg.evaluate("[...document.querySelectorAll('button')].filter(b => b.offsetParent !== null).length") == 0)
     # --- بدء القص ---
     check('نقر نعجة بالغة صوفها كامل ← store.shear بمعرّفها وحدها', S("act('animal','ewe1')").startswith('[{"t":"store.shear","animal":"ewe1","yaw"') and pg.evaluate("sent.length") == 1)

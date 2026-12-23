@@ -19,8 +19,14 @@
     }));
     const row = (text, ...buttons) => { const d = el("div", "", "border-bottom:1px solid #456;padding:8px 0"); d.append(el("div", text), ...buttons); return d; };
     const toggle = (kind, x) => el("button", x.off ? "إعادة تفعيل" : "إيقاف مؤقت", btn, run(() => api("admin/suspend", "POST", { kind, id: x.id, off: !x.off })));
+    const pass = el("input", "", "width:100%;padding:10px;margin:8px 0"); pass.type = "password"; pass.placeholder = "كلمة مرورك لحذف حسابك";
+    const me = el("div", "", "border:1px solid #b55;border-radius:8px;padding:8px;margin:16px 0");
+    me.append(pass, el("button", "حذف حسابي نهائياً", btn + ";color:#b00", async () => {
+      if (!confirm("سيُحذف حسابك وكل عوالمك وبياناتك ولا يمكن التراجع. متابعة؟")) return;
+      try { await api("account/delete", "POST", { password: pass.value }); localStorage.removeItem("vls_token"); location.reload(); } catch (e) { alert(e.message); }
+    }));
     const date = (t) => new Date(Number(t)).toLocaleDateString("ar");
-    if (!admin) return panel.append(el("h3", "عوالمي"), ...mine.map((w) => row(w.name, remove(w))));
+    if (!admin) return panel.append(el("h3", "عوالمي"), ...mine.map((w) => row(w.name, remove(w))), me);
     const search = el("input", "", "width:100%;padding:10px;margin:8px 0"); search.placeholder = "بحث بالاسم أو البريد";
     const box = el("div");
     const draw = () => {
@@ -33,10 +39,10 @@
         el("h3", "العوالم"), ...admin.worlds.filter((w) => hit(w.name + " " + w.owner)).map((w) =>
         row(`${w.name} — ${w.owner} — أعضاء: ${w.members} (${w.memberNames.join("، ")}) — متصلون: ${w.online} — ${w.privacy} — ${date(w.createdAt)}${w.off ? " — موقوف" : ""} — ${w.id}`, toggle("w", w), remove(w))));
     };
-    search.oninput = draw; draw(); panel.append(search, box);
+    search.oninput = draw; draw(); panel.append(search, box, me);
   }
   // يظهر الزر خارج اللعب فقط حتى لا يغطي أزرار التحكم
-  const open = el("button", "إدارة العوالم · 25", btn + ";position:fixed;top:calc(8px + env(safe-area-inset-top,0px));left:8px;z-index:9999", show);
+  const open = el("button", "إدارة العوالم · 27", btn + ";position:fixed;top:calc(8px + env(safe-area-inset-top,0px));left:8px;z-index:9999", show);
   document.body.append(panel, open);
   open.hidden = true;
   setInterval(() => { open.hidden = !localStorage.getItem("vls_token") || document.getElementById("hud")?.hidden === false; }, 1000);

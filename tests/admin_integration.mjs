@@ -39,5 +39,11 @@ try {
   assert.equal((await call("/api/me", omar.token))[0], 401);
   const [, after] = await call("/api/admin/list", boss.token);
   assert.equal(after.users.length, 2); assert.equal(after.worlds.length, 0);
+  const self = (t, password) => call("/api/account/delete", t, "POST", { password });
+  assert.equal((await self(boss.token, "wrongpass1"))[0], 400);
+  assert.equal((await self(boss.token, "password123"))[0], 200);
+  assert.equal((await call("/api/me", boss.token))[0], 401);
+  const again = await reg("boss"); assert.ok(again.token);
+  assert.equal((await call("/api/admin/list", again.token))[0], 200);
   console.log("admin: all passed");
 } finally { s.kill(); }

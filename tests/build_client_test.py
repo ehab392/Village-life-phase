@@ -48,7 +48,7 @@ async def main():
             # حمل ثقيل: سرعة اللاعب
             await pg.evaluate("PG_Store.onNet({t:'build',catalog:[],goods:[],carried:[{id:'c1',item:8}],carry:{kg:100,mode:'drag',mul:0.5,count:1},saws:[],counts:{},logs:0})"); await pg.wait_for_timeout(300)
             chk(name + " speed mul applied", await pg.evaluate("window.PG_SPEEDMUL")==0.5)
-            hud = await pg.evaluate("document.getElementById('pgb-hud').innerText"); chk(name + " carry bar", "ضع هنا" in hud and "الحقيبة" in hud and "للساحة" in hud, hud)
+            hud = await pg.evaluate("document.getElementById('pgb-hud').innerText"); chk(name + " carry bar", "ضع هنا" in hud and "الحقيبة" not in hud and "للساحة" in hud, hud)
             await pg.evaluate("PG_Build._test.dropAll()"); dr = await pg.evaluate("sent.filter(m=>m.t==='build.drop')"); chk(name + " drop msg", len(dr) == 1 and dr[0]["id"] == "c1", dr)
             # منشار
             await pg.evaluate("PG_Store.onNet({t:'build',catalog:[],goods:[],carried:[],carry:{kg:0,mode:'none',mul:1,count:0},saws:[{id:'s1',item:11,x:70,z:-2,yaw:0,queue:1,cap:2,run:true,eta:20,out:0,made:0}],counts:{},logs:3})"); await pg.wait_for_timeout(400)
