@@ -266,7 +266,7 @@ var ITEMS = Object.fromEntries([
   def("nails", "\u0645\u0633\u0627\u0645\u064A\u0631", "material", 5, 500, "\u{1F4CC}", "\u062A\u062B\u0628\u064A\u062A \u0627\u0644\u0623\u062E\u0634\u0627\u0628 \u0641\u064A \u0627\u0644\u0628\u0646\u0627\u0621.")
 ]);
 var INV_SLOTS = 30;
-var START_MONEY = 10e6;
+var START_MONEY = 5e3;
 var MAX_MONEY = 1e9;
 var stacksOf = (inv) => Object.entries(inv).reduce((s, [id, n]) => s + Math.ceil(n / (ITEMS[id]?.stack ?? 1)), 0);
 function canAdd(inv, id, qty) {
