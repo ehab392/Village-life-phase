@@ -668,18 +668,19 @@ downAct: act(/^lie_?down$/i), lieAct: act(/^(lie_idle|lying_idle|sleep|sit_idle)
   // صورة الحيوان المرسومة من مجسمه؛ وإن تعذّر تحميلها يظهر الرمز القديم
   function animalPic(type, size) {
     const img = document.createElement("img");
-    img.src = "store_assets/thumbs/" + (type === "chick" ? "chick1" : type) + ".webp?v=51"; img.alt = "";
+    img.src = "store_assets/thumbs/" + (type === "chick" ? "chick1" : type) + ".webp?v=52"; img.alt = "";
     img.style.cssText = "width:" + size + ";height:" + size + ";max-width:100%;object-fit:contain";
     img.onerror = () => img.replaceWith(document.createTextNode(ANIMAL_ICON[type] || "🐤"));
     return img;
   }
   function itemPic(id, emoji, size) {
     const img = document.createElement("img");
-    img.src = "store_assets/thumbs/" + String(id).replace(/^(meat_\w+)_gun$/, "$1_knife") + ".webp?v=51"; img.alt = "";
+    img.src = "store_assets/thumbs/" + String(id).replace(/^(meat_\w+)_gun$/, "$1_knife") + ".webp?v=52"; img.alt = "";
     img.style.cssText = "width:" + size + ";height:" + size + ";max-width:100%;object-fit:contain";
     img.onerror = () => img.replaceWith(document.createTextNode(emoji || "📦"));
     return img;
   }
+  const HAS_MODEL = new Set(["ammo", "ammo_box", "axe", "butcher_knife", "egg", "egg_basket", "feed_bag", "jerrycan", "meat_beef_knife", "meat_chicken_knife", "meat_cooler", "meat_goat_knife", "meat_sheep_knife", "milk_bucket_large", "milk_bucket_small", "milk_cow", "milk_goat", "pickaxe", "pistol", "pistol_case", "shears", "shovel", "water_tank", "meat_beef_gun", "meat_goat_gun", "meat_sheep_gun", "meat_chicken_gun"]);
   function metaOf(id) { return (PG.data && PG.data.meta && PG.data.meta[id]) || { name: id, icon: "📦", desc: "", base: 1 }; }
   function lineInfo(key) {
     if (key.startsWith("a:")) { const type = key.slice(2), a = PG.data.buy.animals.find((x) => x.type === type); return a ? { name: a.name, icon: animalPic(type, "44px"), unit: a.price, total: (q) => a.price * q } : null; }
@@ -703,7 +704,7 @@ downAct: act(/^lie_?down$/i), lieAct: act(/^(lie_idle|lying_idle|sleep|sit_idle)
         h("div", { class: "pr" }, fmt(a.price) + " دينار"), h("button", { class: "btn", onclick: () => addToCart("a:" + a.type, 1) }, "أضف إلى السلة")));
     } else {
       for (const it of d.buy.items) {
-        if (it.id === "wool") continue; // لا مجسم له: لا يُعرض للشراء
+        if (!HAS_MODEL.has(it.id)) continue; // لا يُعرض للشراء إلا ما له مجسم وصورة
         if (catOfItem(it.id) !== UI.cat) continue; const m = metaOf(it.id);
         g.append(h("div", { class: "card" }, h("div", { class: "img" }, itemPic(it.id, m.icon, "118px")), h("div", { class: "nm" }, m.name), h("div", { class: "ds" }, m.desc),
           h("div", { class: "pr" }, fmt(it.price) + " دينار"), h("button", { class: "btn", onclick: () => addToCart("i:" + it.id, 1) }, "أضف إلى السلة")));
@@ -777,7 +778,7 @@ downAct: act(/^lie_?down$/i), lieAct: act(/^(lie_idle|lying_idle|sleep|sit_idle)
     const cart = h("div", { class: "cart" }, h("h2", {}, "سلة المشتريات"), cartLines(), h("div", { class: "tot" }, "الإجمالي", h("span", {}, fmt(cartTotal()) + " دينار")),
       h("button", { class: "btn", style: "padding:14px;font-size:17px", disabled: !UI.cart.size || cartTotal() > PG.money, onclick: checkout }, cartTotal() > PG.money ? "الرصيد غير كافٍ" : "تأكيد الشراء"));
     const side = h("div", { class: "side" }, CATS.map((c) => h("button", { class: "cat" + (UI.cat === c.id && UI.tab === "buy" ? " on" : ""), onclick: () => { UI.cat = c.id; UI.tab = "buy"; render(); } }, c.name)));
-    w.append(h("div", { class: "top" }, h("h1", {}, "متجر القرية"), h("div", { class: "bal" }, "الرصيد: " + fmt(PG.money) + " دينار"), h("button", { class: "x", onclick: () => PG.close() }, "X")),
+    w.append(h("div", { class: "top" }, h("h1", {}, "متجر القرية · 52"), h("div", { class: "bal" }, "الرصيد: " + fmt(PG.money) + " دينار"), h("button", { class: "x", onclick: () => PG.close() }, "X")),
       h("div", { class: "body" }, side, main, cart), h("div", { class: "msg" + (UI.bad ? " bad" : "") }, UI.status));
   }
   const keyBlock = (e) => { if (!UI.open) return; if (e.key === "Escape") { PG.close(); } e.stopImmediatePropagation(); e.stopPropagation(); };
