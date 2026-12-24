@@ -588,7 +588,6 @@ downAct: act(/^lie_?down$/i), lieAct: act(/^(lie_idle|lying_idle|sleep|sit_idle)
   const CATS = [
     { id: "animals", name: "الحيوانات" },
     { id: "tools", name: "الأدوات" },
-    { id: "seeds", name: "البذور" },
     { id: "supplies", name: "مستلزمات المزرعة" },
   ];
   const TOOL_IDS = new Set(["egg_basket", "jerrycan", "meat_cooler", "pistol", "pistol_case", "ammo_box", "ammo", "axe", "pickaxe", "shovel", "plow", "shears", "butcher_knife", "milk_bucket_small", "milk_bucket_large"]);
@@ -669,14 +668,14 @@ downAct: act(/^lie_?down$/i), lieAct: act(/^(lie_idle|lying_idle|sleep|sit_idle)
   // صورة الحيوان المرسومة من مجسمه؛ وإن تعذّر تحميلها يظهر الرمز القديم
   function animalPic(type, size) {
     const img = document.createElement("img");
-    img.src = "store_assets/thumbs/" + (type === "chick" ? "chick1" : type) + ".webp?v=49"; img.alt = "";
+    img.src = "store_assets/thumbs/" + (type === "chick" ? "chick1" : type) + ".webp?v=51"; img.alt = "";
     img.style.cssText = "width:" + size + ";height:" + size + ";max-width:100%;object-fit:contain";
     img.onerror = () => img.replaceWith(document.createTextNode(ANIMAL_ICON[type] || "🐤"));
     return img;
   }
   function itemPic(id, emoji, size) {
     const img = document.createElement("img");
-    img.src = "store_assets/thumbs/" + String(id).replace(/^(meat_\w+)_gun$/, "$1_knife") + ".webp?v=50"; img.alt = "";
+    img.src = "store_assets/thumbs/" + String(id).replace(/^(meat_\w+)_gun$/, "$1_knife") + ".webp?v=51"; img.alt = "";
     img.style.cssText = "width:" + size + ";height:" + size + ";max-width:100%;object-fit:contain";
     img.onerror = () => img.replaceWith(document.createTextNode(emoji || "📦"));
     return img;
@@ -704,6 +703,7 @@ downAct: act(/^lie_?down$/i), lieAct: act(/^(lie_idle|lying_idle|sleep|sit_idle)
         h("div", { class: "pr" }, fmt(a.price) + " دينار"), h("button", { class: "btn", onclick: () => addToCart("a:" + a.type, 1) }, "أضف إلى السلة")));
     } else {
       for (const it of d.buy.items) {
+        if (it.id === "wool") continue; // لا مجسم له: لا يُعرض للشراء
         if (catOfItem(it.id) !== UI.cat) continue; const m = metaOf(it.id);
         g.append(h("div", { class: "card" }, h("div", { class: "img" }, itemPic(it.id, m.icon, "118px")), h("div", { class: "nm" }, m.name), h("div", { class: "ds" }, m.desc),
           h("div", { class: "pr" }, fmt(it.price) + " دينار"), h("button", { class: "btn", onclick: () => addToCart("i:" + it.id, 1) }, "أضف إلى السلة")));
