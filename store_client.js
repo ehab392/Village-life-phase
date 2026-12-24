@@ -257,9 +257,29 @@
     const act = o.goal && (o.goal.kind === "water_bucket" ? o.drinkAct : o.eatAct); if (!act) { o.until = 0; return; }
     o.mode = "use"; o.until = now + 5000 + Math.random() * 4000; o.yaw = Math.atan2(o.goal.ox - o.x, o.goal.oz - o.z); o.wrap.rotation.y = o.yaw; fade(o, act);
   }
-  function ambientPick(o, now) {
+  // الراحة بموعد موحّد: يُحسب من ساعة الخادم ومعرّف الحيوان، فتتطابق النتيجة على كل الأجهزة
+const REST_CYCLE = 110000, REST_LEN = 24000;
+function restTick(o) {
+  if (!o.downAct || !o.upAct) return false;
+  let seed = 0; for (const ch of String(o.meta.id)) seed = (seed * 31 + ch.charCodeAt(0)) % REST_CYCLE;
+  const t = (Date.now() + (PG.clockSkew || 0) + seed) % REST_CYCLE;
+  if (t >= REST_LEN) { if (o.rest) { o.rest = null; o.mode = "idle"; o.until = 0; } return false; }
+  const down = o.downAct.getClip().duration * 1000, up = o.upAct.getClip().duration * 1000;
+  const rising = t >= REST_LEN - up, lying = !rising && t >= down;
+  const act = rising ? o.upAct : lying && o.lieAct ? o.lieAct : o.downAct;
+  o.rest = true; o.mode = "idle";
+  if (o.cur !== act) {
+    const single = act !== o.lieAct;
+    act.setLoop(single ? PG.T.LoopOnce : PG.T.LoopRepeat, single ? 1 : Infinity); act.clampWhenFinished = single;
+    fade(o, act);
+    if (single) act.time = Math.min(act.getClip().duration, (rising ? t - (REST_LEN - up) : t) / 1000);
+  }
+  return true;
+}
+function ambientPick(o, now) {
     const P = L.animalPen, A_ = o.amb, rnd = Math.random;
-    const g = goalFor(o, now); if (g) { o.goal = g; o.tx = g.tx; o.tz = g.tz; o.mode = "goto"; o.until = now + 14000; fade(o, o.walkAct); return; }
+    const g = goalFor(o, now);
+if (g) { o.goal = g; o.tx = g.tx; o.tz = g.tz; o.mode = "goto"; o.until = now + 14000; fade(o, o.walkAct); return; }
     if (o.walkAct && rnd() < 0.4) {                       // مشي إلى نقطة قريبة داخل الحظيرة
       const ang = rnd() * Math.PI * 2, r = A_.radius * (0.4 + 0.6 * rnd());
       o.tx = Math.min(P.x1 - 0.9, Math.max(P.x0 + 0.9, o.home.x + Math.cos(ang) * r)); o.tz = Math.min(P.z1 - 0.9, Math.max(P.z0 + 0.9, o.home.z + Math.sin(ang) * r));
@@ -271,6 +291,7 @@
   }
   function fade(o, act) { if (o.cur === act) return; act.reset().setEffectiveWeight(1).fadeIn(0.35).play(); if (o.cur) o.cur.fadeOut(0.35); o.cur = act; }
   function ambientTick(o, dt, now) {
+  if (restTick(o)) return;
     if (now > o.until) { if (o.mode === "use" || o.mode === "goto") o.goalCool = now + 12000 + Math.random() * 12000; ambientPick(o, now); }
     if (o.mode !== "walk" && o.mode !== "goto") return;
     const dx = o.tx - o.x, dz = o.tz - o.z, d = Math.hypot(dx, dz);
@@ -289,7 +310,8 @@
     wrap.position.set(o.x ?? sp.x, PG.groundY(o.x ?? sp.x, o.z ?? sp.z), o.z ?? sp.z); wrap.rotation.y = o.yaw ?? (Math.random() - 0.5) * 2; wrap.scale.setScalar(vis.scale); wrap.add(model.scene); storeRoot.add(wrap);
     const amb = AMB[vis.file], mixer = new TH.AnimationMixer(model.scene), act = (re) => { const c = model.clips.find((c) => re.test(c.name)); return c ? mixer.clipAction(c) : null; };
     const idleActs = amb.idle.map(act).filter(Boolean);
-    Object.assign(o, { wrap, mixer, amb, idleActs: idleActs.length ? idleActs : [mixer.clipAction(model.clips[0])], walkAct: act(amb.walk), drinkAct: act(/^drink/i), milkAct: act(/^milking/i), eatAct: act(/^(eat_grain|eat_grass|graze|peck_forage|peck|eat)/i), home: sp, x: o.x ?? sp.x, z: o.z ?? sp.z, yaw: o.yaw ?? wrap.rotation.y, mode: "idle", until: 0, cur: null, file: vis.file });
+    Object.assign(o, { wrap, mixer, amb, idleActs: idleActs.length ? idleActs : [mixer.clipAction(model.clips[0])], walkAct: act(amb.walk), rest: null,
+downAct: act(/^lie_?down$/i), lieAct: act(/^(lie_idle|lying_idle|sleep|sit_idle)$/i), upAct: act(/^(stand_?up|get_up)$/i), drinkAct: act(/^drink/i), milkAct: act(/^milking/i), eatAct: act(/^(eat_grain|eat_grass|graze|peck_forage|peck|eat)/i), home: sp, x: o.x ?? sp.x, z: o.z ?? sp.z, yaw: o.yaw ?? wrap.rotation.y, mode: "idle", until: 0, cur: null, file: vis.file });
     o.woolMesh = woolMeshOf(model.scene); o.shearAct = act(/^shear/i);
     if (o.woolMesh) { o.woolShown = woolLive(o, performance.now()); setShrink(o.woolMesh, 1 - o.woolShown); }
     wrap.userData = { animalId: m.id, type: m.type }; ambientPick(o, performance.now()); mixer.update(Math.random() * 2);
@@ -716,7 +738,7 @@
   PG.close = function () { UI.open = false; if (UI.el) UI.el.classList.remove("on"); };
   PG.onState = function (l) { PG.money = l.money; PG.inv = l.inv; if (UI.open) render(); if (SP && SP.open) sellRender(); };
   PG.onStore = function (l) {
-    PG.data = l; if (PG.onFarm) { try { PG.onFarm(l); } catch (e) { console.warn("[store] farm objects", e); } } PG.syncAnimals(l.pickup.animals); PG.syncEggs(l.pickup.eggs || []); PG.syncMeat(l.pickup.meat || []); try { PG.syncSell(l.sell); } catch (e) { console.warn("[store] sell objects", e); }
+    if (l.now) PG.clockSkew = l.now - Date.now(); PG.data = l; if (PG.onFarm) { try { PG.onFarm(l); } catch (e) { console.warn("[store] farm objects", e); } } PG.syncAnimals(l.pickup.animals); PG.syncEggs(l.pickup.eggs || []); PG.syncMeat(l.pickup.meat || []); try { PG.syncSell(l.sell); } catch (e) { console.warn("[store] sell objects", e); }
     for (const k of [...UI.cart.keys()]) if (!lineInfo(k)) UI.cart.delete(k);
     if (UI.open) render();
     if (SP && SP.open) sellRender();

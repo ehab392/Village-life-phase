@@ -718,7 +718,7 @@ function pushStore(room, p) {
 // المرحلة 8: كل لاعب يرى مزارع الآخرين (عرض فقط؛ أي عملية عليها يرفضها الخادم لأنها ليست في مزرعته)
 function publicFarm(p) {
   const f = STORE.farmOf(p.extra), now = Date.now();
-  return { owner: p.userId, name: p.name, held: f.held || null, animals: f.animals.map((a) => STORE.animal.describe(a, now)), objects: f.objects.map((o) => STORE.animal.needs.describeObject(o)), eggs: f.eggs.map((e) => ({ id: e.id, x: e.x, z: e.z })), meat: f.meat };
+  return { now: Date.now(), owner: p.userId, name: p.name, held: f.held || null, animals: f.animals.map((a) => STORE.animal.describe(a, now)), objects: f.objects.map((o) => STORE.animal.needs.describeObject(o)), eggs: f.eggs.map((e) => ({ id: e.id, x: e.x, z: e.z })), meat: f.meat };
 }
 // ---- متجر مواد البناء: بضائع اللاعب ومناشيره (قائمته الخاصة + عرض الآخرين للقراءة فقط) ----
 var BOOK_DIR = dirname(fileURLToPath(import.meta.url));
