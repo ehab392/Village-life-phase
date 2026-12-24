@@ -594,6 +594,7 @@
     _hide() {
       const h = new Set();
       for (const s in this.cur) this.cur[s].hides.forEach((x) => h.add(x));
+      if (this.cur.Shirts) h.add("Body_Torso"); // الجذع مغطى بالقميص: نخفيه لمنع اختراقه
       for (const n in this.parts) this.parts[n].forEach((m) => (m.visible = !h.has(n)));
     }
     update(dt, state, speed) {
