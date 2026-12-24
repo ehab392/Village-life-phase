@@ -375,12 +375,12 @@
   // ---- ارتفاع سطح الطريق للمركبات (عرض فقط؛ لا يمسّ فيزياء المركبات ولا الخادم) ----
   const LIFT_Y = { main: 0.10, village: 0.11, parking: 0.12, dirt2: 0.12, dirt: 0.13, lane: 0.14 };
   let liftIdx = null, liftFor = null;
-  function roadLiftAt(x, z) {
+  function roadLiftAt(x, z, feet) {
     if (!roadData) return 0;
     if (liftFor !== roadData) {
       liftFor = roadData; liftIdx = new Map();
       roadData.roads.forEach((r, ri) => {
-        if (!LIFT_Y[r.k]) return; const p = r.p, pad = r.w * 0.59 + 1;
+        if (!LIFT_Y[r.k] && r.k !== "walk" && r.k !== "path") return; const p = r.p, pad = r.w * 0.59 + 1;
         for (let i = 0; i + 3 < p.length; i += 2) {
           const x0 = Math.floor((Math.min(p[i], p[i + 2]) - pad) / 32), x1 = Math.floor((Math.max(p[i], p[i + 2]) + pad) / 32), z0 = Math.floor((Math.min(p[i + 1], p[i + 3]) - pad) / 32), z1 = Math.floor((Math.max(p[i + 1], p[i + 3]) + pad) / 32);
           for (let a = x0; a <= x1; a++) for (let b = z0; b <= z1; b++) { const k = a * 100003 + b; let l = liftIdx.get(k); if (!l) liftIdx.set(k, l = []); l.push(ri, i); }
@@ -393,7 +393,7 @@
       const r = roadData.roads[l[n]], p = r.p, i = l[n + 1], dx = p[i + 2] - p[i], dz = p[i + 3] - p[i + 1], L2 = dx * dx + dz * dz;
       let t = L2 ? ((x - p[i]) * dx + (z - p[i + 1]) * dz) / L2 : 0; t = t < 0 ? 0 : t > 1 ? 1 : t;
       const d = Math.hypot(x - p[i] - dx * t, z - p[i + 1] - dz * t), lim = r.w * 0.59;     // نصف عرض الشريط المرسوم = 1.18 × نصف العرض
-      if (d < lim + 1.0) { const v = LIFT_Y[r.k] * Math.min(1, (lim + 1.0 - d) / 1.0); if (v > best) best = v; }
+      if (d < lim + 1.0) { const h = LIFT_Y[r.k] || (feet ? (r.k === "walk" ? 0.15 : 0.14) : 0); const v = h * Math.min(1, (lim + 1.0 - d) / 1.0); if (v > best) best = v; }
     }
     return best;
   }
@@ -555,7 +555,7 @@
     vhHeight,
     setModels(j) { MODELS = j && j.models ? j.models : j; },
     /** ارتفاع شريط الأسفلت فوق الأرض عند (x,z) بالمتر (0 خارج الطريق، تدرّج 1م عند الحافة). تستعمله المركبات (عرضاً فقط) لتلامس العجلات سطح الطريق لا الأرض تحته. */
-    roadLift(x, z) { return roadLiftAt(x, z); },
+    roadLift(x, z, feet) { return roadLiftAt(x, z, feet); },
     setLodScale(k) { lodScale = k; lastX = 1e9; },
     get roads() { return roadData ? roadData.roads : null; },
     get roadStats() { return roadsCtl ? roadsCtl.stat : null; },

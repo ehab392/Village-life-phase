@@ -597,6 +597,12 @@
       for (const n in this.parts) this.parts[n].forEach((m) => (m.visible = !h.has(n)));
     }
     update(dt, state, speed) {
+      // رفع القدمين إلى سطح الطريق/الرصيف المرسوم (عرض فقط)
+      const ex = window.PG_Extras;
+      if (ex && ex.roadLift && this.root.parent) {
+        const w = this.root.getWorldPosition(this._wp || (this._wp = new (T().Vector3)()));
+        this.body.position.y = ex.roadLift(w.x, w.z, true);
+      }
       if (this.disposed) return;
       // اللاعب نفسه: أثناء الحلب وهو واقف يقرفص ويواجه الحيوان (الحركة نفسها لا تتغيّر)
       const milking = this.milkYaw != null && (state === "idle" || state === "bend");
