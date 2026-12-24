@@ -128,7 +128,13 @@
     return new Promise((res, rej) => {
       const url = URL.createObjectURL(new Blob([bytes], { type: im.mimeType || "image/png" }));
       const img = new Image();
-      img.onload = () => { URL.revokeObjectURL(url); res(img); };
+      img.onload = () => {
+        URL.revokeObjectURL(url);
+        // على الهواتف نصغّر الخامات الأكبر من 1024
+        if (!(navigator.maxTouchPoints > 0) || Math.max(img.width, img.height) <= 1024) return res(img);
+        const c = document.createElement("canvas"); c.width = c.height = 1024;
+        c.getContext("2d").drawImage(img, 0, 0, 1024, 1024); res(c);
+      };
       img.onerror = () => { URL.revokeObjectURL(url); rej(new Error("فشل فك الخامة")); };
       img.src = url;
     });
@@ -184,7 +190,10 @@
     const mats = [];
     for (const m of j.materials || []) {
       const pbr = m.pbrMetallicRoughness || {};
-      const mat = new THREE.MeshLambertMaterial({ side: THREE.DoubleSide });
+      const mat = m.normalTexture
+        ? new THREE.MeshStandardMaterial({ side: THREE.DoubleSide, metalness: 0, roughness: pbr.roughnessFactor ?? 0.85 })
+        : new THREE.MeshLambertMaterial({ side: THREE.DoubleSide });
+      if (m.normalTexture) mat.normalMap = await getTex(m.normalTexture.index);
       if (pbr.baseColorFactor) mat.color.setRGB(pbr.baseColorFactor[0], pbr.baseColorFactor[1], pbr.baseColorFactor[2]);
       if (pbr.baseColorTexture) mat.map = await getTex(pbr.baseColorTexture.index);
       mat.skinning = true; // مطلوب في three r128
