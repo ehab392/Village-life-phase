@@ -184,7 +184,7 @@
   // ---------- الحيوانات المعروضة في منطقة الاستلام ----------
   const ANIMAL_SCALE = { ram: 1.1 };
   const SPECIES = { cow: "cow", bull: "cow", goat_doe: "goat", goat_buck: "goat", ewe: "sheep", ram: "sheep", hen: "chicken", rooster: "chicken", chick: "chicken" };
-  const ADULT_FILE = { cow: "cow", bull: "bull", goat_doe: "goat_doe", goat_buck: "goat_buck", ewe: "ewe", ram: "ewe", hen: "hen", rooster: "rooster" };
+  const ADULT_FILE = { cow: "cow", bull: "bull", goat_doe: "goat_doe", goat_buck: "goat_buck", ewe: "ewe", ram: "ram", hen: "hen", rooster: "rooster" };
   const BABY_FILE = { cow: "calf", goat: "kid", sheep: "lamb" };
   // سلوك محيطي بصري فقط (الذكاء الحقيقي في مراحل لاحقة): حركات هادئة متنوعة ومشي قصير داخل الحظيرة
   const AMB_COW = { idle: [/^idle$/i, /^eat_grass/i, /^tail_swish/i, /^chew/i], walk: /^walk/i, speed: 0.55, radius: 0.8 };
@@ -668,14 +668,14 @@ downAct: act(/^lie_?down$/i), lieAct: act(/^(lie_idle|lying_idle|sleep|sit_idle)
   // صورة الحيوان المرسومة من مجسمه؛ وإن تعذّر تحميلها يظهر الرمز القديم
   function animalPic(type, size) {
     const img = document.createElement("img");
-    img.src = "store_assets/thumbs/" + (type === "chick" ? "chick1" : type) + ".webp?v=52"; img.alt = "";
+    img.src = "store_assets/thumbs/" + (type === "chick" ? "chick1" : type) + ".webp?v=53"; img.alt = "";
     img.style.cssText = "width:" + size + ";height:" + size + ";max-width:100%;object-fit:contain";
     img.onerror = () => img.replaceWith(document.createTextNode(ANIMAL_ICON[type] || "🐤"));
     return img;
   }
   function itemPic(id, emoji, size) {
     const img = document.createElement("img");
-    img.src = "store_assets/thumbs/" + String(id).replace(/^(meat_\w+)_gun$/, "$1_knife") + ".webp?v=52"; img.alt = "";
+    img.src = "store_assets/thumbs/" + String(id).replace(/^(meat_\w+)_gun$/, "$1_knife") + ".webp?v=53"; img.alt = "";
     img.style.cssText = "width:" + size + ";height:" + size + ";max-width:100%;object-fit:contain";
     img.onerror = () => img.replaceWith(document.createTextNode(emoji || "📦"));
     return img;
@@ -700,13 +700,13 @@ downAct: act(/^lie_?down$/i), lieAct: act(/^(lie_idle|lying_idle|sleep|sit_idle)
     const g = h("div", { class: "grid" }), d = PG.data;
     if (UI.cat === "animals") {
       for (const a of d.buy.animals) g.append(h("div", { class: "card" },
-        h("div", { class: "img" }, animalPic(a.type, "118px")), h("div", { class: "nm" }, a.name), h("div", { class: "ds" }, a.info),
+        h("div", { class: "img" }, animalPic(a.type, "80px")), h("div", { class: "nm" }, a.name), h("div", { class: "ds" }, a.info),
         h("div", { class: "pr" }, fmt(a.price) + " دينار"), h("button", { class: "btn", onclick: () => addToCart("a:" + a.type, 1) }, "أضف إلى السلة")));
     } else {
       for (const it of d.buy.items) {
         if (!HAS_MODEL.has(it.id)) continue; // لا يُعرض للشراء إلا ما له مجسم وصورة
         if (catOfItem(it.id) !== UI.cat) continue; const m = metaOf(it.id);
-        g.append(h("div", { class: "card" }, h("div", { class: "img" }, itemPic(it.id, m.icon, "118px")), h("div", { class: "nm" }, m.name), h("div", { class: "ds" }, m.desc),
+        g.append(h("div", { class: "card" }, h("div", { class: "img" }, itemPic(it.id, m.icon, "80px")), h("div", { class: "nm" }, m.name), h("div", { class: "ds" }, m.desc),
           h("div", { class: "pr" }, fmt(it.price) + " دينار"), h("button", { class: "btn", onclick: () => addToCart("i:" + it.id, 1) }, "أضف إلى السلة")));
       }
     }
@@ -778,7 +778,7 @@ downAct: act(/^lie_?down$/i), lieAct: act(/^(lie_idle|lying_idle|sleep|sit_idle)
     const cart = h("div", { class: "cart" }, h("h2", {}, "سلة المشتريات"), cartLines(), h("div", { class: "tot" }, "الإجمالي", h("span", {}, fmt(cartTotal()) + " دينار")),
       h("button", { class: "btn", style: "padding:14px;font-size:17px", disabled: !UI.cart.size || cartTotal() > PG.money, onclick: checkout }, cartTotal() > PG.money ? "الرصيد غير كافٍ" : "تأكيد الشراء"));
     const side = h("div", { class: "side" }, CATS.map((c) => h("button", { class: "cat" + (UI.cat === c.id && UI.tab === "buy" ? " on" : ""), onclick: () => { UI.cat = c.id; UI.tab = "buy"; render(); } }, c.name)));
-    w.append(h("div", { class: "top" }, h("h1", {}, "متجر القرية · 52"), h("div", { class: "bal" }, "الرصيد: " + fmt(PG.money) + " دينار"), h("button", { class: "x", onclick: () => PG.close() }, "X")),
+    w.append(h("div", { class: "top" }, h("h1", {}, "متجر القرية · 53"), h("div", { class: "bal" }, "الرصيد: " + fmt(PG.money) + " دينار"), h("button", { class: "x", onclick: () => PG.close() }, "X")),
       h("div", { class: "body" }, side, main, cart), h("div", { class: "msg" + (UI.bad ? " bad" : "") }, UI.status));
   }
   const keyBlock = (e) => { if (!UI.open) return; if (e.key === "Escape") { PG.close(); } e.stopImmediatePropagation(); e.stopPropagation(); };
