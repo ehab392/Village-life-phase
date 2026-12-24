@@ -219,10 +219,18 @@
           for (let i = 0; i < P.length; i++) P[i] -= N[i] * 0.012;
           geom.setAttribute("position", new THREE.BufferAttribute(P, 3));
         }
+        // القمصان: ننفخها 9 ملم حتى لا يبرز الجلد عند الكتفين والصدر
+        if ((mesh.name || "").startsWith("Shirt_")) {
+          const P = geom.attributes.position.array.slice(), N = geom.attributes.normal.array;
+          for (let i = 0; i < P.length; i++) P[i] += N[i] * 0.009;
+          geom.setAttribute("position", new THREE.BufferAttribute(P, 3));
+        }
         // القبعات أضيق من رأس المزارع: نوسّعها حول أعلى الرأس
         if ((mesh.name || "").startsWith("Hat_")) {
           const P = geom.attributes.position.array.slice();
-          for (let i = 0; i < P.length; i += 3) { P[i] *= 1.36; P[i + 1] = 1.7 + (P[i + 1] - 1.7) * 1.12; P[i + 2] *= 1.4; }
+          for (let i = 0; i < P.length; i += 3) { // توسيع متدرّج: ضيق عند الحافة وأوسع عند القمة (كي لا تبدو كالدلو)
+            const f = Math.min(1, Math.max(0, (P[i + 1] - 1.66) / 0.09));
+            P[i] *= 1.12 + 0.24 * f; P[i + 2] *= P[i + 2] > 0.1 ? 1.2 : 1.15 + 0.24 * f; P[i + 1] = 1.7 + (P[i + 1] - 1.7) * 1.08; }
           geom.setAttribute("position", new THREE.BufferAttribute(P, 3));
         }
         // خامة الجسم مرسوم عليها ملابس خضراء: نلوّن الأطراف والجذع من منطقة جلد اليدين
@@ -571,6 +579,31 @@
         up.quaternion.copy(u); low.quaternion.copy(u.clone().invert().multiply(f));
       }
     }
+    // اليد اليسرى تلحق بمقبض الفأس تحت اليمنى (حل هندسي لمفصلي الكتف والمرفق في كل إطار)
+    _grip() {
+      const THREE = T(), B = (n) => this.body.getObjectByName(n);
+      const up = B("UpperArm_L"), low = B("LowerArm_L"), hand = B("Hand_L"), right = B("Hand_R");
+      if (!up || !low || !hand || !right) return;
+      const pos = (o) => o.getWorldPosition(new THREE.Vector3());
+      this.root.updateMatrixWorld(true);
+      const S = pos(up), E = pos(low), a = S.distanceTo(E), b = E.distanceTo(pos(hand));
+      const goal = pos(right); goal.y -= 0.07;
+      const dir = goal.sub(S), d = Math.min(a + b - 0.002, Math.max(Math.abs(a - b) + 0.02, dir.length()));
+      dir.normalize();
+      const pole = new THREE.Vector3(1, -1, 0).applyQuaternion(this.body.getWorldQuaternion(new THREE.Quaternion()));
+      pole.addScaledVector(dir, -pole.dot(dir)).normalize();
+      const cos = Math.min(1, Math.max(-1, (a * a + d * d - b * b) / (2 * a * d)));
+      const elbow = S.clone().addScaledVector(dir, a * cos).addScaledVector(pole, a * Math.sqrt(1 - cos * cos));
+      const aim = (bone, from, to) => {
+        const world = bone.getWorldQuaternion(new THREE.Quaternion()).premultiply(new THREE.Quaternion().setFromUnitVectors(from.normalize(), to.normalize()));
+        (this._saved || (this._saved = [])).push([bone, bone.quaternion.clone()]);
+        bone.quaternion.copy(bone.parent.getWorldQuaternion(new THREE.Quaternion()).invert().multiply(world));
+        bone.updateMatrixWorld(true);
+      };
+      aim(up, E.clone().sub(S), elbow.clone().sub(S));
+      const E2 = pos(low);
+      aim(low, pos(hand).sub(E2), S.clone().addScaledVector(dir, d).sub(E2));
+    }
     _carry(name) {
       if (name === (this.carryName ?? "")) return;
       this.carryName = name;
@@ -693,6 +726,7 @@
       this.mixer.update(dt);
       const load = this.logKey ? "shoulder" : this.carryMesh ? "front" : "";
       if (load && !chopping && name !== "Sit" && name !== "Swim" && name !== "Milk") this._hold(load);
+      if (chopping) { try { this._grip(); } catch (e) { if (!this._gripErr) { this._gripErr = 1; console.warn("[grip]", e); } } }
       const tgt = state === "swim" ? 1.1 : 0;
       this.body.rotation.x += (tgt - this.body.rotation.x) * Math.min(1, dt * 10);
     }

@@ -610,6 +610,8 @@ downAct: act(/^lie_?down$/i), lieAct: act(/^(lie_idle|lying_idle|sleep|sit_idle)
   const CSS = `
   #pgst{position:fixed;inset:0;z-index:9000;background:rgba(0,0,0,.55);display:none;font-family:Tahoma,Arial,sans-serif;direction:rtl;color:#fff;-webkit-user-select:none;user-select:none}
   #pgst.on{display:flex;align-items:center;justify-content:center}
+  #pgst div.win{position:relative;box-sizing:border-box;width:min(1024px,calc(100vw - 12px));height:min(640px,calc(100vh - 12px));height:min(640px,calc(100dvh - 12px));border:9px solid #0b0c0f;border-radius:24px;overflow:hidden;box-shadow:0 0 0 2px #7d828c,0 0 0 3px #2b2d33,0 14px 40px rgba(0,0,0,.6)}
+  #pgst div.win::after{content:"";position:absolute;inset:0;z-index:5;pointer-events:none;border-radius:15px;background:linear-gradient(115deg,rgba(255,255,255,.07) 0%,rgba(255,255,255,.025) 32%,transparent 32.5%)}
   #pgst .win{width:min(1024px,100vw);height:min(640px,100vh);background:#1e1f22;display:flex;flex-direction:column;border-radius:10px;overflow:hidden;box-shadow:0 10px 40px #000a}
   #pgst .top{height:56px;flex:none;background:#17181a;display:flex;align-items:center;justify-content:space-between;padding:0 16px;gap:10px}
   #pgst .top h1{font-size:22px;margin:0;white-space:nowrap}
