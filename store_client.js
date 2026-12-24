@@ -674,11 +674,18 @@ downAct: act(/^lie_?down$/i), lieAct: act(/^(lie_idle|lying_idle|sleep|sit_idle)
     img.onerror = () => img.replaceWith(document.createTextNode(ANIMAL_ICON[type] || "🐤"));
     return img;
   }
+  function itemPic(id, emoji, size) {
+    const img = document.createElement("img");
+    img.src = "store_assets/thumbs/" + String(id).replace(/^(meat_\w+)_gun$/, "$1_knife") + ".webp?v=50"; img.alt = "";
+    img.style.cssText = "width:" + size + ";height:" + size + ";max-width:100%;object-fit:contain";
+    img.onerror = () => img.replaceWith(document.createTextNode(emoji || "📦"));
+    return img;
+  }
   function metaOf(id) { return (PG.data && PG.data.meta && PG.data.meta[id]) || { name: id, icon: "📦", desc: "", base: 1 }; }
   function lineInfo(key) {
     if (key.startsWith("a:")) { const type = key.slice(2), a = PG.data.buy.animals.find((x) => x.type === type); return a ? { name: a.name, icon: animalPic(type, "44px"), unit: a.price, total: (q) => a.price * q } : null; }
     const id = key.slice(2), it = PG.data.buy.items.find((x) => x.id === id), m = metaOf(id);
-    return it ? { name: m.name, icon: m.icon, unit: it.price, total: (q) => quote(m.base, it.v, q, "buy") } : null;
+    return it ? { name: m.name, icon: itemPic(id, m.icon, "44px"), unit: it.price, total: (q) => quote(m.base, it.v, q, "buy") } : null;
   }
   const cartTotal = () => { let t = 0; for (const [k, q] of UI.cart) { const li = lineInfo(k); if (li) t += li.total(q); } return t; };
   function addToCart(key, d) {
@@ -698,7 +705,7 @@ downAct: act(/^lie_?down$/i), lieAct: act(/^(lie_idle|lying_idle|sleep|sit_idle)
     } else {
       for (const it of d.buy.items) {
         if (catOfItem(it.id) !== UI.cat) continue; const m = metaOf(it.id);
-        g.append(h("div", { class: "card" }, h("div", { class: "img" }, m.icon), h("div", { class: "nm" }, m.name), h("div", { class: "ds" }, m.desc),
+        g.append(h("div", { class: "card" }, h("div", { class: "img" }, itemPic(it.id, m.icon, "118px")), h("div", { class: "nm" }, m.name), h("div", { class: "ds" }, m.desc),
           h("div", { class: "pr" }, fmt(it.price) + " دينار"), h("button", { class: "btn", onclick: () => addToCart("i:" + it.id, 1) }, "أضف إلى السلة")));
       }
     }
@@ -725,7 +732,7 @@ downAct: act(/^lie_?down$/i), lieAct: act(/^(lie_idle|lying_idle|sleep|sit_idle)
     for (const s of d.sell) {
       const m = metaOf(s.id), cur = UI.sel.get(s.id) || 0;
       const q = Math.min(cur, s.qty);
-      g.append(h("div", { class: "row" }, h("div", { class: "t", style: "font-size:34px" }, m.icon),
+      g.append(h("div", { class: "row" }, h("div", { class: "t", style: "font-size:34px" }, itemPic(s.id, m.icon, "56px")),
         h("div", { class: "i" }, h("b", {}, m.name), h("small", {}, `الكمية ${fmt(s.qty)} · سعر الوحدة ${fmt(s.unit)} · الإجمالي ${fmt(s.total)} دينار`)),
         h("div", { class: "q" }, h("button", { onclick: () => { UI.sel.set(s.id, Math.min(s.qty, q + 1)); render(); } }, "+"), h("b", {}, String(q)), h("button", { onclick: () => { UI.sel.set(s.id, Math.max(0, q - 1)); render(); } }, "-")),
         h("button", { class: "btn", onclick: () => { UI.sel.set(s.id, q === s.qty ? 0 : s.qty); render(); } }, q === s.qty ? "إلغاء التحديد" : "تحديد الكل"),
@@ -744,7 +751,7 @@ downAct: act(/^lie_?down$/i), lieAct: act(/^(lie_idle|lying_idle|sleep|sit_idle)
     if (!d.pickup.items.length && !d.pickup.animals.length) g.append(h("div", { class: "empty" }, "لا توجد منتجات أو حيوانات غير مستلمة."));
     for (const it of d.pickup.items) {
       const m = metaOf(it.id);
-      g.append(h("div", { class: "row" }, h("div", { style: "font-size:34px" }, m.icon), h("div", { class: "i" }, h("b", {}, m.name), h("small", {}, `المتاح ${fmt(it.available)} · المستلم ${fmt(it.claimed)} · المتبقي ${fmt(it.remaining)}`)),
+      g.append(h("div", { class: "row" }, h("div", { style: "font-size:34px" }, itemPic(it.id, m.icon, "56px")), h("div", { class: "i" }, h("b", {}, m.name), h("small", {}, `المتاح ${fmt(it.available)} · المستلم ${fmt(it.claimed)} · المتبقي ${fmt(it.remaining)}`)),
         h("button", { class: "btn", onclick: () => send({ t: "store.claim", item: it.id, qty: it.remaining }) }, "استلام"),
         h("button", { class: "btn", onclick: () => send({ t: "store.claim", item: it.id, qty: 1 }) }, "استلام 1")));
     }
