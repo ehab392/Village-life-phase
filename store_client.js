@@ -276,6 +276,45 @@ function restTick(o) {
   }
   return true;
 }
+// تجوال موحّد: الموضع دالة في ساعة الخادم ومعرّف الحيوان فقط، فيتطابق على كل الأجهزة
+const hash01 = (str) => { let h = 2166136261; for (const ch of str) h = Math.imul(h ^ ch.charCodeAt(0), 16777619); h ^= h >>> 15; h = Math.imul(h, 2246822507); return ((h ^ (h >>> 13)) >>> 0) / 4294967296; };
+function syncTick(o, dt, now, resting) {
+  if (!resting) {   // الأكل والشرب يبقيان على منطقهما الأصلي
+    if ((o.mode === "goto" || o.mode === "use") && now < o.until) return false;
+    if (o.mode === "goto" || o.mode === "use") { o.goalCool = now + 12000; o.mode = "idle"; }
+    if (goalFor(o, now)) { o.until = 0; return false; }
+  }
+  const id = String(o.meta.id), P = L.animalPen, home = slotPos(o.meta.slot);
+  let seed = 0; for (const ch of id) seed = (seed * 31 + ch.charCodeAt(0)) % REST_CYCLE;   // نفس بذرة الراحة
+  const T = Date.now() + (PG.clockSkew || 0) + seed, cycle = Math.floor(T / REST_CYCLE), t = T % REST_CYCLE;
+  const STEPS = 7, len = (REST_CYCLE - REST_LEN) / STEPS;
+  const point = (c, k) => {
+    if (k === 0) { c -= 1; k = STEPS; }
+    const a = hash01(id + ":a:" + c + ":" + k) * Math.PI * 2, r = o.amb.radius * (0.3 + 0.7 * hash01(id + ":r:" + c + ":" + k));
+    return { x: Math.min(P.x1 - 0.9, Math.max(P.x0 + 0.9, home.x + Math.cos(a) * r)), z: Math.min(P.z1 - 0.9, Math.max(P.z0 + 0.9, home.z + Math.sin(a) * r)) };
+  };
+  let want = point(cycle, 0), walking = false, k = 0;
+  if (t >= REST_LEN) {
+    k = Math.min(STEPS, 1 + Math.floor((t - REST_LEN) / len));
+    const from = point(cycle, k - 1), to = point(cycle, k), dist = Math.hypot(to.x - from.x, to.z - from.z);
+    const f = dist ? Math.min(1, (((t - REST_LEN) % len) / 1000) * o.amb.speed / dist) : 1;
+    want = { x: from.x + (to.x - from.x) * f, z: from.z + (to.z - from.z) * f }; walking = f < 1;
+  }
+  if (o.x === undefined || !o.synced) { o.x = want.x; o.z = want.z; o.synced = true; }
+  const dx = want.x - o.x, dz = want.z - o.z, d = Math.hypot(dx, dz), stepMax = o.amb.speed * 1.6 * dt;
+  if (d > 0.02) {   // العودة إلى المسار بعد الأكل تكون مشياً لا قفزاً
+    const m = resting || d <= stepMax ? 1 : stepMax / d; o.x += dx * m; o.z += dz * m;
+    o.yaw = Math.atan2(dx, dz); if (!resting) walking = true;
+  } else if (o.yaw === undefined) o.yaw = hash01(id) * 6.28;
+  o.wrap.position.set(o.x, 0.06, o.z); o.wrap.rotation.y = o.yaw;
+  if (!resting) {
+    o.mode = "sync"; o.until = 0;
+    const idle = o.idleActs[Math.floor(hash01(id + ":i:" + cycle + ":" + k) * o.idleActs.length)];
+    const act = walking && o.walkAct ? o.walkAct : idle;
+    if (act) { if (o.cur !== act) act.setLoop(PG.T.LoopRepeat, Infinity); fade(o, act); }
+  }
+  return true;
+}
 function ambientPick(o, now) {
     const P = L.animalPen, A_ = o.amb, rnd = Math.random;
     const g = goalFor(o, now);
@@ -291,7 +330,8 @@ if (g) { o.goal = g; o.tx = g.tx; o.tz = g.tz; o.mode = "goto"; o.until = now + 
   }
   function fade(o, act) { if (o.cur === act) return; act.reset().setEffectiveWeight(1).fadeIn(0.35).play(); if (o.cur) o.cur.fadeOut(0.35); o.cur = act; }
   function ambientTick(o, dt, now) {
-  if (restTick(o)) return;
+  const resting = restTick(o);
+  if (syncTick(o, dt, now, resting) || resting) return;
     if (now > o.until) { if (o.mode === "use" || o.mode === "goto") o.goalCool = now + 12000 + Math.random() * 12000; ambientPick(o, now); }
     if (o.mode !== "walk" && o.mode !== "goto") return;
     const dx = o.tx - o.x, dz = o.tz - o.z, d = Math.hypot(dx, dz);

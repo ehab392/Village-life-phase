@@ -269,6 +269,8 @@
   const css = document.createElement("style");
   css.textContent = `
   #pgb{position:fixed;inset:0;z-index:9050;background:rgba(0,0,0,.6);display:none;font-family:Tahoma,Arial,sans-serif;direction:rtl;color:#fff;-webkit-user-select:none;user-select:none}
+  #pgb div.win{position:relative;box-sizing:border-box;width:min(1180px,calc(100% - 12px));height:min(720px,calc(100% - 12px));border:9px solid #0b0c0f;border-radius:24px;box-shadow:0 0 0 2px #7d828c,0 0 0 3px #2b2d33,0 14px 40px rgba(0,0,0,.6)}
+  #pgb div.win::after{content:"";position:absolute;inset:0;z-index:5;pointer-events:none;border-radius:15px;background:linear-gradient(115deg,rgba(255,255,255,.07) 0%,rgba(255,255,255,.025) 32%,transparent 32.5%);box-shadow:inset 0 0 0 1px rgba(255,255,255,.08)}
   #pgb.on{display:flex}
   #pgb .win{margin:auto;width:min(1180px,100%);height:min(720px,100%);background:#1b1c20;display:grid;grid-template-columns:190px 1fr 280px;grid-template-rows:56px 1fr;border-radius:10px;overflow:hidden}
   #pgb .top{grid-column:1/4;display:flex;align-items:center;gap:12px;padding:0 14px;background:#17181b;border-bottom:1px solid #000}
@@ -283,7 +285,7 @@
   #pgb .tab{flex:1;max-width:150px;background:#33343a;border:0;border-radius:8px;color:#fff;font:700 15px Tahoma;padding:10px;cursor:pointer;min-height:44px}#pgb .tab.on{background:#4caf50}
   #pgb .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:10px}
   #pgb .card{background:#2e2f35;border-radius:9px;padding:10px;display:flex;flex-direction:column;gap:6px}
-  #pgb .card img{width:100%;aspect-ratio:1/0.8;object-fit:contain;background:#44454b;border-radius:7px}
+  #pgb .card img{width:100%;aspect-ratio:1/0.8;object-fit:contain;background:radial-gradient(circle at 50% 35%,#8b8e98,#55575f);border-radius:7px}
   #pgb .nm{font-weight:700;font-size:15px}#pgb .pr{background:#f5c518;color:#222;border-radius:6px;padding:3px 8px;font-weight:700;align-self:flex-start}
   #pgb .meta{font-size:12px;color:#aab;display:flex;justify-content:space-between}#pgb .ds{font-size:12px;color:#c7c9d0;line-height:1.5;min-height:36px}
   #pgb .qty{display:flex;align-items:center;justify-content:center;gap:10px}
@@ -344,7 +346,7 @@
       for (const c of items) {
         const q = U.qty.get(c.id) || 1, out = c.stock <= 0;
         g.append(el("div", { className: "card" },
-          el("img", { src: A + "thumbs/" + c.thumb + ".webp", alt: c.name, loading: "lazy" }),
+          el("img", { src: A + "thumbs/" + c.thumb + ".webp?v=45", alt: c.name, loading: "lazy" }),
           el("div", { className: "nm" }, c.name), el("div", { className: "pr" }, fmt(quote(c, 1)) + " دينار"),
           el("div", { className: "meta" }, el("span", {}, "الوزن: " + tn(c.weight) + " كجم"), el("span", {}, out ? "نفد المخزون" : "المتوفر: " + fmt(c.stock))),
           el("div", { className: "ds" }, c.desc),
@@ -363,7 +365,7 @@
       if (!byItem.size && !D.saws.length) mid.append(el("div", { className: "empty" }, "لا توجد بضائع بعد"));
     }
     const lines = [...U.cart].filter(([id]) => cat(id)).map(([id, q]) => { const c = cat(id);
-      return el("div", { className: "ln" }, el("img", { src: A + "thumbs/" + c.thumb + ".webp", alt: "" }),
+      return el("div", { className: "ln" }, el("img", { src: A + "thumbs/" + c.thumb + ".webp?v=45", alt: "" }),
         el("div", { className: "nm", style: "font-size:13px" }, c.name),
         el("div", { className: "qq" }, el("button", { className: "qb", type: "button", on: { click: () => { if (U.inflight) return; const n = q - 1; if (n <= 0) U.cart.delete(id); else U.cart.set(id, n); uiRender(); } } }, "−"), el("b", {}, fmt(q)),
           el("button", { className: "qb", type: "button", on: { click: () => { if (U.inflight) return; U.cart.set(id, Math.min(C.limits.maxLinePerOrder, q + 1)); uiRender(); } } }, "+"), el("span", { className: "pr", style: "margin-inline-start:auto" }, fmt(quote(c, q)))));
