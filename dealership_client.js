@@ -308,14 +308,28 @@
       else {
         let why = null;
         for (const r of V.net.values()) {
+          if (r.owner !== V.myId && r.st === "out" && SPEC.has(r.type) && dist2(S.pos.x, S.pos.z, r.x, r.z) < SPEC.get(r.type).dims.hl + 2.2) {
+            if (r.locked) why = "السيارة مقفلة";
+            else if (r.rider) why = "المقعد مشغول";
+            else a = { label: "الركوب كراكب (E)", run: () => send({ t: "veh.ride", vid: r.id }) };
+            if (a) break;
+            continue;
+          }
           const sp = SPEC.get(r.type); if (!sp || r.st !== "out" || dist2(S.pos.x, S.pos.z, r.x, r.z) >= sp.dims.hl + 2.2) continue;
           if (r.owner === V.myId && !r.driver) { a = { label: "ركوب " + sp.name + " (E)" + (V.vehTag ? V.vehTag(r) : ""), run: () => send({ t: "veh.enter", vid: r.id }) }; why = null; break; }
-          why = r.owner !== V.myId ? "هذه المركبة ليست لك — اشترِ مركبتك من موظف المعرض" : "المركبة مستخدمة من لاعب آخر";
+          why = "المركبة مستخدمة من لاعب آخر";
         }
         if (!a && why) a = { label: why, run: () => {}, info: true };      // تلميح فقط: يشرح لماذا لا يظهر زر الركوب
       }
     }
-    let b = null;      // زر ثانوي من وحدات أخرى (مثل التزود بالوقود) يظهر مع زر الركوب بدل أن يخفيه
+    let b = null;
+    const riding = [...V.net.values()].find((r) => r.rider && r.rider === V.myId);
+    V.riding = riding ? riding.id : null;
+    if (riding) a = { label: "النزول من السيارة (E)", run: () => send({ t: "veh.unride" }) };
+    else if (S.pos && !V.driving) {
+      const own = [...V.net.values()].find((r) => r.owner === V.myId && r.st === "out" && dist2(S.pos.x, S.pos.z, r.x, r.z) < 5);
+      if (own) b = { label: own.locked ? "فتح قفل السيارة" : "قفل السيارة", run: () => send({ t: "veh.lock", vid: own.id, on: !own.locked }) };
+    }      // زر ثانوي من وحدات أخرى (مثل التزود بالوقود) يظهر مع زر الركوب بدل أن يخفيه
     if (S.pos && ui.style.display !== "block") for (const f of V.hudProviders) { try { b = f(S.pos); } catch (e) { b = null; } if (b) break; }
     const main = a || b, alt = a && b ? b : null;
     hudAct = main; hudAlt = alt; hud.style.display = main ? "block" : "none"; if (main) { const hb = $("pgd-hudbtn"); hb.textContent = main.label; hb.style.opacity = main.info ? "0.75" : ""; hb.style.filter = main.info ? "grayscale(.7)" : ""; }
@@ -406,6 +420,14 @@
   }
   V.pre = function (dt, H, c) { playerRef = c; V.guard(H); if (V.driving) drivePre(dt, H, c); frame(dt); };
   V.post = function (dt, c) {
+    const car = V.riding && ents.get(V.riding);
+    if (car) {   // الراكب: مقعد مجاور للسائق
+      const st = car.sp.seat, co = Math.cos(car.yaw), si = Math.sin(car.yaw);
+      c.pos.x = car.x - co * st.x + si * st.z; c.pos.z = car.z + si * st.x + co * st.z; c.pos.y = gy(c.pos.x, c.pos.z) + 0.05;
+      c.state = "sit"; c.faceYaw = car.yaw;
+      if (c.avatar && c.avatar.root) { c.avatar.root.position.copy(c.pos); c.avatar.root.rotation.y = car.yaw; }
+      return;
+    }
     if (!V.driving || !DR.e || !probe) return;
     const dx = c.pos.x - probe.x, dz = c.pos.z - probe.z;
     if (Math.hypot(dx, dz) > 0.001) { DR.x += dx; DR.z += dz; DR.v *= 0.35; }      // اصطدم المجسّ بشجرة/بيت: ندفع المركبة معه

@@ -88,11 +88,11 @@ export function cleanRegistry(d) {
   for (const [id, r] of Object.entries(d?.v ?? {})) {
     if (!r || typeof r.type !== "string" || typeof r.owner !== "string" || !fin(r.x) || !fin(r.z) || !fin(r.yaw)) continue;
     reg.v[id] = { id, type: r.type, owner: r.owner, ownerName: String(r.ownerName ?? ""), st: r.st === "out" ? "out" : "lot", slot: Number.isInteger(r.slot) ? r.slot : null, bay: typeof r.bay === "string" ? r.bay : null,
-      x: r.x, z: r.z, yaw: r.yaw, lights: !!r.lights, cargo: Array.isArray(r.cargo) ? r.cargo : [], at: Number(r.at) || 0, ...(fin(r.fuel) ? { fuel: Math.max(0, r.fuel) } : {}) };
+      x: r.x, z: r.z, yaw: r.yaw, lights: !!r.lights, locked: !!r.locked, cargo: Array.isArray(r.cargo) ? r.cargo : [], at: Number(r.at) || 0, ...(fin(r.fuel) ? { fuel: Math.max(0, r.fuel) } : {}) };
   }
   return reg;
 }
-export const persistView = (reg) => ({ v: Object.fromEntries(Object.entries(reg.v).map(([id, r]) => [id, { id, type: r.type, owner: r.owner, ownerName: r.ownerName, st: r.st, slot: r.slot, bay: r.bay, x: r2(r.x), z: r2(r.z), yaw: r2(r.yaw), lights: !!r.lights, cargo: r.cargo, at: r.at, ...(fin(r.fuel) ? { fuel: Math.round(r.fuel * 100) / 100 } : {}) }])) });
+export const persistView = (reg) => ({ v: Object.fromEntries(Object.entries(reg.v).map(([id, r]) => [id, { id, type: r.type, owner: r.owner, ownerName: r.ownerName, st: r.st, slot: r.slot, bay: r.bay, x: r2(r.x), z: r2(r.z), yaw: r2(r.yaw), lights: !!r.lights, locked: !!r.locked, cargo: r.cargo, at: r.at, ...(fin(r.fuel) ? { fuel: Math.round(r.fuel * 100) / 100 } : {}) }])) });
 const usedSlots = (reg) => new Set(Object.values(reg.v).filter((r) => r.st === "lot").map((r) => r.slot));
 
 export function placeInLot(cfg, reg, rec) {      // أول موقف خالٍ؛ null إن امتلأت المواقف

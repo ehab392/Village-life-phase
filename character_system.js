@@ -213,6 +213,18 @@
         geom.setAttribute("position", new THREE.BufferAttribute(readAcc(g, A.POSITION), 3));
         geom.setAttribute("normal", new THREE.BufferAttribute(readAcc(g, A.NORMAL), 3));
         if (A.TEXCOORD_0 !== undefined) geom.setAttribute("uv", new THREE.BufferAttribute(readAcc(g, A.TEXCOORD_0), 2));
+        // الجذع: نقلّصه 1.2 سم حتى لا يخترق القميص دون ترك فتحة في الرقبة
+        if (mesh.name === "Body_Torso") {
+          const P = geom.attributes.position.array.slice(), N = geom.attributes.normal.array;
+          for (let i = 0; i < P.length; i++) P[i] -= N[i] * 0.012;
+          geom.setAttribute("position", new THREE.BufferAttribute(P, 3));
+        }
+        // القبعات أضيق من رأس المزارع: نوسّعها حول أعلى الرأس
+        if ((mesh.name || "").startsWith("Hat_")) {
+          const P = geom.attributes.position.array.slice();
+          for (let i = 0; i < P.length; i += 3) { P[i] *= 1.23; P[i + 1] = 1.7 + (P[i + 1] - 1.7) * 1.08; P[i + 2] *= 1.2; }
+          geom.setAttribute("position", new THREE.BufferAttribute(P, 3));
+        }
         const ji = readAcc(g, A.JOINTS_0), jo = new Uint16Array(ji.length);
         for (let i = 0; i < ji.length; i++) jo[i] = remap ? remap[ji[i]] : ji[i];
         geom.setAttribute("skinIndex", new THREE.BufferAttribute(jo, 4));
@@ -373,6 +385,20 @@
     R.Chop = chopClip(THREE);
     R.Crouch = crouchClip(THREE, "Crouch", false);
     R.CrouchWalk = crouchClip(THREE, "CrouchWalk", true);
+    // إطالة خطوة المشي والركض (تدوير الفخذ × 1.35) لتقليل انزلاق القدمين
+    for (const name of ["Walk", "Run"]) {
+      R[name] = new THREE.AnimationClip(name, R[name].duration, R[name].tracks.map((t) => t.clone())); // نسخة مستقلة
+      for (const t of R[name].tracks) {
+        if (!/^UpLeg_[LR]\.quaternion$/.test(t.name)) continue;
+        const v = (t.values = t.values.slice());
+        for (let i = 0; i < v.length; i += 4) {
+          const s = v[i + 3] < 0 ? -1 : 1, h = Math.acos(Math.min(1, Math.abs(v[i + 3]))), sn = Math.sin(h);
+          if (sn < 1e-6) continue;
+          const m = (s * Math.sin(h * 1.35)) / sn;
+          v[i] *= m; v[i + 1] *= m; v[i + 2] *= m; v[i + 3] = Math.cos(h * 1.35);
+        }
+      }
+    }
     return R;
   }
 
@@ -380,7 +406,7 @@
   function loadManifest() {
     if (!S.manifestP) {
       S.manifestP = (async () => {
-        const r = await fetch("Clothing/clothing_manifest.json");
+        const r = await fetch("Clothing/clothing_manifest.json?v=36");
         if (!r.ok) throw new Error("تعذّر تحميل clothing_manifest.json");
         const m = await r.json();
         m.byName = new Map(m.items.map((it) => [it.name, it]));
@@ -525,6 +551,20 @@
       this.curName = null;
       this.phase = 0;
     }
+    // وضعية الذراعين أثناء الحمل: أمام الصدر (صندوق/كيس) أو على الكتفين (جذوع)
+    _hold(kind) {
+      const THREE = T(), V = (x, y, z) => new THREE.Vector3(x, y, z).normalize();
+      this._saved = [];
+      for (const [side, s] of [["R", -1], ["L", 1]]) {
+        const up = this.body.getObjectByName("UpperArm_" + side), low = this.body.getObjectByName("LowerArm_" + side);
+        if (!up || !low) continue;
+        const rest = V(s, 0, 0);
+        const u = new THREE.Quaternion().setFromUnitVectors(rest, kind === "front" ? V(s * 0.18, -0.85, 0.4) : V(s * 0.7, -0.35, 0.3));
+        const f = new THREE.Quaternion().setFromUnitVectors(rest, kind === "front" ? V(-s * 0.12, 0.05, 1) : V(-s * 0.1, 1, 0.15));
+        this._saved.push([up, up.quaternion.clone()], [low, low.quaternion.clone()]);
+        up.quaternion.copy(u); low.quaternion.copy(u.clone().invert().multiply(f));
+      }
+    }
     _carry(name) {
       if (name === (this.carryName ?? "")) return;
       this.carryName = name;
@@ -603,7 +643,6 @@
       const h = new Set();
       for (const s in this.cur) this.cur[s].hides.forEach((x) => h.add(x));
       if (this.cur.Gloves) h.add("Body_Hands");
-      if (this.cur.Shirts) h.add("Body_Torso"); // الجذع مغطى بالقميص: نخفيه لمنع اختراقه
       for (const n in this.parts) this.parts[n].forEach((m) => (m.visible = !h.has(n)));
     }
     update(dt, state, speed) {
@@ -640,10 +679,14 @@
         this.curName = name;
       }
       const a = this.actions[name];
-      if (name === "Walk") a.setEffectiveTimeScale(clamp((speed || 0) / 3.6, 0.5, 1.5));
-      else if (name === "Run") a.setEffectiveTimeScale(clamp((speed || 0) / 6.8, 0.7, 1.4));
+      if (name === "Walk") a.setEffectiveTimeScale(clamp((speed || 0) / 2.32, 0.4, 1.7));
+      else if (name === "Run") a.setEffectiveTimeScale(clamp((speed || 0) / 5.17, 0.6, 1.4));
       else if (name === "CrouchWalk") a.setEffectiveTimeScale(clamp((speed || 0) / 1.6, 0.5, 1.4));
+      // إعادة وضعية الأذرع الأصلية قبل تحديث الحركة
+      if (this._saved) { this._saved.forEach(([b, q]) => b.quaternion.copy(q)); this._saved = null; }
       this.mixer.update(dt);
+      const load = this.logKey ? "shoulder" : this.carryMesh ? "front" : "";
+      if (load && !chopping && name !== "Sit" && name !== "Swim" && name !== "Milk") this._hold(load);
       const tgt = state === "swim" ? 1.1 : 0;
       this.body.rotation.x += (tgt - this.body.rotation.x) * Math.min(1, dt * 10);
     }

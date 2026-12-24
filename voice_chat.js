@@ -28,6 +28,8 @@
   let S = null;                     // session state, null when not started
   const names = new Map();
   let muted = new Set();
+  let volume = 1;
+  try { const x = parseFloat(localStorage.getItem("pg_voice_vol")); if (x >= 0 && x <= 1) volume = x; } catch (e) { /* ignore */ }
   try { muted = new Set(JSON.parse(localStorage.getItem("pg_voice_muted") || "[]")); } catch (e) { /* ignore */ }
   let speakerOn = true;
   try { speakerOn = localStorage.getItem("pg_voice_spk") !== "0"; } catch (e) { /* ignore */ }
@@ -57,6 +59,12 @@
     const svgSpk = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5H4z"/><path d="M15.5 9a4 4 0 0 1 0 6M18 6.5a7.5 7.5 0 0 1 0 11"/><path class="slash" d="M4 4l16 16"/></svg>';
     root.innerHTML = '<div class="row"><button id="pgv-spk" type="button"></button><button id="pgv-mic" type="button"></button></div><div class="list" id="pgv-list"></div><div class="msg" id="pgv-msg" hidden></div>';
     document.body.appendChild(root);
+    const vol = document.createElement("input");
+    vol.type = "range"; vol.min = "0"; vol.max = "1"; vol.step = "0.05"; vol.value = String(volume);
+    vol.title = "مستوى صوت الآخرين"; vol.setAttribute("aria-label", vol.title);
+    vol.style.cssText = "width:100px;pointer-events:auto;direction:ltr";
+    vol.addEventListener("input", () => { volume = +vol.value; try { localStorage.setItem("pg_voice_vol", vol.value); } catch (e) { /* ignore */ } applyGains(); });
+    root.appendChild(vol);
     const mic = root.querySelector("#pgv-mic"), spk = root.querySelector("#pgv-spk");
     mic.innerHTML = svgMic; spk.innerHTML = svgSpk; mic.title = T.micOff; mic.setAttribute("aria-label", T.mic); spk.title = T.spk; spk.setAttribute("aria-label", T.spk);
     ui = { root, mic, spk, list: root.querySelector("#pgv-list"), msg: root.querySelector("#pgv-msg"), msgT: 0 };
@@ -107,7 +115,7 @@
   }
   function applyGains() {
     if (!S) return;
-    for (const [id, p] of S.peers) if (p.gain) p.gain.gain.value = speakerOn && !muted.has(id) ? 1 : 0;
+    for (const [id, p] of S.peers) if (p.gain) p.gain.gain.value = speakerOn && !muted.has(id) ? volume : 0;
   }
 
   /* ------------------------------------------------------------ microphone */
@@ -170,7 +178,7 @@
     p.panner = S.ac.createPanner();
     p.panner.panningModel = "HRTF"; p.panner.distanceModel = "linear";
     p.panner.refDistance = REF_D; p.panner.maxDistance = MAX_D; p.panner.rolloffFactor = 1;
-    p.gain = S.ac.createGain(); p.gain.gain.value = speakerOn && !muted.has(p.id) ? 1 : 0;
+    p.gain = S.ac.createGain(); p.gain.gain.value = speakerOn && !muted.has(p.id) ? volume : 0;
     src.connect(p.panner); p.panner.connect(p.gain); p.gain.connect(S.ac.destination);
     p.src = src;
   }

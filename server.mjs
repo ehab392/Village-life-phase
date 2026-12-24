@@ -1048,6 +1048,12 @@ var GameServer = class {
     }
     if (msg.t !== "move") return;
     const x = Number(msg.x), y = Number(msg.y), z = Number(msg.z), yaw = Number(msg.yaw);
+    if (p.riding) {
+      // الراكب يتبع المركبة؛ لا يحدد موضعه بنفسه
+      const car = room.veh?.v[p.riding];
+      if (car && car.st === "out") { p.x = car.x; p.z = car.z; p.y = heightAt(car.x, car.z); p.state = "sit"; p.lastMove = now; p.dirty = true; return; }
+      p.riding = null; this.pushVehNet(room); return;
+    }
     const drv = p.driving ? room.veh?.v[p.driving] : null;      // السائق: حدود السرعة لمركبته (والمركبة تتبعه)
     let vmax = MAX_SPEED;
     if (drv) { vmax = DL.maxSpeedOf(DEAL_CFG, drv.type); const sc = FUEL.speedCap(FUEL_CFG, drv, now); if (sc !== null) vmax = Math.min(vmax, sc); }      // بلا محرك/وقود: تنزلق المركبة ثم تتوقف
@@ -1132,7 +1138,7 @@ var GameServer = class {
   async regOf(room) { const reg = await DL.ensureRegistry(this.repo, room); if (!room.fuelMig) { room.fuelMig = true; if (FUEL.migrate(FUEL_CFG, reg)) room.vehDirty = true; } return reg; }
   fuelLocks(room) { return (room.fuelLocks ??= FUEL.newLocks()); }
   vehNetList(room) { return Object.values(room.veh?.v ?? {}).map((r) => ({ ...DL.publicVehicle(room.veh, r, this.vehDriver(room, r.id)), ...FUEL.fuelView(FUEL_CFG, r) })); }
-  vehNetText(room) { return JSON.stringify({ t: "vehnet", list: this.vehNetList(room), pumps: FUEL.pumpsView(FUEL_CFG, this.fuelLocks(room)) }); }
+  vehNetText(room) { return JSON.stringify({ t: "vehnet", list: this.vehNetList(room).map((o) => ({ ...o, locked: !!room.veh?.v[o.id]?.locked, rider: [...room.players.values()].find((q) => q.riding === o.id)?.userId ?? null })), pumps: FUEL.pumpsView(FUEL_CFG, this.fuelLocks(room)) }); }
   pushVeh(room, p) {
     try { p.conn.send(JSON.stringify({ t: "veh", me: p.userId, cat: DL.catalogView(DEAL_CFG, room.veh, p).map((c) => ({ ...c, tank: FUEL.tankOf(FUEL_CFG, c.id), fuel: c.vid && room.veh.v[c.vid] ? FUEL.fuelView(FUEL_CFG, room.veh.v[c.vid]).fuel : 0 })), garage: !!p.garage, driving: p.driving || null })); } catch (e) { console.error("pushVeh failed", e); }
   }
@@ -1196,6 +1202,7 @@ var GameServer = class {
         p.conn.send(JSON.stringify({ t: "vehres", op: msg.t.slice(4), ok: true, vid: r.rec?.id ?? r.gone ?? null, teleport: msg.t === "veh.claim" ? r.teleport : null })); return;
       }
       case "veh.enter": {
+        if (p.riding) return bad({ message: "انزل من السيارة أولاً", code: "riding" });
         r = DL.enter(ctx, msg); if (!r.ok) return bad(r);
         p.driving = r.rec.id; p.garage = false; this.vehTeleport(p, r.seat); p.state = "sit";
         FUEL.ensureFuel(FUEL_CFG, r.rec); FUEL.releaseVehicle(this.fuelLocks(room), r.rec.id); if (r.rec.fuel > 0.001) FUEL.engineOn(FUEL_CFG, r.rec, Date.now());      // المحرك يعمل عند الركوب إن وُجد وقود
@@ -1208,6 +1215,24 @@ var GameServer = class {
         this.vehTeleport(p, r.teleport); await DL.saveRegistry(this.repo, room); await this.savePlayer(room, p).catch(() => {});
         this.result(p, true, r.message); this.pushVeh(room, p); this.pushVehNet(room);
         p.conn.send(JSON.stringify({ t: "vehres", op: "exit", ok: true, vid: rec.id, teleport: r.teleport })); return;
+      }
+      case "veh.lock": {
+        const rec = reg.v[msg.vid];
+        if (!rec || rec.owner !== p.userId) return bad({ message: "لا تملك هذه المركبة", code: "not_owner" });
+        rec.locked = !!msg.on; await DL.saveRegistry(this.repo, room); this.pushVehNet(room);
+        return this.result(p, true, rec.locked ? "تم قفل السيارة" : "تم فتح السيارة");
+      }
+      case "veh.ride": {
+        const rec = reg.v[msg.vid];
+        if (p.driving || p.riding || !rec || rec.st !== "out" || Math.hypot(p.x - rec.x, p.z - rec.z) > 6) return bad({ message: "لا يمكنك الركوب الآن", code: "no_ride" });
+        if (rec.locked) return bad({ message: "السيارة مقفلة", code: "locked" });
+        if ([...room.players.values()].some((o) => o.riding === rec.id)) return bad({ message: "المقعد مشغول", code: "seat_taken" });
+        p.riding = rec.id; p.state = "sit"; this.pushVehNet(room); return this.result(p, true, "ركبت السيارة");
+      }
+      case "veh.unride": {
+        const rec = p.riding ? reg.v[p.riding] : null; p.riding = null; p.state = "idle";
+        if (rec) this.vehTeleport(p, DL.exitSpot({ cfg: DEAL_CFG, blockedAt: (x, z) => this.vehBlockedAt(x, z) }, rec));
+        this.pushVehNet(room); return;
       }
       case "veh.lights": {
         const rec = p.driving ? reg.v[p.driving] : null; if (!rec) return;
