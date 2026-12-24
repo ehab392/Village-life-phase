@@ -222,8 +222,14 @@
         // القبعات أضيق من رأس المزارع: نوسّعها حول أعلى الرأس
         if ((mesh.name || "").startsWith("Hat_")) {
           const P = geom.attributes.position.array.slice();
-          for (let i = 0; i < P.length; i += 3) { P[i] *= 1.23; P[i + 1] = 1.7 + (P[i + 1] - 1.7) * 1.08; P[i + 2] *= 1.2; }
+          for (let i = 0; i < P.length; i += 3) { P[i] *= 1.36; P[i + 1] = 1.7 + (P[i + 1] - 1.7) * 1.12; P[i + 2] *= 1.4; }
           geom.setAttribute("position", new THREE.BufferAttribute(P, 3));
+        }
+        // خامة الجسم مرسوم عليها ملابس خضراء: نلوّن الأطراف والجذع من منطقة جلد اليدين
+        if (/^Body_(Arms|Legs|Torso|Feet)$/.test(mesh.name) && geom.attributes.uv) {
+          const uv = geom.attributes.uv.array.slice();
+          for (let i = 0; i < uv.length; i += 2) { uv[i] = 0.625 + (uv[i] - 0.5) * 0.004; uv[i + 1] = 0.4406 + (uv[i + 1] - 0.5) * 0.004; }
+          geom.setAttribute("uv", new THREE.BufferAttribute(uv, 2));
         }
         const ji = readAcc(g, A.JOINTS_0), jo = new Uint16Array(ji.length);
         for (let i = 0; i < ji.length; i++) jo[i] = remap ? remap[ji[i]] : ji[i];
