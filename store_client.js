@@ -666,9 +666,17 @@ downAct: act(/^lie_?down$/i), lieAct: act(/^(lie_idle|lying_idle|sleep|sit_idle)
   }`;
   PG.metaOf = (id) => metaOf(id);
   PG.adultFile = (type) => ADULT_FILE[type];
+  // صورة الحيوان المرسومة من مجسمه؛ وإن تعذّر تحميلها يظهر الرمز القديم
+  function animalPic(type, size) {
+    const img = document.createElement("img");
+    img.src = "store_assets/thumbs/" + (type === "chick" ? "chick1" : type) + ".webp?v=49"; img.alt = "";
+    img.style.cssText = "width:" + size + ";height:" + size + ";max-width:100%;object-fit:contain";
+    img.onerror = () => img.replaceWith(document.createTextNode(ANIMAL_ICON[type] || "🐤"));
+    return img;
+  }
   function metaOf(id) { return (PG.data && PG.data.meta && PG.data.meta[id]) || { name: id, icon: "📦", desc: "", base: 1 }; }
   function lineInfo(key) {
-    if (key.startsWith("a:")) { const type = key.slice(2), a = PG.data.buy.animals.find((x) => x.type === type); return a ? { name: a.name, icon: ANIMAL_ICON[type], unit: a.price, total: (q) => a.price * q } : null; }
+    if (key.startsWith("a:")) { const type = key.slice(2), a = PG.data.buy.animals.find((x) => x.type === type); return a ? { name: a.name, icon: animalPic(type, "44px"), unit: a.price, total: (q) => a.price * q } : null; }
     const id = key.slice(2), it = PG.data.buy.items.find((x) => x.id === id), m = metaOf(id);
     return it ? { name: m.name, icon: m.icon, unit: it.price, total: (q) => quote(m.base, it.v, q, "buy") } : null;
   }
@@ -685,7 +693,7 @@ downAct: act(/^lie_?down$/i), lieAct: act(/^(lie_idle|lying_idle|sleep|sit_idle)
     const g = h("div", { class: "grid" }), d = PG.data;
     if (UI.cat === "animals") {
       for (const a of d.buy.animals) g.append(h("div", { class: "card" },
-        h("div", { class: "img" }, ANIMAL_ICON[a.type]), h("div", { class: "nm" }, a.name), h("div", { class: "ds" }, a.info),
+        h("div", { class: "img" }, animalPic(a.type, "118px")), h("div", { class: "nm" }, a.name), h("div", { class: "ds" }, a.info),
         h("div", { class: "pr" }, fmt(a.price) + " دينار"), h("button", { class: "btn", onclick: () => addToCart("a:" + a.type, 1) }, "أضف إلى السلة")));
     } else {
       for (const it of d.buy.items) {
@@ -745,7 +753,7 @@ downAct: act(/^lie_?down$/i), lieAct: act(/^(lie_idle|lying_idle|sleep|sit_idle)
     for (const a of d.pickup.animals.filter((x) => x.where !== "farm")) {
       const an = d.buy.animals.find((x) => x.type === a.type), nm = an ? an.name : a.type === "chick" ? "كتكوت" : a.type;
       const pct = Math.min(100, Math.round((a.frac || 0) * 100)), sex = a.sex === "f" ? "أنثى" : a.sex === "m" ? "ذكر" : "جنسه لم يتحدد بعد";
-      g.append(h("div", { class: "row" }, h("div", { style: "font-size:34px" }, ANIMAL_ICON[a.type] || "🐤"), h("div", { class: "i" }, h("b", {}, nm + (a.pregnant ? " 🤰 حامل" : "")),
+      g.append(h("div", { class: "row" }, h("div", { style: "font-size:34px" }, animalPic(a.type, "56px")), h("div", { class: "i" }, h("b", {}, nm + (a.pregnant ? " 🤰 حامل" : "")),
         h("small", {}, `${STAGE_AR[a.stage] || a.stage} · ${sex} · نمو ${pct}% — في الحظيرة خارج المتجر`), a.hunger === undefined ? null : h("small", { style: "display:block;margin-top:3px;color:" + (Math.min(a.hunger, a.thirst) < L.animalCfg.needs.minHunger || a.health < L.animalCfg.needs.minHealth ? "#ff9d9d" : "#b9e6b0") }, `🌾 الجوع ${a.hunger}% · 💧 العطش ${a.thirst}% · ❤️ الصحة ${a.health}%` + (a.hunger < L.animalCfg.needs.minHunger ? " — جائع" : "") + (a.thirst < L.animalCfg.needs.minThirst ? " — عطشان" : "")))));
     }
     return g;
