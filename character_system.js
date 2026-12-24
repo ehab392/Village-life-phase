@@ -20,6 +20,7 @@
     { id: "Pants", label: "السراويل", required: true, focus: { d: 3.2, y: 0.68 } },
     { id: "Shoes", label: "الأحذية", required: false, focus: { d: 2.1, y: 0.18 } },
     { id: "Hats", label: "القبعات", required: false, focus: { d: 1.9, y: 1.6 } },
+    { id: "Gloves", label: "القفازات", required: false, focus: { d: 2.2, y: 0.95 } },
   ];
   const SLOT_IDS = SLOTS.map((s) => s.id);
   const FULL_FOCUS = { d: 4.3, y: 0.92 };
@@ -29,6 +30,7 @@
     Pants: "Pants_Jeans_Blue",
     Shoes: "Shoes_Casual_Brown",
     Hats: null,
+    Gloves: null,
   };
   const LS_KEY = "vls_outfit_v1";
   const TOKEN_KEY = "vls_token";
@@ -37,6 +39,7 @@
   // اسم عربي + لون معاينة لكل قطعة (اللون متوسط خامة القطعة نفسها)
   const SWATCH = {"Hat_Cap_Sport_Blue":"#295caf","Pants_Jeans_Blue":"#3c5e8e","Shirt_ShortSleeve_Casual_RedStripe":"#d38f8a","Hat_Beanie_Gray":"#7a7e84","Shirt_LongSleeve_Casual_GreenPlaid":"#779569","Shirt_Formal_LongSleeve_White":"#f0f0ed","Hat_Cap_Black":"#1f1f1f","Undershirt_Sport_Tank_Gray":"#898e93","Hat_Cap_Baseball_Red":"#b22c2c","Shorts_Casual_Beige":"#ccba93","Shirt_Formal_ShortSleeve_Cream":"#e7dbbf","Undershirt_ShortSleeve_White":"#ebebeb","Pants_Casual_Khaki":"#b7a179","Undershirt_ShortSleeve_Black":"#212121","Hat_Bucket_Beige":"#ccba93","Hat_Beanie_Red_Pom":"#a72e34","Hat_Flat_Brown":"#755c3d","Shorts_Sport_Blue":"#2e5ea7","Shirt_LongSleeve_Casual_BrownPlaid":"#9e7650","Pants_Sport_Gray":"#6c6f75","Undershirt_Sport_Red":"#d39089","Shirt_Formal_LongSleeve_LightBlue":"#a8c7e5","Pants_Work_Olive":"#5c633f","Shirt_ShortSleeve_Casual_Blue":"#3a6da4","Pants_Jeans_Black":"#292b2f","Shirt_LongSleeve_Casual_Gray":"#7c8187","Pants_Work_Brown":"#6a4d32","Undershirt_Inner_Tank_White":"#ededed","Shoes_Casual_Brown":"#795131","Sandals_Brown":"#895933","Shoes_Work_Boot_Tan":"#a67a44","Shoes_Sneaker_Red":"#c13939","Boots_Tall_Brown":"#593921","Shoes_Leather_Black":"#1b1b1d","Shoes_Sneaker_White":"#efefef"};
   const AR = {
+    Gloves_Work: "قفازات عمل",
     Shirt_ShortSleeve_Casual_Blue: "قميص قصير أزرق",
     Shirt_ShortSleeve_Casual_RedStripe: "قميص قصير مخطّط أحمر",
     Shirt_LongSleeve_Casual_GreenPlaid: "قميص طويل منقّط أخضر",
@@ -296,6 +299,11 @@
       const h = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(x, y, handle));
       const rest = V(-1, 0, 0), u = new THREE.Quaternion().setFromUnitVectors(rest, arm), f = new THREE.Quaternion().setFromUnitVectors(rest, fore);
       put("UpperArm_R", u); put("LowerArm_R", u.clone().invert().multiply(f)); put("Hand_R", f.clone().invert().multiply(h));
+    }
+    // الجذع والخصر: التفاف للخلف عند الرفع ثم اندفاع للأمام عند الإصابة (نفس توقيت الذراع)
+    for (const [lean, twist] of [[0, 0], [-0.08, -0.22], [0.17, 0.18], [0, 0]]) {
+      const q = new THREE.Quaternion().setFromEuler(new THREE.Euler(lean, twist, 0, "YXZ"));
+      put("Spine", q); put("Spine1", q);
     }
     return new THREE.AnimationClip("Chop", 0.8, Object.keys(per).map((b) => new THREE.QuaternionKeyframeTrack(b + ".quaternion", times, per[b])));
   }
@@ -594,6 +602,7 @@
     _hide() {
       const h = new Set();
       for (const s in this.cur) this.cur[s].hides.forEach((x) => h.add(x));
+      if (this.cur.Gloves) h.add("Body_Hands");
       if (this.cur.Shirts) h.add("Body_Torso"); // الجذع مغطى بالقميص: نخفيه لمنع اختراقه
       for (const n in this.parts) this.parts[n].forEach((m) => (m.visible = !h.has(n)));
     }

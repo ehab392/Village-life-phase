@@ -386,6 +386,14 @@
    "hides_body_parts_optional": [],
    "triangles_lod1": 298,
    "triangles_lod0": 522
+  },
+  {
+   "name": "Gloves_Work",
+   "slot": "Gloves",
+   "file": "Clothing/Gloves/Gloves_Work.glb",
+   "hides_body_parts_optional": [
+    "Body_Hands"
+   ]
   }
  ]
 }

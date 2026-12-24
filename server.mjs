@@ -78,7 +78,7 @@ function validatePrefs(x) {
 }
 var stripPrefs = (a) => { if (!a || !a.prefs) return a; const { prefs, ...rest } = a; return rest; };
 // مظهر الملابس: خانة -> اسم قطعة (أو null). تُتحقق الأسماء بشكل صارم؛ التطابق مع الملفات يتأكد منه العميل.
-var OUTFIT_SLOTS = ["Shirts", "Undershirts", "Pants", "Shoes", "Hats"];
+var OUTFIT_SLOTS = ["Shirts", "Undershirts", "Pants", "Shoes", "Hats", "Gloves"];
 var OUTFIT_NAME_RE = /^[A-Za-z0-9_]{1,64}$/;
 function validateOutfit(x) {
   if (x === undefined || x === null) return null;
