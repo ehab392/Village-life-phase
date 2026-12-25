@@ -718,7 +718,7 @@
       const milking = this.milkYaw != null && (state === "idle" || state === "bend");
       if (milking) state = "milk";
       this.body.rotation.y = milking ? this.milkYaw - this.root.rotation.y : 0;
-      const item = /\+(pistol|meat_cooler|egg_basket|jerrycan|crate)$/.exec(state); // ما يحمله لاعب آخر
+      const item = /\+(pistol|meat_cooler|egg_basket|jerrycan|crate|planks[1-8])$/.exec(state); // ما يحمله لاعب آخر
       if (item) state = state.slice(0, item.index);
       const armed = window.PG_Char.self === this && window.PG_Store?.hand?.() === "pistol";
       this._carry(item?.[1] ?? (armed ? "pistol" : window.PG_Char.self === this && window.PG_BuildCarry ? (typeof window.PG_BuildCarry === "string" ? window.PG_BuildCarry : "crate") : ""));

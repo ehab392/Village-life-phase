@@ -1408,7 +1408,7 @@ var GameServer = class {
       if (room.players.size < 2) continue;
       const all = [...room.players.values()];
       for (const p of all) {
-        const list2 = all.filter((o) => o !== p).map((o) => [o.userId, +o.x.toFixed(2), +o.y.toFixed(2), +o.z.toFixed(2), ...((o.state === "idle" || o.state === "bend") && o.milkUntil > Date.now() ? [+(o.milkYaw ?? o.yaw).toFixed(2), "milk"] : [+o.yaw.toFixed(2), o.extra?.logs?.length ? o.state + "+log" + o.extra.logs.length : o.extra?.farm?.boxes?.some((b) => b.carried) ? o.state + "+" + o.extra.farm.boxes.find((b) => b.carried).type : o.extra?.farm?.hand === "pistol" ? o.state + "+pistol" : o.extra?.farm?.hand === "axe" ? (o.chopUntil > Date.now() ? "chop" : o.state) + "+axe" : o.state])]);
+        const list2 = all.filter((o) => o !== p).map((o) => [o.userId, +o.x.toFixed(2), +o.y.toFixed(2), +o.z.toFixed(2), ...((o.state === "idle" || o.state === "bend") && o.milkUntil > Date.now() ? [+(o.milkYaw ?? o.yaw).toFixed(2), "milk"] : [+o.yaw.toFixed(2), o.extra?.logs?.length ? o.state + "+log" + o.extra.logs.length : buildCarrySuffix(o) ? o.state + buildCarrySuffix(o) : o.extra?.farm?.boxes?.some((b) => b.carried) ? o.state + "+" + o.extra.farm.boxes.find((b) => b.carried).type : o.extra?.farm?.hand === "pistol" ? o.state + "+pistol" : o.extra?.farm?.hand === "axe" ? (o.chopUntil > Date.now() ? "chop" : o.state) + "+axe" : o.state])]);
         p.conn.send(JSON.stringify({ t: "snap", p: list2 }));
         const drag = all.filter((o) => o !== p && o.extra?.farm?.held).map((o) => [o.extra.farm.held, +o.x.toFixed(2), +o.z.toFixed(2)]);
         if (drag.length) p.conn.send(JSON.stringify({ t: "drag", list: drag }));
@@ -2344,4 +2344,12 @@ for (const sig of ["SIGTERM", "SIGINT"]) {
     await game.shutdown();
     process.exit(0);
   });
+}
+
+// ما يحمله اللاعب من بضاعة متجر البناء كما يراه الآخرون: ألواح مرصوصة أو صندوق
+function buildCarrySuffix(o) {
+  const c = o.extra?.build?.goods?.filter((g) => g.loc === "carried");
+  if (!c?.length) return "";
+  const planks = c.filter((g) => String(g.item).startsWith("plank_single")).length;
+  return planks ? "+planks" + Math.min(8, planks) : "+crate";
 }
