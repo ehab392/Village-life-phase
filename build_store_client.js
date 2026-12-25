@@ -226,7 +226,52 @@
     for (const lg of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) { const l = flatBox(0.1, 0.85, 0.1, "#4a331d"); l.position.set(e.lx + lg[0] * (e.w / 2 - 0.2), 0.45, e.lz + lg[1] * (e.d * 0.3 - 0.1)); floor.add(l); }
     ["axe", "pickaxe", "shovel"].forEach((id, i) => { const w = worldOf(e.lx - 1.6 + i * 1.6, e.lz); decor.push({ id: "d" + decor.length, item: id, x: w.x, z: w.z, yaw: yaw + 0.3, lv: 0, y: SITE.groundY + 0.02 + 0.95, own: false }); });
     const eb = board(3.0, 0.9, [{ t: e.label, s: 90 }, { t: e.labelAr, s: 54, c: "#f2c230" }]); eb.position.set(e.lx, 2.0, e.lz - e.d / 2 + 0.2); floor.add(eb);
+    try { buildInterior(T, lw); } catch (err) { console.warn("[build] interior failed", err); }
     goodsDirty = true;
+  }
+  // ---------- التصميم الداخلي (إحداثيات المبنى المحلية: +z = الواجهة) ----------
+  function buildInterior(T, lw) {
+    const add = (w, h, d, col, x, y, z) => { const m = flatBox(w, h, d, col); m.position.set(x, y, z); floor.add(m); return m; };
+    const solid = (name, lx, lz, w, d) => { const p = worldOf(lx, lz); window.PG_Store.colliders.push({ name, x: p.x, z: p.z, hw: d / 2, hd: w / 2 }); }; // المبنى مدار 90°
+    // أرضية خرسانية ببلاطات بدل السطح الأبيض الساطع
+    const cv = document.createElement("canvas"); cv.width = cv.height = 128; const g = cv.getContext("2d");
+    g.fillStyle = "#77736c"; g.fillRect(0, 0, 128, 128);
+    for (let i = 0; i < 900; i++) { g.fillStyle = i % 2 ? "rgba(255,255,255,.07)" : "rgba(0,0,0,.09)"; g.fillRect(Math.random() * 128, Math.random() * 128, 2, 2); }
+    g.strokeStyle = "rgba(0,0,0,.25)"; g.lineWidth = 2; g.strokeRect(0, 0, 128, 128);
+    const tex = new T.CanvasTexture(cv); tex.wrapS = tex.wrapT = T.RepeatWrapping; tex.repeat.set(9, 6.5);
+    const fl = new T.Mesh(new T.PlaneGeometry(17.5, 12.6), new T.MeshLambertMaterial({ map: tex })); fl.rotation.x = -Math.PI / 2; fl.position.y = 0.025; floor.add(fl);
+    for (const x of [-1.6, 1.6]) add(0.08, 0.01, 7, "#d8a31f", x, 0.035, 2.8);            // خطّا الممر من الباب
+    // رفوف معدنية على الجدار الأيسر مع علب دهان وصناديق وأنابيب
+    const paint = ["#b23b32", "#2f6db0", "#3f8a4a", "#d8a31f", "#e6e1d5"];
+    [-1.9, 0.9, 3.7].forEach((z, u) => {
+      for (const dz of [-1.2, 1.2]) for (const dx of [-0.35, 0.35]) add(0.08, 2.3, 0.08, "#c8641e", -8.35 + dx, 1.15, z + dz);
+      [0.35, 1.15, 1.95].forEach((y, lv) => {
+        add(0.85, 0.06, 2.5, "#4a4f55", -8.35, y, z);
+        for (let i = 0; i < 4; i++) {
+          const oz = z - 0.9 + i * 0.6, col = paint[(u + lv + i) % paint.length];
+          if ((u + lv) % 3 === 0) { const c = new T.Mesh(new T.CylinderGeometry(0.17, 0.17, 0.34, 10), new T.MeshLambertMaterial({ color: new T.Color(col) })); c.position.set(-8.35, y + 0.2, oz); floor.add(c); }
+          else if ((u + lv) % 3 === 1) add(0.55, 0.36, 0.45, i % 2 ? "#9a6a38" : "#b08450", -8.35, y + 0.21, oz);
+          else add(0.6, 0.12, 0.45, "#8f969e", -8.35, y + 0.09, oz);
+        }
+      });
+      solid("rack" + u, -8.35, z, 0.9, 2.6);
+    });
+    // طاولة البيع أمام البائع
+    add(3.0, 0.95, 0.7, "#6b4a2b", 7.2, 0.48, 2.6); add(3.2, 0.08, 0.85, "#2f2a25", 7.2, 0.99, 2.6); add(0.45, 0.22, 0.35, "#23262b", 7.9, 1.14, 2.6); solid("counter", 7.2, 2.6, 3.2, 0.85);
+    // لوحة أدوات على الجدار الخلفي
+    add(3.6, 1.6, 0.08, "#a9845a", 5.6, 1.75, -6.28);
+    for (let i = 0; i < 6; i++) { const x = 4.15 + i * 0.58; add(0.07, 0.75, 0.05, "#6b4a2b", x, 1.65, -6.2); add(i % 2 ? 0.34 : 0.22, i % 3 ? 0.12 : 0.24, 0.07, "#555b63", x, 2.05, -6.18); }
+    // منصّتا عرض بمنتجات المتجر الحقيقية
+    for (const [x, z, item] of [[-3.6, -0.4, "cement_25"], [-3.6, 2.4, "iron_sack_25"]]) {
+      add(2.0, 0.16, 1.1, "#8a6236", x, 0.11, z);
+      for (let i = 0; i < 3; i++) lw(x - 0.6 + i * 0.6, z, item, 0.19);
+      solid("pallet" + z, x, z, 2.0, 1.1);
+    }
+    // مصابيح معلّقة (مضيئة دون إضافة أنوار تثقل الهاتف)
+    for (const x of [-5, 0, 5]) for (const z of [-2.5, 2.5]) {
+      add(0.03, 0.7, 0.03, "#222", x, 3.75, z);
+      const lamp = new T.Mesh(new T.BoxGeometry(1.1, 0.1, 0.3), new T.MeshBasicMaterial({ color: 0xfff1c4 })); lamp.position.set(x, 3.38, z); floor.add(lamp);
+    }
   }
   async function makeDisplaySaw(item, x, y, z) {
     try { const r = await makeSaw("display:" + item, item); if (r && r.grp) { r.grp.position.set(x, y, z); r.grp.rotation.y = yaw; r.static = true; r.own = false; } } catch (e) { /* العرض اختياري */ }
