@@ -715,7 +715,10 @@
       this.body.rotation.y = milking ? this.milkYaw - this.root.rotation.y : 0;
       const item = /\+(pistol|meat_cooler|egg_basket|jerrycan|crate)$/.exec(state); // ما يحمله لاعب آخر
       if (item) state = state.slice(0, item.index);
-      this._carry(item?.[1] ?? (window.PG_Char.self === this && window.PG_BuildCarry ? "crate" : ""));
+      const armed = window.PG_Char.self === this && window.PG_Store?.hand?.() === "pistol";
+      this._carry(item?.[1] ?? (armed ? "pistol" : window.PG_Char.self === this && window.PG_BuildCarry ? "crate" : ""));
+      const cam = armed && window.PG_Store?.camera;
+      if (cam) { const v = cam.getWorldDirection(new (T().Vector3)()); this.body.rotation.y = Math.atan2(v.x, v.z) - this.root.rotation.y; }
       const carry = /\+log(\d)$/.exec(state);
       if (carry) state = state.slice(0, carry.index);
       this._logs(window.PG_Char.self === this ? window.PG_Store?.logs ?? [] : Array(+(carry?.[1] ?? 0)).fill(1));

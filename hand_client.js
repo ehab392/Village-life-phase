@@ -57,7 +57,7 @@
   }
   let loading = null;
   function frame() {
-    const id = hand() === "axe" ? null : hand(), T = PG.T, root = PG.worldGroup;   // الفأس تُربط بعظمة اليد
+    const id = hand() === "axe" || hand() === "pistol" ? null : hand(), T = PG.T, root = PG.worldGroup;   // الفأس تُربط بعظمة اليد
     if (!id || !T || !root || !PG.pos || (PG.isOpen && PG.isOpen())) { if (model) model.visible = false; return; }
     if (modelId !== id && loading !== id) {
       loading = id;

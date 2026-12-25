@@ -15,7 +15,7 @@
   // أقرب حيوان مرسوم إلى علامة التصويب
   function aimed() {
     const L = window.PG_STORE_LAYOUT, c = Math.round(Math.cos(L.root.yaw)), s = Math.round(Math.sin(L.root.yaw));
-    let id, best = 130;
+    let id, best = Math.min(innerWidth, innerHeight) * 0.45;
     for (const [key, o] of PG._animals ?? []) {
       const x = L.root.x + o.x * c + o.z * s, z = L.root.z - o.x * s + o.z * c;
       const v = new PG.T.Vector3(x, (PG.heightFn ? PG.heightFn(x, z) : 0) + 0.4, z).project(PG.camera);
