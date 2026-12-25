@@ -573,8 +573,8 @@
         const up = this.body.getObjectByName("UpperArm_" + side), low = this.body.getObjectByName("LowerArm_" + side);
         if (!up || !low) continue;
         const rest = V(s, 0, 0);
-        const u = new THREE.Quaternion().setFromUnitVectors(rest, kind === "front" ? V(s * 0.18, -0.85, 0.4) : V(s * 0.7, -0.35, 0.3));
-        const f = new THREE.Quaternion().setFromUnitVectors(rest, kind === "front" ? V(-s * 0.12, 0.05, 1) : V(-s * 0.1, 1, 0.15));
+        const u = new THREE.Quaternion().setFromUnitVectors(rest, kind === "aim" ? V(-s * 0.08, 0.02, 1) : kind === "front" ? V(s * 0.18, -0.85, 0.4) : V(s * 0.7, -0.35, 0.3));
+        const f = new THREE.Quaternion().setFromUnitVectors(rest, kind === "aim" ? V(-s * 0.18, 0.1, 1) : kind === "front" ? V(-s * 0.12, 0.05, 1) : V(-s * 0.1, 1, 0.15));
         this._saved.push([up, up.quaternion.clone()], [low, low.quaternion.clone()]);
         up.quaternion.copy(u); low.quaternion.copy(u.clone().invert().multiply(f));
       }
@@ -603,6 +603,23 @@
       aim(up, E.clone().sub(S), elbow.clone().sub(S));
       const E2 = pos(low);
       aim(low, pos(hand).sub(E2), S.clone().addScaledVector(dir, d).sub(E2));
+    }
+    // المسدس في اليد اليمنى: نضع مقبضه عند الكف
+    _placeGun() {
+      const THREE = T(), g = this.carryMesh, hand = this.body.getObjectByName("Hand_R");
+      if (!g || !hand) return;
+      if (!g.userData.grip) {
+        const keep = g.position.clone(), rot = this.root.quaternion.clone();
+        this.root.quaternion.identity(); g.position.set(0, 0, 0); this.root.updateMatrixWorld(true);
+        const box = new THREE.Box3().setFromObject(g), size = box.getSize(new THREE.Vector3());
+        const grip = box.getCenter(new THREE.Vector3()).sub(this.root.getWorldPosition(new THREE.Vector3()));
+        grip.y -= size.y * 0.25; grip.z -= size.z * 0.3;
+        g.userData.grip = grip; g.position.copy(keep); this.root.quaternion.copy(rot);
+      }
+      this.root.updateMatrixWorld(true);
+      const p = this.root.worldToLocal(hand.getWorldPosition(new THREE.Vector3()));
+      p.z += 0.05;
+      g.position.copy(p).sub(g.userData.grip);
     }
     _carry(name) {
       if (name === (this.carryName ?? "")) return;
@@ -722,10 +739,11 @@
       else if (name === "Run") a.setEffectiveTimeScale(clamp((speed || 0) / 5.17, 0.6, 1.4));
       else if (name === "CrouchWalk") a.setEffectiveTimeScale(clamp((speed || 0) / 1.6, 0.5, 1.4));
       // إعادة وضعية الأذرع الأصلية قبل تحديث الحركة
-      if (this._saved) { this._saved.forEach(([b, q]) => b.quaternion.copy(q)); this._saved = null; }
+      if (this._saved) { for (let i = this._saved.length - 1; i >= 0; i--) this._saved[i][0].quaternion.copy(this._saved[i][1]); this._saved = null; }
       this.mixer.update(dt);
-      const load = this.logKey ? "shoulder" : this.carryMesh ? "front" : "";
+      const load = this.logKey ? "shoulder" : this.carryName === "pistol" ? "aim" : this.carryMesh ? "front" : "";
       if (load && !chopping && name !== "Sit" && name !== "Swim" && name !== "Milk") this._hold(load);
+      if (load === "aim" && name !== "Sit" && name !== "Swim") { try { this._grip(); this._placeGun(); } catch (e) { console.warn("[aim]", e); } }
       if (chopping) { try { this._grip(); } catch (e) { if (!this._gripErr) { this._gripErr = 1; console.warn("[grip]", e); } } }
       const tgt = state === "swim" ? 1.1 : 0;
       this.body.rotation.x += (tgt - this.body.rotation.x) * Math.min(1, dt * 10);
