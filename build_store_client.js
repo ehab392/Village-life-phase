@@ -228,7 +228,7 @@
     for (const lg of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) { const l = flatBox(0.1, 0.85, 0.1, "#4a331d"); l.position.set(e.lx + lg[0] * (e.w / 2 - 0.2), 0.45, e.lz + lg[1] * (e.d * 0.3 - 0.1)); floor.add(l); }
     ["axe", "pickaxe", "shovel"].forEach((id, i) => { const w = worldOf(e.lx - 1.6 + i * 1.6, e.lz); decor.push({ id: "d" + decor.length, item: id, x: w.x, z: w.z, yaw: yaw + 0.3, lv: 0, y: SITE.groundY + 0.02 + 0.95, own: false }); });
     const eb = board(3.0, 0.9, [{ t: e.label, s: 90 }, { t: e.labelAr, s: 54, c: "#f2c230" }]); eb.position.set(e.lx, 2.0, e.lz - e.d / 2 + 0.2); floor.add(eb);
-    try { buildInterior(T, lw); } catch (err) { console.warn("[build] interior failed", err); }
+    try { const from = floor.children.length; buildInterior(T, lw); mergeStatic(T, floor, from); } catch (err) { console.warn("[build] interior failed", err); }
     goodsDirty = true;
   }
   // ---------- التصميم الداخلي (إحداثيات المبنى المحلية: +z = الواجهة) ----------
@@ -273,6 +273,30 @@
     for (const x of [-5, 0, 5]) for (const z of [-2.5, 2.5]) {
       add(0.03, 0.7, 0.03, "#222", x, 3.75, z);
       const lamp = new T.Mesh(new T.BoxGeometry(1.1, 0.1, 0.3), new T.MeshBasicMaterial({ color: 0xfff1c4 })); lamp.position.set(x, 3.38, z); floor.add(lamp);
+    }
+  }
+  // دمج القطع الثابتة ذات اللون الواحد في مجسم واحد لكل لون (رسمة واحدة بدل العشرات)
+  function mergeStatic(T, group, from) {
+    const bins = new Map();
+    for (const m of group.children.slice(from)) {
+      if (!m.isMesh || m.isInstancedMesh || m.material.map) continue;
+      const key = m.material.type + m.material.color.getHexString();
+      if (!bins.has(key)) bins.set(key, []); bins.get(key).push(m);
+    }
+    for (const list of bins.values()) {
+      if (list.length < 2) continue;
+      const pos = [], nor = [];
+      for (const m of list) {
+        m.updateMatrix(); const g = m.geometry.index ? m.geometry.toNonIndexed() : m.geometry.clone();
+        g.applyMatrix4(m.matrix);
+        for (const v of g.attributes.position.array) pos.push(v);
+        for (const v of g.attributes.normal.array) nor.push(v);
+        g.dispose();
+      }
+      const geo = new T.BufferGeometry();
+      geo.setAttribute("position", new T.Float32BufferAttribute(pos, 3)); geo.setAttribute("normal", new T.Float32BufferAttribute(nor, 3));
+      group.add(new T.Mesh(geo, list[0].material));
+      for (const m of list) { group.remove(m); m.geometry.dispose(); }
     }
   }
   async function makeDisplaySaw(item, x, y, z) {
