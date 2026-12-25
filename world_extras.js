@@ -336,13 +336,13 @@
       for (const im of [col, cap]) { im.instanceMatrix.needsUpdate = true; im.frustumCulled = false; im.castShadow = true; grp.add(im); }
     }
     // plazas: paved discs draped on the terrain
-    const paving = new THREE.MeshLambertMaterial({ color: 0xcbbf9f, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 });
+    const paving = new THREE.MeshLambertMaterial({ color: 0x9c9178 });
     for (const pl of V.plazas || []) {
-      const RINGS = 5, SEG = 40, pos = [], idx = [];
-      pos.push(pl.x, hf(pl.x, pl.z) + 0.13, pl.z);
+      const RINGS = 5, SEG = 72, pos = [], idx = [];
+      pos.push(pl.x, hf(pl.x, pl.z) + 0.05, pl.z);
       for (let r = 1; r <= RINGS; r++) for (let s = 0; s < SEG; s++) {
         const a = s / SEG * Math.PI * 2, x = pl.x + Math.cos(a) * pl.r * r / RINGS, z = pl.z + Math.sin(a) * pl.r * r / RINGS;
-        pos.push(x, hf(x, z) + 0.13, z);
+        pos.push(x, hf(x, z) + 0.05, z);
       }
       for (let s = 0; s < SEG; s++) idx.push(0, 1 + (s + 1) % SEG, 1 + s);
       for (let r = 1; r < RINGS; r++) for (let s = 0; s < SEG; s++) {
@@ -364,16 +364,16 @@
     main:    { c: [0.36, 0.36, 0.37], y: 0.10 },   // ring road / village spokes: asphalt
     village: { c: [0.33, 0.33, 0.34], y: 0.11 },   // village streets: asphalt
     parking: { c: [0.30, 0.30, 0.32], y: 0.12 },   // parking lots
-    walk:    { c: [0.78, 0.76, 0.70], y: 0.15 },   // pavements
-    path:    { c: [0.62, 0.55, 0.40], y: 0.14 },   // footpaths to front doors
+    walk:    { c: [0.60, 0.59, 0.55], y: 0.090 },   // pavements
+    path:    { c: [0.62, 0.55, 0.40], y: 0.082 },   // footpaths to front doors
     stripe:  { c: [0.92, 0.92, 0.90], y: 0.17 },   // parking bay lines
-    dirt2:   { c: [0.52, 0.42, 0.30], y: 0.12 },   // long country tracks
-    dirt:    { c: [0.47, 0.37, 0.25], y: 0.13 },   // dirt tracks to plots
-    lane:    { c: [0.57, 0.49, 0.37], y: 0.14 },
+    dirt2:   { c: [0.52, 0.42, 0.30], y: 0.058 },   // long country tracks
+    dirt:    { c: [0.47, 0.37, 0.25], y: 0.066 },   // dirt tracks to plots
+    lane:    { c: [0.57, 0.49, 0.37], y: 0.074 },
   };
   const GRASS = [0.30, 0.40, 0.21];
   // ---- ارتفاع سطح الطريق للمركبات (عرض فقط؛ لا يمسّ فيزياء المركبات ولا الخادم) ----
-  const LIFT_Y = { main: 0.10, village: 0.11, parking: 0.12, dirt2: 0.12, dirt: 0.13, lane: 0.14 };
+  const LIFT_Y = { main: 0.10, village: 0.11, parking: 0.12, dirt2: 0.058, dirt: 0.066, lane: 0.074 };
   let liftIdx = null, liftFor = null;
   function roadLiftAt(x, z, feet) {
     if (!roadData) return 0;
@@ -393,7 +393,7 @@
       const r = roadData.roads[l[n]], p = r.p, i = l[n + 1], dx = p[i + 2] - p[i], dz = p[i + 3] - p[i + 1], L2 = dx * dx + dz * dz;
       let t = L2 ? ((x - p[i]) * dx + (z - p[i + 1]) * dz) / L2 : 0; t = t < 0 ? 0 : t > 1 ? 1 : t;
       const d = Math.hypot(x - p[i] - dx * t, z - p[i + 1] - dz * t), lim = r.w * 0.59;     // نصف عرض الشريط المرسوم = 1.18 × نصف العرض
-      if (d < lim + 1.0) { const h = LIFT_Y[r.k] || (feet ? (r.k === "walk" ? 0.15 : 0.14) : 0); const v = h * Math.min(1, (lim + 1.0 - d) / 1.0); if (v > best) best = v; }
+      if (d < lim + 1.0) { const h = LIFT_Y[r.k] || (feet ? (r.k === "walk" ? 0.09 : 0.082) : 0); const v = h * Math.min(1, (lim + 1.0 - d) / 1.0); if (v > best) best = v; }
     }
     return best;
   }
