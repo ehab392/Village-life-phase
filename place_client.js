@@ -2,7 +2,7 @@
   const PG = window.PG_Store; if (!PG) return;
   let on = false, dist = 1.2, yaw = 0, h = 0, tilt = 0, ghost, off = { x: 0, z: 0 }, valid = true;
   const btn = (text, fn, css = "") => { const b = document.createElement("button"); b.textContent = text; b.style.cssText = "min-width:48px;min-height:44px;margin:3px;border-radius:10px;font:bold 16px Tahoma;" + css; b.onclick = fn; return b; };
-  const open = btn("وضع", () => { on = true; h = tilt = 0; }, "position:fixed;right:130px;bottom:calc(200px + env(safe-area-inset-bottom,0px));z-index:61;display:none;padding:8px 18px");
+  const open = btn("وضع", () => { if (window.PG_BuildHands) return window.PG_BuildHands.place(); on = true; h = tilt = 0; }, "position:fixed;right:130px;bottom:calc(200px + env(safe-area-inset-bottom,0px));z-index:61;display:none;padding:8px 18px");
   open.dataset.move = "place";
   const bar = document.createElement("div");
   bar.style.cssText = "position:fixed;left:50%;transform:translateX(-50%);bottom:calc(16px + env(safe-area-inset-bottom,0px));z-index:70;display:none;direction:ltr;width:max-content;max-width:min(96vw,420px);text-align:center";
@@ -18,7 +18,7 @@
   setInterval(() => {
     const holding = !!(carried() || PG.hand?.());
     if (!holding) on = false;
-    open.style.display = holding && !on ? "block" : "none"; bar.style.display = on ? "block" : "none";
+    open.style.display = (holding || window.PG_BuildHands) && !on ? "block" : "none"; bar.style.display = on ? "block" : "none";
     if (ghost) ghost.visible = on;
     if (!on || !PG.T || !PG.camera || !PG.worldGroup || !PG.pos) return;
     const T = PG.T;

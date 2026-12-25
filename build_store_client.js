@@ -469,15 +469,15 @@
       const kinds = D.carried.map((c) => String(IT[c.item] ?? c.item));
       const planks = kinds.filter((k) => /plank_single/.test(k)).length;
       window.PG_BuildCarry = planks ? "planks" + planks : kinds.some((k) => /saw|plank/.test(k));
+      // الزرّان الموجودان («وضع» و«إفلات ما في يدي») يتوليان البضاعة المحمولة
+      window.PG_BuildHands = D.carried.length ? { place: placeAll, drop: letGo } : null;
       if (D.carried.length) {
         items.push(["info", "تحمل: " + fmt(D.carry.count) + " · " + tn(D.carry.kg) + " كجم" + (D.carry.mode === "drag" ? " (سحب — بطيء)" : ""), null]);
-        items.push(["drop", "وضع", placeAll]);
-        items.push(["let", "إفلات", letGo]);
 
       }
       let best = null, bd = C.carry.pickRange;
       for (const t of D.goods) { const d = dist2(t[2], t[3]); if (d <= bd) { bd = d; best = t; } }
-      if (best && !/plank/.test(IT[best[1]])) { const p = BYID.get(IT[best[1]]), id = best[0]; items.push(["pick" + id, "✋ التقط: " + p.name, () => send({ t: "build.pickup", id })]); }
+      if (best && !/plank|saw/.test(IT[best[1]])) { const p = BYID.get(IT[best[1]]), id = best[0]; items.push(["pick" + id, "✋ التقط: " + p.name, () => send({ t: "build.pickup", id })]); }
     }
     const sig = items.map((i) => i[0] + i[1]).join("|");
     if (sig === hud._sig) return;          // لا نعيد بناء الأزرار إلا عند تغيّر المحتوى (حتى لا تضيع النقرة)

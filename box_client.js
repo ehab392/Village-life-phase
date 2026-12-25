@@ -118,7 +118,7 @@
   const dropBtn = document.createElement("button");
   dropBtn.textContent = "إفلات ما في يدي"; dropBtn.dataset.move = "drop";
   dropBtn.style.cssText = "position:fixed;right:130px;bottom:calc(140px + env(safe-area-inset-bottom,0px));z-index:61;display:none;font:bold 14px Tahoma;padding:10px 14px;border-radius:10px";
-  dropBtn.onclick = () => PG.conn && PG.conn.send({ t: "store.dropTool" });
+  dropBtn.onclick = () => window.PG_BuildHands ? window.PG_BuildHands.drop() : PG.conn && PG.conn.send({ t: "store.dropTool" });
   document.body.append(dropBtn);
   const ground = new Map();
   function drawTools(list) {
@@ -140,6 +140,6 @@
   setInterval(() => {
     const data = PG.data?.pickup; if (!data || !PG.pos || !PG.T) return;
     draw([...(data.boxes || []), ...others.boxes]); panel(data); drawTools([...(data.tools || []), ...others.tools]);
-    dropBtn.style.display = PG.hand?.() ? "block" : "none";
+    dropBtn.style.display = PG.hand?.() || window.PG_BuildHands ? "block" : "none";
   }, 250);
 })();
