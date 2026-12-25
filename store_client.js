@@ -191,7 +191,7 @@
   const AMB_SHEEP = { idle: [/^idle$/i, /^head_look/i, /^ear_flick/i, /^eat_grass/i, /^tail_wag/i], walk: /^walk/i, speed: 0.5, radius: 0.9 };
   const AMB_GOAT = { idle: [/^idle/i, /^head_look/i, /^ear_flick/i, /^eat_grass/i, /^tail_wag/i, /^look_head/i, /^graze/i, /^scratch/i], walk: /^walk/i, speed: 0.55, radius: 0.9 };
   const AMB_BIRD = { idle: [/^idle/i, /^head_look/i, /^peck/i, /^lookaround/i, /^peep/i], walk: /^walk/i, speed: 0.4, radius: 1.2 };
-  const AMB = { cow: AMB_COW, bull: { ...AMB_COW, idle: [/^idle/i, /^eat_grass/i, /^tail_swish/i, /^head_shake/i] }, calf: AMB_COW, ewe: AMB_SHEEP, lamb: AMB_SHEEP, goat_doe: AMB_GOAT, goat_buck: AMB_GOAT, kid: AMB_GOAT, hen: AMB_BIRD, rooster: AMB_BIRD, chick1: AMB_BIRD, chick2: AMB_BIRD, chick3: AMB_BIRD };
+  const AMB = { cow: AMB_COW, bull: { ...AMB_COW, idle: [/^idle/i, /^eat_grass/i, /^tail_swish/i, /^head_shake/i] }, calf: AMB_COW, ewe: AMB_SHEEP, ram: AMB_SHEEP, lamb: AMB_SHEEP, goat_doe: AMB_GOAT, goat_buck: AMB_GOAT, kid: AMB_GOAT, hen: AMB_BIRD, rooster: AMB_BIRD, chick1: AMB_BIRD, chick2: AMB_BIRD, chick3: AMB_BIRD };
   PG._AMB = AMB; // للاختبارات
   PG.fade = (o, a) => fade(o, a);   // المرحلة 6: milk_client.js يشغّل حركة الحلب
   // ---------- المرحلة 7: صوف الخراف ----------
@@ -347,14 +347,15 @@ if (g) { o.goal = g; o.tx = g.tx; o.tz = g.tz; o.mode = "goto"; o.until = now + 
     if (animals.get(m.id) !== o) return;                       // أُزيل أو استُبدل أثناء التحميل
     const wrap = new TH.Group(), sp = slotPos(m.slot);
     if (m.pos) { o.x = m.pos.x; o.z = m.pos.z; }
-    wrap.position.set(o.x ?? sp.x, PG.groundY(o.x ?? sp.x, o.z ?? sp.z), o.z ?? sp.z); wrap.rotation.y = o.yaw ?? (Math.random() - 0.5) * 2; wrap.scale.setScalar(vis.scale); wrap.add(model.scene); storeRoot.add(wrap);
-    const amb = AMB[vis.file], mixer = new TH.AnimationMixer(model.scene), act = (re) => { const c = model.clips.find((c) => re.test(c.name)); return c ? mixer.clipAction(c) : null; };
+    wrap.position.set(o.x ?? sp.x, PG.groundY(o.x ?? sp.x, o.z ?? sp.z), o.z ?? sp.z); wrap.rotation.y = o.yaw ?? (Math.random() - 0.5) * 2; wrap.scale.setScalar(vis.scale); wrap.add(model.scene);
+    const amb = AMB[vis.file] || AMB.ewe, mixer = new TH.AnimationMixer(model.scene), act = (re) => { const c = model.clips.find((c) => re.test(c.name)); return c ? mixer.clipAction(c) : null; };
     const idleActs = amb.idle.map(act).filter(Boolean);
     Object.assign(o, { wrap, mixer, amb, idleActs: idleActs.length ? idleActs : [mixer.clipAction(model.clips[0])], walkAct: act(amb.walk), rest: null,
 downAct: act(/^lie_?down$/i), lieAct: act(/^(lie_idle|lying_idle|sleep|sit_idle)$/i), upAct: act(/^(stand_?up|get_up)$/i), drinkAct: act(/^drink/i), milkAct: act(/^milking/i), eatAct: act(/^(eat_grain|eat_grass|graze|peck_forage|peck|eat)/i), home: sp, x: o.x ?? sp.x, z: o.z ?? sp.z, yaw: o.yaw ?? wrap.rotation.y, mode: "idle", until: 0, cur: null, file: vis.file });
     o.woolMesh = woolMeshOf(model.scene); o.shearAct = act(/^shear/i);
     if (o.woolMesh) { o.woolShown = woolLive(o, performance.now()); setShrink(o.woolMesh, 1 - o.woolShown); }
     wrap.userData = { animalId: m.id, type: m.type }; ambientPick(o, performance.now()); mixer.update(Math.random() * 2);
+    storeRoot.add(wrap);
   }
   PG.syncAnimals = async function (list) {
     if (!storeRoot || !TH) return;
@@ -778,7 +779,7 @@ downAct: act(/^lie_?down$/i), lieAct: act(/^(lie_idle|lying_idle|sleep|sit_idle)
     const cart = h("div", { class: "cart" }, h("h2", {}, "سلة المشتريات"), cartLines(), h("div", { class: "tot" }, "الإجمالي", h("span", {}, fmt(cartTotal()) + " دينار")),
       h("button", { class: "btn", style: "padding:14px;font-size:17px", disabled: !UI.cart.size || cartTotal() > PG.money, onclick: checkout }, cartTotal() > PG.money ? "الرصيد غير كافٍ" : "تأكيد الشراء"));
     const side = h("div", { class: "side" }, CATS.map((c) => h("button", { class: "cat" + (UI.cat === c.id && UI.tab === "buy" ? " on" : ""), onclick: () => { UI.cat = c.id; UI.tab = "buy"; render(); } }, c.name)));
-    w.append(h("div", { class: "top" }, h("h1", {}, "متجر القرية · 53"), h("div", { class: "bal" }, "الرصيد: " + fmt(PG.money) + " دينار"), h("button", { class: "x", onclick: () => PG.close() }, "X")),
+    w.append(h("div", { class: "top" }, h("h1", {}, "متجر القرية · 54"), h("div", { class: "bal" }, "الرصيد: " + fmt(PG.money) + " دينار"), h("button", { class: "x", onclick: () => PG.close() }, "X")),
       h("div", { class: "body" }, side, main, cart), h("div", { class: "msg" + (UI.bad ? " bad" : "") }, UI.status));
   }
   const keyBlock = (e) => { if (!UI.open) return; if (e.key === "Escape") { PG.close(); } e.stopImmediatePropagation(); e.stopPropagation(); };
