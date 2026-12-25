@@ -60,7 +60,7 @@
     if (o) { const c = Math.round(Math.cos(L.root.yaw)), s = Math.round(Math.sin(L.root.yaw)); seen.set(target, { x: L.root.x + o.x * c + o.z * s, z: L.root.z - o.x * s + o.z * c }); }
     if (performance.now() - last < 500 || !PG.camera || !PG.T || !PG.conn) return; last = performance.now();
     const v = new PG.T.Vector3(); PG.camera.getWorldDirection(v);
-    if (ammo()) { bang(); cross.style.color = "#fc3"; setTimeout(() => (cross.style.color = "#fff"), 100); }
+    if (ammo()) { bang(); window.PG_shotAt = performance.now(); cross.style.color = "#fc3"; setTimeout(() => (cross.style.color = "#fff"), 100); }
     PG.conn.send({ t: "store.shoot", target, dx: v.x, dz: v.z, rid: Date.now().toString(36) + Math.random().toString(36).slice(2, 8) });
   };
   setInterval(() => {

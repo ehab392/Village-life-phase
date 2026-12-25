@@ -573,8 +573,8 @@
         const up = this.body.getObjectByName("UpperArm_" + side), low = this.body.getObjectByName("LowerArm_" + side);
         if (!up || !low) continue;
         const rest = V(s, 0, 0);
-        const u = new THREE.Quaternion().setFromUnitVectors(rest, kind === "aim" ? V(-s * 0.08, 0.02, 1) : kind === "front" ? V(s * 0.18, -0.85, 0.4) : V(s * 0.7, -0.35, 0.3));
-        const f = new THREE.Quaternion().setFromUnitVectors(rest, kind === "aim" ? V(-s * 0.18, 0.1, 1) : kind === "front" ? V(-s * 0.12, 0.05, 1) : V(-s * 0.1, 1, 0.15));
+        const u = new THREE.Quaternion().setFromUnitVectors(rest, kind === "aim" ? V(-s * 0.08, 0.02 + (this.aimUp || 0), 1) : kind === "front" ? V(s * 0.18, -0.85, 0.4) : V(s * 0.7, -0.35, 0.3));
+        const f = new THREE.Quaternion().setFromUnitVectors(rest, kind === "aim" ? V(-s * 0.18, 0.1 + (this.aimUp || 0), 1) : kind === "front" ? V(-s * 0.12, 0.05, 1) : V(-s * 0.1, 1, 0.15));
         this._saved.push([up, up.quaternion.clone()], [low, low.quaternion.clone()]);
         up.quaternion.copy(u); low.quaternion.copy(u.clone().invert().multiply(f));
       }
@@ -719,6 +719,9 @@
       this._carry(item?.[1] ?? (armed ? "pistol" : window.PG_Char.self === this && window.PG_BuildCarry ? "crate" : ""));
       const cam = armed && window.PG_Store?.camera;
       if (cam) { const v = cam.getWorldDirection(new (T().Vector3)()); this.body.rotation.y = Math.atan2(v.x, v.z) - this.root.rotation.y; }
+      // ميل السلاح مع الكاميرا + ارتداد قصير بعد الإطلاق (للاعب نفسه)
+      const kick = armed ? Math.max(0, 1 - (performance.now() - (window.PG_shotAt ?? -1e9)) / 220) : 0;
+      this.aimUp = cam ? Math.min(0.45, Math.max(-0.45, cam.getWorldDirection(new (T().Vector3)()).y + 0.15)) + kick * 0.35 : 0;
       const carry = /\+log(\d)$/.exec(state);
       if (carry) state = state.slice(0, carry.index);
       this._logs(window.PG_Char.self === this ? window.PG_Store?.logs ?? [] : Array(+(carry?.[1] ?? 0)).fill(1));
