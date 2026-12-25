@@ -626,6 +626,11 @@
       this.carryName = name;
       if (this.carryMesh) { this.root.remove(this.carryMesh); this.carryMesh = null; }
       const PG = window.PG_Store, def = { pistol: ["weapons/Pistol_Prop", 0.3, -0.3, 0.85, 0.15], meat_cooler: ["tools/ranch_cooler_closed", 0.8, 0, 0.85, 0.5], egg_basket: ["tools/farm_basket", 0.55, 0, 0.85, 0.45], jerrycan: ["tools/jerrycan_20L", 0.5, 0.35, 0.35, 0] }[name];
+      if (/^planks\d+$/.test(name) && PG?.T) {   // ألواح مرصوصة على الذراعين
+        const g = new PG.T.Group(), mat = new PG.T.MeshLambertMaterial({ color: 0xd9b27a }), geo = new PG.T.BoxGeometry(1.5, 0.04, 0.2);
+        for (let i = 0; i < Math.min(8, +name.slice(6)); i++) { const m = new PG.T.Mesh(geo, mat); m.position.set((i % 2) * 0.03, 1.02 + i * 0.048, 0.42); g.add(m); }
+        this.root.add((this.carryMesh = g)); return;
+      }
       if (name === "crate" && PG?.T) {
         const m = new PG.T.Mesh(new PG.T.BoxGeometry(0.55, 0.4, 0.55), new PG.T.MeshLambertMaterial({ color: 0x9a6a38 }));
         m.position.set(0, 1.0, 0.45); this.root.add((this.carryMesh = m)); return;
@@ -716,7 +721,7 @@
       const item = /\+(pistol|meat_cooler|egg_basket|jerrycan|crate)$/.exec(state); // ما يحمله لاعب آخر
       if (item) state = state.slice(0, item.index);
       const armed = window.PG_Char.self === this && window.PG_Store?.hand?.() === "pistol";
-      this._carry(item?.[1] ?? (armed ? "pistol" : window.PG_Char.self === this && window.PG_BuildCarry ? "crate" : ""));
+      this._carry(item?.[1] ?? (armed ? "pistol" : window.PG_Char.self === this && window.PG_BuildCarry ? (typeof window.PG_BuildCarry === "string" ? window.PG_BuildCarry : "crate") : ""));
       const cam = armed && window.PG_Store?.camera;
       if (cam) { const v = cam.getWorldDirection(new (T().Vector3)()); this.body.rotation.y = Math.atan2(v.x, v.z) - this.root.rotation.y; }
       // ميل السلاح مع الكاميرا + ارتداد قصير بعد الإطلاق (للاعب نفسه)

@@ -269,6 +269,7 @@ export function createBuildSystem(d) {
       addItem(w.inv, p.id, 1); w.build.goods.splice(w.build.goods.indexOf(g), 1);
       return { ok: true, message: `استلمت ${p.name} إلى حقيبتك` };
     }
+    if (p.stackH && w.build.goods.filter((c) => c.loc === "carried" && c.item === g.item).length >= 8) return fail("heavy", "الحد الأقصى 8 ألواح");
     const why = canCarry(w.build.goods, p); if (why) return fail("heavy", why);
     delete g.slot; delete g.zone; delete g.x; delete g.z; g.loc = "carried";
     return { ok: true, message: WEIGHT_TIER(cfg, p) === "drag" ? `تسحب ${p.name} (${p.weight} كجم) ببطء` : `حملت ${p.name} (${p.weight} كجم)` };
@@ -302,12 +303,12 @@ export function createBuildSystem(d) {
     }
     return null;
   }
-  function drop(w, id, x, z, yaw) {
+  function drop(w, id, x, z, yaw, box) {
     const carried = w.build.goods.filter((g) => g.loc === "carried");
     const g = id ? carried.find((c) => c.id === id) : carried[carried.length - 1];
     if (!g) return fail("bad_request", "لا تحمل شيئاً لتضعه");
     const p = P(g.item);
-    if (p.kind === "saw") {
+    if (p.kind === "saw" && !box) {   // مع box تبقى الآلة صندوقاً على الأرض
       if (w.build.saws.length >= L.maxSaws) return fail("limit", `وصلت للحد الأقصى من المناشير (${L.maxSaws})`);
       const bad = placeCheck(w, x, z, C.sawMinGap, null); if (bad) return bad;
       w.build.goods.splice(w.build.goods.indexOf(g), 1);
@@ -454,7 +455,7 @@ export function createBuildSystem(d) {
       case "build.sync": return { ok: true, silent: true };
       case "build.checkout": return checkout(w, msg.lines, market, stock, msg.rid);
       case "build.pickup": return typeof msg.id === "string" ? pickup(w, msg.id) : fail("bad_request", "طلب غير صحيح");
-      case "build.drop": return drop(w, typeof msg.id === "string" ? msg.id : null, Number(msg.x), Number(msg.z), Number(msg.yaw));
+      case "build.drop": return drop(w, typeof msg.id === "string" ? msg.id : null, Number(msg.x), Number(msg.z), Number(msg.yaw), msg.box === true);
       case "build.stow": return typeof msg.id === "string" ? stow(w, msg.id) : fail("bad_request", "طلب غير صحيح");
       case "build.takeOut": return takeOut(w, msg.item, msg.qty);
       case "build.toYard": return typeof msg.id === "string" ? toYard(w, msg.id) : fail("bad_request", "طلب غير صحيح");

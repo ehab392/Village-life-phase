@@ -87,7 +87,8 @@
     if (sets.has(id)) return sets.get(id);
     const rec = { parts: [], ids: [], box: null, ready: false, th: 0.05 }; sets.set(id, rec);
     try {
-      const t = await getTemplate(id), p = BYID.get(id); rec.th = id === "plank_single" ? t.size.y : 0.05;
+      let t = await getTemplate(id); const p = BYID.get(id); rec.th = id === "plank_single" ? t.size.y : 0.05;
+      if (/^saw_/.test(id)) { const geo = new TH.BoxGeometry(0.8, 0.6, 0.8); geo.translate(0, 0.3, 0); t = { size: t.size, parts: [{ geo, mat: new TH.MeshLambertMaterial({ color: 0x9a6a38 }), m: new TH.Matrix4() }] }; }
       for (const pt of t.parts) { const im = new TH.InstancedMesh(pt.geo, pt.mat, CAP); im.frustumCulled = false; im.count = 0; im.userData.m = pt.m; root2.add(im); rec.parts.push(im); }
       const bx = (p.lod && p.lod.box) || [t.size.x, t.size.y, t.size.z];
       rec.box = new TH.InstancedMesh(new TH.BoxGeometry(1, 1, 1), new TH.MeshLambertMaterial({ color: new TH.Color((p.lod && p.lod.color) || "#999999") }), CAP); rec.box.frustumCulled = false; rec.box.count = 0; rec.box.userData.size = bx; root2.add(rec.box);
@@ -444,18 +445,35 @@
     const f = facing(), carried = B.D.carried; if (!carried.length) return;
     carried.forEach((c, i) => { const side = (i - (carried.length - 1) / 2) * 0.55; send({ t: "build.drop", id: c.id, x: +(S.pos.x + f.x * 1.9 - f.z * side).toFixed(2), z: +(S.pos.z + f.z * 1.9 + f.x * side).toFixed(2), yaw: +Math.atan2(f.x, f.z).toFixed(3) }); });
   }
+  // «وضع»: الألواح تُرصّ فوق بعضها، والآلة تُنصب جاهزة للعمل
+  function placeAll() {
+    const carried = B.D.carried; if (!carried.length) return;
+    if (!carried.every((c) => /plank/.test(String(IT[c.item] ?? c.item)))) return dropAll();
+    const f = facing(), x = +(S.pos.x + f.x * 1.6).toFixed(2), z = +(S.pos.z + f.z * 1.6).toFixed(2), yaw = +Math.atan2(f.x, f.z).toFixed(3);
+    for (const c of carried) send({ t: "build.drop", id: c.id, x, z, yaw });
+  }
+  // «إفلات»: الآلة تسقط كصندوق، والألواح تتبعثر أمامك
+  function letGo() {
+    const f = facing();
+    B.D.carried.forEach((c, i) => {
+      const kind = String(IT[c.item] ?? c.item), side = (i % 4 - 1.5) * 0.4, far = 1.6 + Math.floor(i / 4) * 0.5;
+      send({ t: "build.drop", id: c.id, box: /saw/.test(kind), x: +(S.pos.x + f.x * far - f.z * side).toFixed(2), z: +(S.pos.z + f.z * far + f.x * side).toFixed(2), yaw: +(Math.atan2(f.x, f.z) + (i % 3 - 1) * 0.35).toFixed(3) });
+    });
+  }
   function updateHud() {
     if (!hud) { hud = el("div", { id: "pgb-hud" }); document.body.appendChild(hud); }
     const D = B.D, items = [];      // [مفتاح ثابت، نص، دالة]
     if (S.pos && B.loaded && !U.open) {
       const kw = B.kioskWorld;
       for (const id in (!D.carried.length && window.PG_Store?.inv) || {}) if (id !== "axe" && BYID.has(id) && window.PG_Store.inv[id] > 0) items.push(["out_" + id, "📦 أخرج " + (BYID.get(id).name || id), () => send({ t: "build.takeOut", item: id, qty: 1 })]);
-      window.PG_BuildCarry = /saw|plank/i.test(JSON.stringify(D.carried) + D.carried.map((c) => IT[c.item ?? c[1]] ?? "").join());
+      const kinds = D.carried.map((c) => String(IT[c.item] ?? c.item));
+      const planks = kinds.filter((k) => /plank_single/.test(k)).length;
+      window.PG_BuildCarry = planks ? "planks" + planks : kinds.some((k) => /saw|plank/.test(k));
       if (D.carried.length) {
         items.push(["info", "تحمل: " + fmt(D.carry.count) + " · " + tn(D.carry.kg) + " كجم" + (D.carry.mode === "drag" ? " (سحب — بطيء)" : ""), null]);
-        items.push(["drop", "⬇ ضع هنا", dropAll]);
+        items.push(["drop", "وضع", placeAll]);
+        items.push(["let", "إفلات", letGo]);
 
-        items.push(["yard", "↩ أرجع للساحة", () => send({ t: "build.toYard", id: B.D.carried[0].id })]);
       }
       let best = null, bd = C.carry.pickRange;
       for (const t of D.goods) { const d = dist2(t[2], t[3]); if (d <= bd) { bd = d; best = t; } }
@@ -510,7 +528,6 @@
       const rec = [...sets.values()].find((s) => s.parts.includes(hit.object)), id = rec && rec.ids[hit.instanceId];
       const plank = /plank/.test(rec?.parts[0]?.userData.item || "") || (B.D.goods.some((t) => t[0] === id && /plank/.test(IT[t[1]])));
       if (!id) toast("هذه البضاعة ليست لك", true);
-      else if (plank && !held) toast("اضغط مطولاً على اللوح لحمله");
       else if (plank || !held) send({ t: "build.pickup", id });
     }
   }
