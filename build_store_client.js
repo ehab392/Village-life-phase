@@ -133,7 +133,8 @@
       let blade = null; sc.traverse((o) => { if (!blade && o.name === p.bladeNode) blade = o; });
       if (blade && blade.parent) {                        // محور دوران حقيقي: مركز الشفرة وأرفع أبعادها
         const bb = new TH.Box3().setFromObject(blade), bs = bb.getSize(new TH.Vector3()), bc = bb.getCenter(new TH.Vector3());
-        const par = blade.parent, piv = new TH.Group(); piv.name = "blade_pivot"; piv.position.copy(par.worldToLocal(bc.clone())); par.add(piv); piv.updateMatrixWorld(true); piv.attach(blade);
+        rec.travel = bs.x <= bs.z ? "z" : "x"; rec.bladeAt = bc.clone(); rec.topY = new TH.Box3().setFromObject(wrap).max.y - bs.y * 0.45;
+          const par = blade.parent, piv = new TH.Group(); piv.name = "blade_pivot"; piv.position.copy(par.worldToLocal(bc.clone())); par.add(piv); piv.updateMatrixWorld(true); piv.attach(blade);
         rec.axis = bs.x <= bs.y && bs.x <= bs.z ? new TH.Vector3(1, 0, 0) : bs.y <= bs.z ? new TH.Vector3(0, 1, 0) : new TH.Vector3(0, 0, 1); rec.pivot = piv;
         // المحور بإحداثيات wrap (دوران yawOffset): نحوّله إلى محور محلي للمحور الأب
         if (p.yawOffset) rec.axis.applyAxisAngle(new TH.Vector3(0, 1, 0), -p.yawOffset);
@@ -448,9 +449,8 @@
     const D = B.D, items = [];      // [مفتاح ثابت، نص، دالة]
     if (S.pos && B.loaded && !U.open) {
       const kw = B.kioskWorld;
-      if (kw && dist2(kw.x, kw.z) < 4.5) items.push(["kiosk", "🛒 افتح جهاز المتجر", () => B.open()]);
       for (const id in (!D.carried.length && window.PG_Store?.inv) || {}) if (id !== "axe" && BYID.has(id) && window.PG_Store.inv[id] > 0) items.push(["out_" + id, "📦 أخرج " + (BYID.get(id).name || id), () => send({ t: "build.takeOut", item: id, qty: 1 })]);
-      window.PG_BuildCarry = /saw/i.test(JSON.stringify(D.carried));
+      window.PG_BuildCarry = /saw|plank/i.test(JSON.stringify(D.carried) + D.carried.map((c) => IT[c.item ?? c[1]] ?? "").join());
       if (D.carried.length) {
         items.push(["info", "تحمل: " + fmt(D.carry.count) + " · " + tn(D.carry.kg) + " كجم" + (D.carry.mode === "drag" ? " (سحب — بطيء)" : ""), null]);
         items.push(["drop", "⬇ ضع هنا", dropAll]);
@@ -459,8 +459,7 @@
       }
       let best = null, bd = C.carry.pickRange;
       for (const t of D.goods) { const d = dist2(t[2], t[3]); if (d <= bd) { bd = d; best = t; } }
-      if (best) { const p = BYID.get(IT[best[1]]), id = best[0]; items.push(["pick" + id, "✋ التقط: " + p.name, () => send({ t: "build.pickup", id })]); }
-      for (const s of D.saws) if (dist2(s.x, s.z) <= C.saws.feedRange + 1) { const sid = s.id; items.push(["saw" + sid, "🪚 المنشار" + (s.run ? " (يعمل)" : ""), () => openSaw(sid)]); break; }
+      if (best && !/plank/.test(IT[best[1]])) { const p = BYID.get(IT[best[1]]), id = best[0]; items.push(["pick" + id, "✋ التقط: " + p.name, () => send({ t: "build.pickup", id })]); }
     }
     const sig = items.map((i) => i[0] + i[1]).join("|");
     if (sig === hud._sig) return;          // لا نعيد بناء الأزرار إلا عند تغيّر المحتوى (حتى لا تضيع النقرة)
@@ -493,20 +492,57 @@
   let tapStart = null;
   const isUi = (e) => !!(e && e.closest && e.closest("button, a, input, select, textarea, label, #pgb, #pgb-hud, #pgb-saw, #pgst, [role=button]"));
   const canvas = () => B.canvas || (B.canvas = [...document.querySelectorAll("canvas")].sort((a, b) => b.width * b.height - a.width * a.height)[0]);
-  function tap(cx, cy) {
+  function tap(cx, cy, held) {
     if (U.open || !TH || !S.camera || !B.conn) return;
     const cv = canvas(); if (!cv) return; const r = cv.getBoundingClientRect();
     const ray = new TH.Raycaster(); ray.setFromCamera({ x: ((cx - r.left) / r.width) * 2 - 1, y: -((cy - r.top) / r.height) * 2 + 1 }, S.camera);
-    if (B.kioskObj) { B.kioskObj.updateMatrixWorld && B.kioskObj.updateMatrixWorld(true); if (ray.intersectObject(B.kioskObj, true).length) { const k = B.kioskWorld; return dist2(k.x, k.z) > 4.5 ? toast("اقترب من الجهاز لتستخدمه", true) : B.open(); } }
-    for (const [k, so] of sawObjs) if (so.ready && !so.static) { so.grp.updateMatrixWorld(true); if (ray.intersectObject(so.grp, true).length) { if (!so.own) return toast("هذا منشار يخص " + (so.owner || "لاعباً آخر"), true); return openSaw(k.slice(3)); } }
+    if (B.kioskObj && !held) { B.kioskObj.updateMatrixWorld && B.kioskObj.updateMatrixWorld(true); if (ray.intersectObject(B.kioskObj, true).length) { const k = B.kioskWorld; return dist2(k.x, k.z) > 4.5 ? toast("اقترب من الجهاز لتستخدمه", true) : B.open(); } }
+    for (const [k, so] of sawObjs) if (so.ready && !so.static) {
+      so.grp.updateMatrixWorld(true); if (!ray.intersectObject(so.grp, true).length) continue;
+      if (!so.own) return toast("هذا منشار يخص " + (so.owner || "لاعب آخر"), true);
+      const v = so.view; if (dist2(v.x, v.z) > C.saws.feedRange + 1) return toast("اقترب من المنشار", true);
+      if (held) return v.queue > 0 ? toast("انتظر حتى ينتهي القص", true) : send({ t: "build.sawPick", saw: v.id });
+      if (B.D.logs + (S.logs?.length ?? 0) < 1) return toast("احمل جذعاً ثم المس المنشار — واضغط مطولاً لحمله");
+      return send({ t: "build.sawFeed", saw: v.id });
+    }
     const hit = (B.pickables && B.pickables.length) ? ray.intersectObjects(B.pickables, false)[0] : null;
     if (hit && hit.instanceId !== undefined) {
       const rec = [...sets.values()].find((s) => s.parts.includes(hit.object)), id = rec && rec.ids[hit.instanceId];
-      if (id) send({ t: "build.pickup", id }); else toast("هذه البضاعة ليست لك", true);
+      const plank = /plank/.test(rec?.parts[0]?.userData.item || "") || (B.D.goods.some((t) => t[0] === id && /plank/.test(IT[t[1]])));
+      if (!id) toast("هذه البضاعة ليست لك", true);
+      else if (plank && !held) toast("اضغط مطولاً على اللوح لحمله");
+      else if (plank || !held) send({ t: "build.pickup", id });
     }
   }
-  window.addEventListener("pointerdown", (e) => { tapStart = isUi(e.target) ? null : { x: e.clientX, y: e.clientY, t: performance.now() }; }, true);
-  window.addEventListener("pointerup", (e) => { const s = tapStart; tapStart = null; if (!s || Math.hypot(e.clientX - s.x, e.clientY - s.y) > 14 || performance.now() - s.t > 500) return; tap(e.clientX, e.clientY); }, true);
+  let holdT = 0;
+  const drop = () => { clearTimeout(holdT); tapStart = null; };
+  window.addEventListener("pointerdown", (e) => { drop(); if (isUi(e.target)) return; const st = (tapStart = { x: e.clientX, y: e.clientY, id: e.pointerId });
+    holdT = setTimeout(() => { if (tapStart === st) { tapStart = null; tap(st.x, st.y, true); } }, 550); }, true);
+  window.addEventListener("pointermove", (e) => { if (tapStart && e.pointerId === tapStart.id && Math.hypot(e.clientX - tapStart.x, e.clientY - tapStart.y) > 14) drop(); }, true);
+  window.addEventListener("pointercancel", drop, true);
+  window.addEventListener("pointerup", (e) => { const s = tapStart; if (!s || e.pointerId !== s.id) return; drop(); tap(e.clientX, e.clientY); }, true);
+  // ---------- الجذع على الطاولة يتحول إلى لوح أثناء القص ----------
+  (function cutLoop() {
+    requestAnimationFrame(cutLoop);
+    if (!TH) return;
+    for (const r of sawObjs.values()) {
+      if (!r.ready || r.static || !r.bladeAt) continue;
+      if (!r.view?.run) { if (r.cut) r.cut.visible = false; r.cutAt = 0; continue; }
+      if (!r.cut) {
+        const log = new TH.Mesh(new TH.CylinderGeometry(0.13, 0.13, 1, 12), new TH.MeshLambertMaterial({ color: 0x8a5a2e }));
+        const plank = new TH.Mesh(new TH.BoxGeometry(0.24, 1, 0.07), new TH.MeshLambertMaterial({ color: 0xe0bd84 }));
+        log.rotation.x = plank.rotation.x = Math.PI / 2;
+        r.cut = new TH.Group(); r.cut.add(log, plank); r.cut.userData = { log, plank };
+        r.cut.position.set(r.bladeAt.x, r.topY, r.bladeAt.z); if (r.travel === "x") r.cut.rotation.y = Math.PI / 2; r.grp.add(r.cut);
+      }
+      r.cutAt ||= performance.now();
+      const sec = C.saws[IT[r.view.item]]?.secPerLog || 30, left = r.view.eta - (performance.now() - r.at) / 1000;   // المتبقي حسب الخادم
+      const t = Math.min(0.98, Math.max(0, 1 - left / sec)), { log, plank } = r.cut.userData;
+      r.cut.visible = true;
+      log.scale.y = 1 - t; log.position.set(0, 0.13, -(1 - t) / 2);
+      plank.scale.y = Math.max(0.02, t); plank.position.set(0, 0.04, t / 2);
+    }
+  })();
 
   // خيار في الحقيبة: إخراج بضاعة مشتراة لحملها (الحقيبة لا تحمل أوزاناً؛ الحمل الفعلي يحكمه نظام الوزن)
   const prevTip = S.invTip;
