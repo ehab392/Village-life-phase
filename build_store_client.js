@@ -538,6 +538,18 @@
   window.addEventListener("pointermove", (e) => { if (tapStart && e.pointerId === tapStart.id && Math.hypot(e.clientX - tapStart.x, e.clientY - tapStart.y) > 14) drop(); }, true);
   window.addEventListener("pointercancel", drop, true);
   window.addEventListener("pointerup", (e) => { const s = tapStart; if (!s || e.pointerId !== s.id) return; drop(); tap(e.clientX, e.clientY); }, true);
+  // ---------- تصادم المناشير المنصوبة (يُحدَّث عند وضعها أو حملها) ----------
+  setInterval(() => {
+    const list = window.PG_Store?.colliders; if (!list) return;
+    const live = new Map();
+    for (const r of sawObjs.values()) if (r.ready && !r.static && r.view) live.set("saw:" + r.view.id, r.view);
+    for (let i = list.length - 1; i >= 0; i--) if (String(list[i].name).startsWith("saw:") && !live.has(list[i].name)) list.splice(i, 1);
+    for (const [name, v] of live) {
+      const c = list.find((x) => x.name === name);
+      if (c) { c.x = v.x; c.z = v.z; } else list.push({ name, x: v.x, z: v.z, hw: 0.5, hd: 0.5 });
+    }
+  }, 500);
+
   // ---------- الجذع على الطاولة يتحول إلى لوح أثناء القص ----------
   (function cutLoop() {
     requestAnimationFrame(cutLoop);
