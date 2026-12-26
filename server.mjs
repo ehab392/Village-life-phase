@@ -14,6 +14,7 @@ import { propertyOnPlot, describeProperty } from "./plot_property.mjs";
 import { isPublicPath } from "./static_guard.mjs";
 import { clientIp, RateLimiter } from "./net_guard.mjs";
 import { dbConfig } from "./db_ssl.mjs";
+import { inWall, solidSites, crossesWall } from "./book_collision.mjs";
 import * as FUEL from "./fuel_system.mjs";
 import { createStoreSystem, STORE_SHOP_ID, loadAnimalConfig, loadLayout, worldOf, buildColliders, sellZoneRect, inRect } from "./store_system.mjs";
 var SESSION_MS = 30 * 24 * 3600 * 1e3;
@@ -557,20 +558,14 @@ function pushOutOfCircle(p, cx, cz, rad) {
 // الجدران العالية فقط: سياج الحظيرة والرفوف لا تحجب الرصاص
 // هل يقطع جدارٌ (متجر/منزل/مبنى مكتمل) خط الرصاصة؟ إحداثيات عالمية.
 function shotBlocked(room, a, b) {
-  const len = Math.hypot(b.x - a.x, b.z - a.z), solid = [];
+  const len = Math.hypot(b.x - a.x, b.z - a.z);
+  const solid = solidSites(room.players.values(), BOOK.geo, a, b).filter(({ s }) => !BOOK.cfg.items.find((i) => i.id === s.item)?.tags?.includes("fence"));
   const walls = STORE_COLLIDERS.filter((c) => /^(wall_|front_|partition_)/.test(c.name));
-  for (const q of room.players.values()) for (const s of q.extra?.book?.sites ?? []) {
-    const g = BOOK.geo[s.item];
-    if (s.done && g && !BOOK.cfg.items.find((i) => i.id === s.item)?.tags?.includes("fence")) solid.push({ s, g });
-  }
   for (let d = 0.5; d < len - 0.5; d += 0.2) {
     const x = a.x + (b.x - a.x) * d / len, z = a.z + (b.z - a.z) * d / len;
     for (const c of walls) if (Math.abs(x - c.x) <= c.hw && Math.abs(z - c.z) <= c.hd) return true;
     for (const h of houses) { const q = { x, z }; pushOutOfHouse(q, h, 0); if (q.x !== x || q.z !== z) return true; }
-    for (const { s, g } of solid) {
-      const dx = x - s.x, dz = z - s.z, c = Math.cos(s.yaw), sn = Math.sin(s.yaw), lx = dx * c - dz * sn, lz = dx * sn + dz * c;
-      if (lx >= g.min[0] && lx <= g.max[0] && lz >= g.min[2] && lz <= g.max[2]) return true;
-    }
+    if (solid.some(({ s, g }) => inWall(s, g, x, z))) return true;
   }
   return false;
 }
@@ -1083,6 +1078,11 @@ var GameServer = class {
     if (drv) { vmax = DL.maxSpeedOf(DEAL_CFG, drv.type); const sc = FUEL.speedCap(FUEL_CFG, drv, now); if (sc !== null) vmax = Math.min(vmax, sc); }      // بلا محرك/وقود: تنزلق المركبة ثم تتوقف
     const prevX = p.x, prevZ = p.z, prevMove = p.lastMove;
     const res = validateMove({ x: p.x, z: p.z }, { x, y, z }, (now - p.lastMove) / 1e3, vmax, drv ? 1.6 : 0.35);      // جسم المركبة أعرض من اللاعب: مقعد السائق قد يقترب من الجدار أكثر
+    // جدران مباني اللاعبين: تصحيح دون احتساب مخالفة (قد يتأخر وصول المبنى أو حالة الباب للعميل)
+    if (res.ok && crossesWall(solidSites(room.players.values(), BOOK.geo, p, { x, z }), p, { x, z })) {
+      p.conn.send(JSON.stringify({ t: "correct", x: p.x, y: p.y, z: p.z, reason: "collision" }));
+      return;
+    }
     if (!res.ok || !Number.isFinite(yaw)) {
       p.strikes = p.strikes.filter((t) => now - t < 1e4);
       p.strikes.push(now);
@@ -1578,6 +1578,7 @@ function sanitizeSettings(input, base) {
   if (typeof o.pvp === "boolean") s.pvp = o.pvp;
   if (typeof o.allowBuild === "boolean") s.allowBuild = o.allowBuild;
   if (typeof o.allowEnter === "boolean") s.allowEnter = o.allowEnter;
+  if (typeof o.voice === "boolean") s.voice = o.voice;
   if (o.maxPlayers !== void 0) {
     const n = Number(o.maxPlayers);
     if (!Number.isInteger(n) || n < 1 || n > 100) throw new AuthError("bad_settings", "\u0627\u0644\u062D\u062F \u0627\u0644\u0623\u0642\u0635\u0649 \u0644\u0644\u0627\u0639\u0628\u064A\u0646 \u0628\u064A\u0646 1 \u0648100");

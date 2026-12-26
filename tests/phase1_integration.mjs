@@ -204,6 +204,7 @@ await test("الرصاصة لا تخترق جدار المتجر", async () => {
   await join_(...at(5.5, -2), { inv, farm: farm() });
   const r = await op(shot()); assert.ok(r?.ok, "من خارج الحظيرة عبر السياج يجب أن تصيب: " + JSON.stringify(r));
 });
+let placedItem, placedY;
 await test("ارتفاع المبنى يقرّره الخادم", async () => {
   await join_(p1.cx, p1.cz);
   assert.ok((await op({ t: "plot.buy", id: p1.id })).ok);
@@ -213,6 +214,38 @@ await test("ارتفاع المبنى يقرّره الخادم", async () => {
     placed = c.msgs.findLast((m) => m.t === "book")?.sites?.[0]; if (placed) break; }
   assert.ok(placed, "لم يوضع أي مبنى: " + JSON.stringify(c.results.at(-1)));
   assert.ok(placed.y < 200, "y=" + placed.y);
+  placedItem = items.find((i) => i.id === placed.item); placedY = placed.y;
+});
+await test("هدم المبنى المكتمل: يشترط التأكيد، ويتراجع عند فشل الحفظ، ثم تُباع الأرض", async () => {
+  const site = { id: "b1", item: placedItem.id, x: p1.cx + 4, y: placedY, z: p1.cz + 4, yaw: 0, got: { ...placedItem.cost }, done: true, doors: {}, group: "b1" };
+  const data = { money: 100, book: { sites: [site], credit: {} } }, book = () => c.msgs.findLast((m) => m.t === "book");
+  await join_(p1.cx + 4, p1.cz + 4, data);
+  assert.equal((await op({ t: "plot.sell", id: p1.id })).code, "occupied");
+  assert.equal((await op({ t: "book.remove", id: "b1" })).code, "done");
+  fail(true); let r = await op({ t: "book.remove", id: "b1", demolish: true }); assert.equal(r.code, "save_failed", JSON.stringify(r)); assert.equal(book().sites.length, 1);
+  fail(false); r = await op({ t: "book.remove", id: "b1", demolish: true }); assert.ok(r.ok, r.message); assert.equal(book().sites.length, 0);
+  for (const [m, n] of Object.entries(placedItem.cost)) assert.equal(book().have[m], n, m);
+  r = await op({ t: "plot.sell", id: p1.id }); assert.ok(r.ok, r.message);
+});
+await test("لا يُفلَت الدلو وهو ممتلئ", async () => {
+  await join_(150, -60, { inv: { milk_bucket_small: 1 }, farm: { bucketWater: 5 } });
+  assert.equal((await op({ t: "store.dropTool", item: "milk_bucket_small" }))?.ok, false); assert.equal(c.inv.milk_bucket_small, 1);
+});
+await test("إعداد الصوت للعالم يُحفظ", async () => {
+  const w = await api("/api/worlds", { name: "quiet-world", privacy: "invite", settings: { voice: false } }, tok);
+  assert.equal(w.j.world.settings.voice, false, JSON.stringify(w.j));
+});
+await test("الخادم يمنع اختراق جدار مبنى مكتمل ويسمح بالمشي بعيداً عنه", async () => {
+  const g = JSON.parse(readFileSync(join(root, "book_assets/geometry.json"), "utf8"))[placedItem.id];
+  const [cx, cz, hw, hd] = g.boxes.find((b) => !b[4] && b[2] > 3 * b[3]);      // جدار ممتد على محور x
+  const sx = p1.cx + 4, sz = p1.cz + 4, z = sz + cz, x = sx + cx;
+  const site = { id: "b2", item: placedItem.id, x: sx, y: placedY, z: sz, yaw: 0, got: {}, done: true, doors: {}, group: "b2" };
+  await join_(x, z + hd + 0.5, { book: { sites: [site], credit: {} } });
+  const start = c.you, corrections = () => c.msgs.filter((m) => m.t === "correct");
+  const move = async (mx, mz) => { const n = corrections().length; await sleep(400); c.ws.send(JSON.stringify({ t: "move", x: mx, y: placedY, z: mz, yaw: 0, s: "walk" })); await sleep(250); return corrections().length > n; };
+  assert.equal(await move(start.x, start.z + 0.3), false, "المشي مبتعداً مسموح");
+  assert.equal(await move(start.x, start.z), false);
+  assert.equal(await move(start.x, z - hd - 0.3), true, "عبور الجدار يُصحَّح");
 });
 console.log(`\n${pass} passed, ${fails} failed`);
 if (fails) console.log(log.slice(-3000));
