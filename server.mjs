@@ -10,6 +10,10 @@ import { randomBytes, randomUUID, scrypt, createHash, timingSafeEqual } from "no
 import { loadBuildConfig, createBuildSystem } from "./build_store_system.mjs";
 import { loadBook } from "./build_book_system.mjs";
 import * as DL from "./dealership_system.mjs";
+import { propertyOnPlot, describeProperty } from "./plot_property.mjs";
+import { isPublicPath } from "./static_guard.mjs";
+import { clientIp, RateLimiter } from "./net_guard.mjs";
+import { dbConfig } from "./db_ssl.mjs";
 import * as FUEL from "./fuel_system.mjs";
 import { createStoreSystem, STORE_SHOP_ID, loadAnimalConfig, loadLayout, worldOf, buildColliders, sellZoneRect, inRect } from "./store_system.mjs";
 var SESSION_MS = 30 * 24 * 3600 * 1e3;
@@ -550,6 +554,24 @@ function pushOutOfCircle(p, cx, cz, rad) {
   p.x = cx + dx / d * min;
   p.z = cz + dz / d * min;
 }
+// هل يقطع جدارٌ (متجر/منزل/مبنى مكتمل) خط الرصاصة؟ إحداثيات عالمية.
+function shotBlocked(room, a, b) {
+  const len = Math.hypot(b.x - a.x, b.z - a.z), solid = [];
+  for (const q of room.players.values()) for (const s of q.extra?.book?.sites ?? []) {
+    const g = BOOK.geo[s.item];
+    if (s.done && g && !BOOK.cfg.items.find((i) => i.id === s.item)?.tags?.includes("fence")) solid.push({ s, g });
+  }
+  for (let d = 0.5; d < len - 0.5; d += 0.2) {
+    const x = a.x + (b.x - a.x) * d / len, z = a.z + (b.z - a.z) * d / len;
+    for (const c of STORE_COLLIDERS) if (Math.abs(x - c.x) <= c.hw && Math.abs(z - c.z) <= c.hd) return true;
+    for (const h of houses) { const q = { x, z }; pushOutOfHouse(q, h, 0); if (q.x !== x || q.z !== z) return true; }
+    for (const { s, g } of solid) {
+      const dx = x - s.x, dz = z - s.z, c = Math.cos(s.yaw), sn = Math.sin(s.yaw), lx = dx * c - dz * sn, lz = dx * sn + dz * c;
+      if (lx >= g.min[0] && lx <= g.max[0] && lz >= g.min[2] && lz <= g.max[2]) return true;
+    }
+  }
+  return false;
+}
 function resolveCollisions(p) {
   for (let iter = 0; iter < 2; iter++) {
     for (const h of houses) pushOutOfHouse(p, h, PLAYER_RADIUS);
@@ -862,7 +884,7 @@ var GameServer = class {
   constructor(repo2, auth) {
     this.repo = repo2;
     this.auth = auth;
-    this.timers.push(setInterval(() => this.broadcastSnaps(), SNAP_MS), setInterval(() => { for (const room of this.rooms.values()) { try { this.vehTick(room); } catch (e) { console.error("veh tick failed", e); } } }, DEAL_CFG.net.snapMs), setInterval(() => void this.saveAll(), SAVE_MS), setInterval(() => { for (const room of this.rooms.values()) { try { buildTickRoom(room); } catch (e) { console.error("build tick failed", e); } } }, Number(process.env.BUILD_TICK_MS) || 1000), setInterval(() => { for (const room of this.rooms.values()) { try { animalTick(room); if (regrow(this.repo, room, (x, z) => farmBlockedAt(room, null, x, z))) this.sendAll(room, JSON.parse(treeMsg(room))); } catch (e) { console.error("animal tick failed", e); } } }, Number(process.env.ANIMAL_TICK_MS) || 30000));
+    this.timers.push(setInterval(() => { try { this.broadcastSnaps(); } catch (e) { console.error("snap failed", e); } }, SNAP_MS), setInterval(() => { for (const room of this.rooms.values()) { try { this.vehTick(room); } catch (e) { console.error("veh tick failed", e); } } }, DEAL_CFG.net.snapMs), setInterval(() => void this.saveAll(), SAVE_MS), setInterval(() => { for (const room of this.rooms.values()) { try { buildTickRoom(room); } catch (e) { console.error("build tick failed", e); } } }, Number(process.env.BUILD_TICK_MS) || 1000), setInterval(() => { for (const room of this.rooms.values()) { try { animalTick(room); if (regrow(this.repo, room, (x, z) => farmBlockedAt(room, null, x, z))) this.sendAll(room, JSON.parse(treeMsg(room))); } catch (e) { console.error("animal tick failed", e); } } }, Number(process.env.ANIMAL_TICK_MS) || 30000));
     for (const t of this.timers) t.unref();
   }
   online(worldId) {
@@ -1090,8 +1112,42 @@ var GameServer = class {
   result(p, ok, message, code = "") {
     p.conn.send(JSON.stringify({ t: "result", ok, message, code }));
   }
+  // كل عملية اقتصادية = معاملة: إن فشل حفظ اللاعب تعود الذاكرة (اللاعب والسوق والمخزون والمركبة والجذوع) كما كانت
   async economyOp(room, p, msg) {
     if (p.conn.closed) return;
+    const tx = p.tx = { committed: false, undo: [] };
+    const before = { money: p.money, inv: structuredClone(p.inv), extra: structuredClone(p.extra) };
+    try { await this.dispatchOp(room, p, msg); }
+    catch (e) {
+      console.error(e.saveFailed ? "save failed, rolling back" : "economy op failed", msg.t, e);
+      if (tx.committed) return;                       // حُفظت العملية فعلاً: لا تراجع
+      p.money = before.money; p.inv = before.inv; p.extra = before.extra; p.dirty = true;
+      for (const undo of tx.undo.reverse()) { try { undo(); } catch (u) { console.error("undo failed", u); } }
+      this.result(p, false, e.saveFailed ? "تعذّر الحفظ، لم تتم العملية" : "تعذّر تنفيذ العملية", e.saveFailed ? "save_failed" : "error");
+      this.resync(room, p);
+    } finally { p.tx = null; }
+  }
+  async commit(room, p) {
+    try { await this.savePlayer(room, p); }
+    catch (e) { e.saveFailed = true; throw e; }
+    if (p.tx) p.tx.committed = true;
+  }
+  onRollback(p, fn) { p.tx?.undo.push(fn); }
+  txMarket(room, p) {
+    const m = room.market;
+    return Object.assign(Object.create(m), { record: (id, q) => { m.record(id, q); this.onRollback(p, () => m.record(id, -q)); } });
+  }
+  resync(room, p) {
+    const steps = [
+      () => this.state(p), () => pushStore(room, p),
+      () => { room.buildYard?.sync(BUILD.cfg, p.userId, BUILD.buildOf(p.extra).goods); pushBuild(room, p); room.buildDirty = true; },
+      () => { pushBook(room, p); pushBookNet(room); }, () => pushFarms(room),
+      () => { if (room.veh) { this.pushVeh(room, p); this.pushVehNet(room); } },
+      () => { if (room.trees) this.sendAll(room, JSON.parse(treeMsg(room))); }, () => this.sendLogs(p), () => this.sendGround(room)
+    ];
+    for (const s of steps) { try { s(); } catch (e) { console.error("resync failed", e); } }
+  }
+  async dispatchOp(room, p, msg) {
     if (msg.t === "plot.buy" || msg.t === "plot.sell") return this.plotOp(room, p, msg);
     if (msg.t.startsWith("store.")) return this.storeOp(room, p, msg);
     if (msg.t.startsWith("build.")) return msg.t === "build.sawFeed" ? this.feedFromHands(room, p, msg) : this.buildOp(room, p, msg);
@@ -1105,12 +1161,16 @@ var GameServer = class {
       this.state(p);
       return;
     }
-    const w = { money: p.money, inv: { ...p.inv } };
-    const r = msg.t === "buy" ? buy(w, shop, msg.item, msg.qty, room.market) : sell(w, shop, msg.item, msg.qty, room.market);
+    if (typeof msg.rid !== "string" || !msg.rid || msg.rid.length > 64) return this.result(p, false, "طلب غير صالح، حدّث الصفحة", "bad_request");
+    const rids = Array.isArray(p.extra.rids) ? p.extra.rids : [];
+    if (rids.includes(msg.rid)) return this.result(p, false, "تمت معالجة هذا الطلب مسبقاً", "dup");
+    const w = { money: p.money, inv: { ...p.inv } }, market = this.txMarket(room, p);
+    const r = msg.t === "buy" ? buy(w, shop, msg.item, msg.qty, market) : sell(w, shop, msg.item, msg.qty, market);
     if (!r.ok) return this.result(p, false, r.message, r.code);
     p.money = w.money;
     p.inv = w.inv;
-    await this.savePlayer(room, p);
+    p.extra.rids = [...rids.slice(-49), msg.rid];
+    await this.commit(room, p);
     this.result(p, true, r.message);
     this.state(p);
     p.conn.send(JSON.stringify({ t: "shop", shop: shop.id, name: shop.name, ...listing(shop, p.inv, room.market) }));
@@ -1119,13 +1179,13 @@ var GameServer = class {
     BOOK.bookOf(p.extra);
     const build = structuredClone(BUILD.buildOf(p.extra)), book = structuredClone(p.extra.book);
     const w = { book, inv: { ...p.inv }, goods: build.goods, pos: { x: p.x, z: p.z },
-      inOwnPlot: (x, z) => farmZoneOf(room, p, x, z) === "farm", blockedAt: (x, z) => farmBlockedAt(room, p, x, z),
+      inOwnPlot: (x, z) => farmZoneOf(room, p, x, z) === "farm", blockedAt: (x, z) => farmBlockedAt(room, p, x, z), heightAt,
       others: [...room.players.values()].filter((o) => o !== p && o.extra).flatMap((o) => BOOK.footprints(o.extra)) };
     const r = BOOK.handle(msg, w);
     if (!r.ok) return this.result(p, false, r.message, r.code);
     if (!r.silent) {
       p.inv = w.inv; p.extra.build = build; p.extra.book = book;
-      await this.savePlayer(room, p);
+      await this.commit(room, p);
       if (!r.silentMsg) this.result(p, true, r.message);
       this.state(p);
       pushBuild(room, p); room.buildDirty = true;
@@ -1185,17 +1245,16 @@ var GameServer = class {
         p.conn.send(JSON.stringify({ t: "vehres", op: "talk", ok: true, teleport: r.teleport })); return;
       case "veh.close": p.garage = false; this.pushVeh(room, p); return;
       case "veh.buy": case "veh.sell": case "veh.claim": case "veh.park": {
-        const snapMoney = p.money, snapVeh = structuredClone(DL.vehOf(p.extra));
+        const prior = typeof msg.vid === "string" && Object.hasOwn(reg.v, msg.vid) ? structuredClone(reg.v[msg.vid]) : null;
         r = ({ "veh.buy": DL.buy, "veh.sell": DL.sell, "veh.claim": DL.claim, "veh.park": DL.park })[msg.t](ctx, msg);
         if (!r.ok) return bad(r);
         if (r.silent) { this.pushVeh(room, p); this.state(p); return; }        // طلب مكرر: لا شيء يتغير
         if (r.rec) FUEL.ensureFuel(FUEL_CFG, r.rec);                              // كل مركبة جديدة لها خزان بنسبة البداية
-        try { await this.savePlayer(room, p); }
-        catch (e) {                                                              // لم يُحفظ الدفع: نتراجع عن كل شيء
-          p.money = snapMoney; p.extra.veh = snapVeh;
-          if (r.rec && msg.t === "veh.buy") delete reg.v[r.rec.id];
-          console.error("veh save failed", e); return this.result(p, false, "تعذّر الحفظ، لم تتم العملية", "save_failed");
-        }
+        this.onRollback(p, () => {                                               // لم يُحفظ الدفع: نعيد سجل المركبة أيضاً
+          if (msg.t === "veh.buy") delete reg.v[r.rec.id]; else if (prior) reg.v[prior.id] = prior;
+          room.vehDirty = true;
+        });
+        await this.commit(room, p);
         await DL.saveRegistry(this.repo, room);
         if (r.teleport && msg.t === "veh.claim") this.vehTeleport(p, r.teleport);
         this.result(p, true, r.message); this.state(p); this.pushVeh(room, p); this.pushVehNet(room);
@@ -1203,6 +1262,7 @@ var GameServer = class {
       }
       case "veh.enter": {
         if (p.riding) return bad({ message: "انزل من السيارة أولاً", code: "riding" });
+        if (p.extra.farm?.held) return bad({ message: "فك الحبل أولاً قبل القيادة", code: "holding" });
         r = DL.enter(ctx, msg); if (!r.ok) return bad(r);
         p.driving = r.rec.id; p.garage = false; this.vehTeleport(p, r.seat); p.state = "sit";
         FUEL.ensureFuel(FUEL_CFG, r.rec); FUEL.releaseVehicle(this.fuelLocks(room), r.rec.id); if (r.rec.fuel > 0.001) FUEL.engineOn(FUEL_CFG, r.rec, Date.now());      // المحرك يعمل عند الركوب إن وُجد وقود
@@ -1212,18 +1272,18 @@ var GameServer = class {
       case "veh.exit": {
         const rec = p.driving ? reg.v[p.driving] : null; if (!rec) return bad({ message: "لست داخل مركبة", code: "not_driving" });
         r = DL.leave(ctx, rec); p.driving = null; p.state = "idle"; rec.at = Date.now(); FUEL.engineOff(rec, rec.at, 0);
-        this.vehTeleport(p, r.teleport); await DL.saveRegistry(this.repo, room); await this.savePlayer(room, p).catch(() => {});
+        this.vehTeleport(p, r.teleport); await DL.saveRegistry(this.repo, room); await this.savePlayer(room, p).catch((e) => console.error("exit save failed", e));
         this.result(p, true, r.message); this.pushVeh(room, p); this.pushVehNet(room);
         p.conn.send(JSON.stringify({ t: "vehres", op: "exit", ok: true, vid: rec.id, teleport: r.teleport })); return;
       }
       case "veh.lock": {
-        const rec = reg.v[msg.vid];
+        const rec = typeof msg.vid === "string" && Object.hasOwn(reg.v, msg.vid) ? reg.v[msg.vid] : null;
         if (!rec || rec.owner !== p.userId) return bad({ message: "لا تملك هذه المركبة", code: "not_owner" });
         rec.locked = !!msg.on; await DL.saveRegistry(this.repo, room); this.pushVehNet(room);
         return this.result(p, true, rec.locked ? "تم قفل السيارة" : "تم فتح السيارة");
       }
       case "veh.ride": {
-        const rec = reg.v[msg.vid];
+        const rec = typeof msg.vid === "string" && Object.hasOwn(reg.v, msg.vid) ? reg.v[msg.vid] : null;
         if (p.driving || p.riding || !rec || rec.st !== "out" || Math.hypot(p.x - rec.x, p.z - rec.z) > 6) return bad({ message: "لا يمكنك الركوب الآن", code: "no_ride" });
         if (rec.locked) return bad({ message: "السيارة مقفلة", code: "locked" });
         if ([...room.players.values()].some((o) => o.riding === rec.id)) return bad({ message: "المقعد مشغول", code: "seat_taken" });
@@ -1252,11 +1312,11 @@ var GameServer = class {
       case "veh.fuel.close": { if (FUEL.closePump({ locks: this.fuelLocks(room), p })) this.pushVehNet(room); return; }
       case "veh.fuel.buy": {
         const fctx = { ...ctx, fc: FUEL_CFG, dcfg: DEAL_CFG, locks: this.fuelLocks(room), currency: DEAL_CFG.currency };
-        const snapMoney = p.money, snapVeh = structuredClone(DL.vehOf(p.extra)), lockSnap = [...fctx.locks.entries()];
+        const lockSnap = [...fctx.locks.entries()];
         r = FUEL.buyFuel(fctx, msg); if (!r.ok) return bad(r);
         if (r.silent) { this.state(p); return; }
-        try { await this.savePlayer(room, p); }
-        catch (e) { p.money = snapMoney; p.extra.veh = snapVeh; r.rec.fuel = r.undo.prevFuel; fctx.locks.clear(); for (const [k, v] of lockSnap) fctx.locks.set(k, v); console.error("fuel save failed", e); return this.result(p, false, "تعذّر الحفظ، لم تتم العملية", "save_failed"); }
+        this.onRollback(p, () => { r.rec.fuel = r.undo.prevFuel; fctx.locks.clear(); for (const [k, v] of lockSnap) fctx.locks.set(k, v); });
+        await this.commit(room, p);
         room.vehDirty = true; await DL.saveRegistry(this.repo, room);
         this.result(p, true, r.message); this.state(p); this.pushVeh(room, p); this.pushVehNet(room);
         p.conn.send(JSON.stringify({ t: "vehres", op: "fuelbuy", ok: true, vid: r.rec.id, liters: r.liters, cost: r.cost, ...FUEL.fuelView(FUEL_CFG, r.rec) })); return;
@@ -1272,17 +1332,11 @@ var GameServer = class {
   }
   // المنشار يأخذ من اليدين أولاً، ثم من خشب الحقيبة القديم
   async feedFromHands(room, p, msg) {
-    const held = p.extra.logs ?? [], n = held.length, had = p.inv.wood ?? 0;
-    p.inv.wood = had + n;
-    try { await this.buildOp(room, p, msg); }
-    finally {
-      const used = had + n - (p.inv.wood ?? 0), hands = Math.min(n, used), left = had - (used - hands);
-      held.splice(0, hands);
-      if (left > 0) p.inv.wood = left; else delete p.inv.wood;
-      await this.savePlayer(room, p); this.state(p); this.sendLogs(p);
-    }
+    const hands = p.extra.logs ?? [];
+    await this.buildOp(room, p, msg, hands);
+    this.sendLogs(p);
   }
-  async buildOp(room, p, msg) {
+  async buildOp(room, p, msg, hands = []) {
     const now = Date.now();
     const yard = (room.buildYard ??= BUILD.newYard()), stock = (room.buildStock ??= BUILD.newStock());
     if (BUILD.tick(p.extra, now).length) p.dirty = true;                                         // محاكاة المناشير قبل أي عملية
@@ -1291,15 +1345,22 @@ var GameServer = class {
       const k = BUILD.kioskWorld();
       if (Math.hypot(p.x - k.x, p.z - k.z) > BUILD_CFG.site.range) return this.result(p, false, "اقترب من جهاز المتجر لإتمام الشراء", "far");
     }
-    const w = { money: p.money, inv: { ...p.inv }, build: structuredClone(BUILD.buildOf(p.extra)), pos: { x: p.x, z: p.z }, yard,
+    const n = hands.length, had = p.inv.wood ?? 0;       // جذوع اليدين تُضاف لنسخة العمل فقط، لا لحقيبة اللاعب
+    const w = { money: p.money, inv: n ? { ...p.inv, wood: had + n } : { ...p.inv }, build: structuredClone(BUILD.buildOf(p.extra)), pos: { x: p.x, z: p.z }, yard,
       inOwnPlot: (x, z) => farmZoneOf(room, p, x, z) === "farm", blockedAt: (x, z) => farmBlockedAt(room, p, x, z) };
-    const r = BUILD.handle(msg, w, room.market, stock, now);
+    const txStock = { ...stock, take: (id, q) => { stock.take(id, q); this.onRollback(p, () => stock.give(id, q)); } };
+    const r = BUILD.handle(msg, w, this.txMarket(room, p), txStock, now);
     if (!r.ok) { if (r.code === "dup") pushBuild(room, p); return this.result(p, false, r.message, r.code); }
+    if (n) {                                              // المنشار يأخذ من اليدين أولاً ثم من خشب الحقيبة
+      const used = had + n - (w.inv.wood ?? 0), fromHands = Math.min(n, used), left = had - (used - fromHands);
+      p.extra.logs = hands.slice(fromHands);
+      if (left > 0) w.inv.wood = left; else delete w.inv.wood;
+    }
     p.money = w.money; p.inv = w.inv; p.extra.build = w.build;
     yard.sync(BUILD.cfg, p.userId, w.build.goods);
     room.buildDirty = true;
     if (!r.silent) {
-      await this.savePlayer(room, p);
+      await this.commit(room, p);
       this.result(p, true, r.message);
     }
     this.state(p);
@@ -1316,16 +1377,14 @@ var GameServer = class {
       msg = { t: msg.t, act: msg.act, box: msg.box, rid: msg.rid, _veh: rec, _driven: !!(rec && this.vehDriver(room, rec.id)) };
     } else if (msg.t === "store.box") { delete msg._veh; }
     if (msg.t === "store.grab" && p.driving) return this.result(p, false, "انزل من المركبة أولاً");
-    if (msg.t === "veh.enter" && p.extra.farm?.held) return this.result(p, false, "فك الحبل أولاً قبل القيادة");
-    if (msg.t === "veh.sell" && p.extra.farm?.cargo?.[msg.vid]?.length) return this.result(p, false, "أنزل الحيوانات قبل بيع المركبة");
     if (p.extra.logs?.length && /^store\.(chop|shoot|butcher|grab|milk(?!.*sell)|shear)/i.test(msg.t)) return this.result(p, false, "أفلت الجذوع أولاً");
     if (msg.t === "store.chop" || msg.t === "store.takeLog" || msg.t === "store.dropLogs") {
       await ensureTrees(this.repo, room);
-      const r = await treeOp(msg, p, room, { repo: this.repo, trees: TREES, radius: (t) => TREE_INFO[t].radius, addItem });
+      const r = await treeOp(msg, p, room, { undo: (fn) => this.onRollback(p, fn), repo: this.repo, trees: TREES, radius: (t) => TREE_INFO[t].radius, addItem });
       if (!r.ok) return this.result(p, false, r.message);
       if (r.silent) return;
+      if (msg.t !== "store.chop") { await this.commit(room, p); await r.after?.(); this.state(p); this.sendLogs(p); }
       this.result(p, true, r.message);
-      if (msg.t !== "store.chop") { await this.savePlayer(room, p); this.state(p); this.sendLogs(p); }
       for (const o of room.players.values()) o.conn.send(treeMsg(room, r.fell));
       return;
     }
@@ -1333,28 +1392,28 @@ var GameServer = class {
     if (STORE.tick(p.extra, Date.now()).some((e) => !e.t.endsWith("_blocked"))) p.dirty = true;                 // محاكاة الزمن (نمو وتكاثر وبيض) قبل أي عملية
     if (msg.t === "store.debugGrant") { // للاختبارات فقط: لا يعمل إلا مع STORE_DEBUG=1
       if (process.env.STORE_DEBUG !== "1") return this.result(p, false, "\u063A\u064A\u0631 \u0645\u062A\u0627\u062D", "bad_request");
-      if (typeof msg.item === "string" && ITEMS[msg.item] && Number.isInteger(msg.qty) && msg.qty > 0 && msg.qty <= 999 && addItem(p.inv, msg.item, msg.qty)) { await this.savePlayer(room, p); this.state(p); }
+      if (typeof msg.item === "string" && ITEMS[msg.item] && Number.isInteger(msg.qty) && msg.qty > 0 && msg.qty <= 999 && addItem(p.inv, msg.item, msg.qty)) { await this.commit(room, p); this.state(p); }
       return;
     }
     const sellPhysical = msg.t === "store.sellPut" || msg.t === "store.sellRemove";
     if (msg.t === "store.sync") { pushStore(room, p); return; }
     if (sellPhysical ? !inRect(STORE_SELL_RECT, p.x, p.z) : !FARM_OBJ_OPS.has(msg.t) && Math.hypot(p.x - shop.x, p.z - shop.z) > (msg.t === "store.claim" ? 30 : STORE_LAYOUT.range)) return this.result(p, false, sellPhysical ? "\u0627\u0630\u0647\u0628 \u0625\u0644\u0649 \u0645\u0646\u0637\u0642\u0629 \u0627\u0644\u0628\u064A\u0639" : "\u0627\u0628\u062A\u0639\u062F\u062A \u0639\u0646 \u0627\u0644\u0645\u062A\u062C\u0631", "far");
-    const w = { money: p.money, inv: { ...p.inv }, farm: structuredClone(STORE.farmOf(p.extra)), pos: { x: p.x, z: p.z }, zoneOf: (x, z) => farmZoneOf(room, p, x, z), blockedAt: (x, z) => farmBlockedAt(room, p, x, z) };
+    const w = { money: p.money, inv: { ...p.inv }, farm: structuredClone(STORE.farmOf(p.extra)), pos: { x: p.x, z: p.z }, zoneOf: (x, z) => farmZoneOf(room, p, x, z), blockedAt: (x, z) => farmBlockedAt(room, p, x, z), lineBlocked: (a, b) => shotBlocked(room, a, b) };
     if (msg.t === "store.checkout") msg = { ...msg, toPickup: true }; // المشتريات تظهر في منطقة الاستلام
-    const r = STORE.handle(msg, w, shop, room.market);
+    const pourInto = msg.act === "pour" ? msg._veh : null;
+    if (pourInto) { const prior = structuredClone(pourInto); this.onRollback(p, () => Object.assign(pourInto, prior)); }
+    const r = STORE.handle(msg, w, shop, this.txMarket(room, p));
     if (r.ok && r.fx) p.conn.send(JSON.stringify({ t: "fx", ...r.fx }));
     if (/^store\.(box|dropTool|grabTool)$/.test(msg.t)) setTimeout(() => this.sendGround(room), 60);
-    if (msg.act === "pour" && r.ok) await DL.saveRegistry(this.repo, room);
     if (!r.ok) return this.result(p, false, r.message, r.code);
     p.money = w.money;
     p.inv = w.inv;
     p.extra.farm = w.farm;
     if (msg.t === "store.milk" || msg.t === "store.shear") { p.milkUntil = Date.now() + (msg.t === "store.shear" ? 2300 : 1200); p.milkYaw = Number.isFinite(msg.yaw) ? msg.yaw : null; }   // ليرى بقية اللاعبين وضعية الحلب
     if (r.silent && r.dirty) p.dirty = true;
-    if (!r.silent) {
-      await this.savePlayer(room, p);
-      this.result(p, true, r.message);
-    }
+    if (!r.silent || pourInto) await this.commit(room, p);
+    if (pourInto) await DL.saveRegistry(this.repo, room);     // اللاعب أولاً ثم المركبة: لا يتضاعف الوقود
+    if (!r.silent) this.result(p, true, r.message);
     this.state(p);
     p.conn.send(JSON.stringify({ t: "store", shop: shop.id, name: shop.name, ...STORE.listing(shop, w, room.market) }));
     if (room.players.size > 1) pushFarms(room);
@@ -1387,6 +1446,9 @@ var GameServer = class {
       this.state(p);
     } else {
       if (!owner || owner.ownerId !== p.userId) return this.result(p, false, "\u0644\u0633\u062A \u0645\u0627\u0644\u0643 \u0647\u0630\u0647 \u0627\u0644\u0642\u0637\u0639\u0629", "not_owner");
+      const zone = PG_prep(plot);
+      const left = propertyOnPlot({ inside: (x, z) => PG_dist(zone, x, z) === 0, extra: p.extra, geo: BOOK.geo, layout: STORE_LAYOUT });
+      if (left.length) return this.result(p, false, describeProperty(left), "occupied");
       const refund = Math.floor(plot.price * PLOT_SELL_REFUND);
       const save = this.snapshot(p);
       save.data.money = p.money + refund;
@@ -1417,7 +1479,7 @@ var GameServer = class {
   }
   async savePlayer(room, p) {
     p.dirty = false;
-    const snap = this.snapshot(p);
+    const snap = structuredClone(this.snapshot(p));
     p.saving = (p.saving ?? Promise.resolve()).catch(() => {}).then(() => this.repo.savePlayer(room.world.id, p.userId, snap)).catch((e) => { p.dirty = true; throw e; });
     return p.saving;
   }
@@ -1610,26 +1672,6 @@ var WorldService = class {
 
 // server/src/http.ts
 var MIME = { ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".json": "application/json", ".webmanifest": "application/manifest+json", ".svg": "image/svg+xml", ".png": "image/png", ".ico": "image/x-icon", ".jpg": "image/jpeg", ".glb": "model/gltf-binary", ".webp": "image/webp", ".bin": "application/octet-stream", ".r16": "application/octet-stream" };
-var RateLimiter = class {
-  hits = /* @__PURE__ */ new Map();
-  max;
-  windowMs;
-  constructor(max, windowMs) {
-    this.max = max;
-    this.windowMs = windowMs;
-  }
-  allow(key) {
-    const now = Date.now(), arr = (this.hits.get(key) ?? []).filter((t) => now - t < this.windowMs);
-    if (arr.length >= this.max) {
-      this.hits.set(key, arr);
-      return false;
-    }
-    arr.push(now);
-    this.hits.set(key, arr);
-    if (this.hits.size > 5e3) this.hits.clear();
-    return true;
-  }
-};
 function createApp(repo2, game2, staticDir2, opts = {}) {
   const auth = new AuthService(repo2), worlds = new WorldService(repo2);
   const authLimit = new RateLimiter(opts.authAttempts ?? 12, 5 * 60 * 1e3);
@@ -1657,10 +1699,8 @@ function createApp(repo2, game2, staticDir2, opts = {}) {
     });
     req.on("error", bad);
   });
-  const ipOf = (req) => {
-    const f = req.headers["x-forwarded-for"];
-    return (typeof f === "string" ? f.split(",")[0].trim() : req.socket.remoteAddress) ?? "unknown";
-  };
+  const ipOf = (req) => clientIp(req.headers, req.socket.remoteAddress);
+  const failLimit = new RateLimiter(opts.accountFailures ?? 20, 15 * 60 * 1e3);
   const bearer = (req) => {
     const h = req.headers.authorization;
     return h?.startsWith("Bearer ") ? h.slice(7) : null;
@@ -1691,7 +1731,11 @@ function createApp(repo2, game2, staticDir2, opts = {}) {
     if (path === "/api/login" && method === "POST") {
       if (!authLimit.allow("login:" + ipOf(req))) throw new AuthError("rate", "\u0645\u062D\u0627\u0648\u0644\u0627\u062A \u0643\u062B\u064A\u0631\u0629\u060C \u062D\u0627\u0648\u0644 \u0628\u0639\u062F \u0642\u0644\u064A\u0644", 429);
       const b = await readBody(req);
-      return json(res, 200, await auth.login(b.email, b.password));
+      // حد ثانٍ لكل حساب: يبقى فعالاً حتى لو غيّر المهاجم عنوانه
+      const acct = "acct:" + String(b.email ?? "").trim().toLowerCase().slice(0, 254);
+      if (failLimit.full(acct)) throw new AuthError("rate", "محاولات كثيرة، حاول بعد قليل", 429);
+      try { return json(res, 200, await auth.login(b.email, b.password)); }
+      catch (e) { if (e instanceof AuthError) failLimit.allow(acct); throw e; }
     }
     if (path === "/api/logout" && method === "POST") {
       const t = bearer(req);
@@ -1771,7 +1815,7 @@ function createApp(repo2, game2, staticDir2, opts = {}) {
     let rel = normalize(decodeURIComponent(urlPath)).replace(/^(\.\.[/\\])+/, "");
     if (rel === "/" || rel === "\\" || rel === ".") rel = "index.html";
     const file = resolve(join(root, rel));
-    if (!file.startsWith(root) || /\.mjs$/i.test(file) || /(^|[\/\\])(\.|tests[\/\\])/.test(file.slice(root.length))) {
+    if (!isPublicPath(root, file)) {
       res.writeHead(403);
       res.end();
       return;
@@ -1991,8 +2035,7 @@ var PgRepo = class _PgRepo {
       throw new Error("\u062D\u0632\u0645\u0629 pg \u063A\u064A\u0631 \u0645\u062B\u0628\u062A\u0629\u061B \u0627\u062C\u0639\u0644 Build Command \u0641\u064A Render \u0647\u0648: npm install");
     }
     const Pool = (mod.default ?? mod).Pool;
-    const local = /localhost|127\.0\.0\.1/.test(this.url);
-    this.pool = new Pool({ connectionString: this.url, max: 8, ssl: local ? false : { rejectUnauthorized: false } });
+    this.pool = new Pool({ ...dbConfig(this.url), max: 8 });
     await this.pool.query(SCHEMA);
     // world layout v2 (8192x8192): plot ids/positions were regenerated, so old ownership rows are
     // released exactly once (guarded by layout_meta) instead of pointing at different land.
@@ -2145,8 +2188,10 @@ var GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11";
 var MAX_PAYLOAD = 16 * 1024;
 function frame(opcode, payload) {
   const n = payload.length;
-  const head = n < 126 ? Buffer.from([128 | opcode, n]) : n < 65536 ? Buffer.from([128 | opcode, 126, n >> 8, n & 255]) : null;
-  if (!head) throw new Error("payload too large");
+  let head;
+  if (n < 126) head = Buffer.from([128 | opcode, n]);
+  else if (n < 65536) head = Buffer.from([128 | opcode, 126, n >> 8, n & 255]);
+  else { head = Buffer.alloc(10); head[0] = 128 | opcode; head[1] = 127; head.writeBigUInt64BE(BigInt(n), 2); }
   return Buffer.concat([head, payload]);
 }
 var Conn = class {
@@ -2171,7 +2216,9 @@ var Conn = class {
     this.onClose?.();
   }
   send(text) {
-    if (!this.closed) this.socket.write(frame(1, Buffer.from(text)));
+    if (this.closed) return;
+    try { this.socket.write(frame(1, Buffer.from(text))); }
+    catch (e) { console.error("ws send failed", e); }      // خطأ في اتصال واحد لا يُسقط الخادم
   }
   ping() {
     if (!this.closed) this.socket.write(frame(9, Buffer.alloc(0)));

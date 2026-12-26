@@ -47,6 +47,7 @@ export function sellZoneRect(L) {
 }
 export const inRect = (r, x, z) => x >= r.x0 && x <= r.x1 && z >= r.z0 && z <= r.z1;
 
+const MONEY_OPS = new Set(["store.buy", "store.buyAnimal", "store.checkout", "store.sellConfirm", "store.place"]);
 export const STORE_SHOP_ID = "farm"; // نبقي المعرّف القديم لتوافق العميل والحفظ
 export const STORE_NAME = "FARM & ANIMAL SUPPLY STORE";
 
@@ -437,6 +438,7 @@ export function createStoreSystem(d) {
     const rid = msg.rid;
     if (w.farm.hand && (w.inv[w.farm.hand] ?? 0) < 1) w.farm.hand = null;            // الأداة لم تعد معه (وُضعت أو بيعت)
     if (msg.t === "store.hold" && msg.item != null && w.farm.boxes?.some((b) => b.carried)) return fail("hands", "ضع ما تحمله أولاً");
+    if (MONEY_OPS.has(msg.t) && (typeof rid !== "string" || !rid || rid.length > 64)) return fail("bad_request", "طلب غير صالح، حدّث الصفحة");
     switch (msg.t) {
       case "store.hold": {                                                              // إمساك أداة من الحقيبة أو إفلاتها (item: null)
         if (msg.item == null) { const had = w.farm.hand; w.farm.hand = null; return { ok: true, silent: !had, message: had ? `أفلتَّ ${HOLDABLE[had]}` : "" }; }

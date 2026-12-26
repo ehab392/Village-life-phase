@@ -2,7 +2,8 @@
 const off = new Set(); // "u:id" | "w:id"
 export function installAdmin(repo, game, auth) {
   const tries = new Map();
-  const pg = repo.pool, adminEmail = (process.env.ADMIN_EMAIL || "asm915386@gmail.com").trim().toLowerCase();
+  const pg = repo.pool, adminEmail = (process.env.ADMIN_EMAIL || "").trim().toLowerCase();
+  if (!adminEmail) console.warn("تنبيه: ADMIN_EMAIL غير مضبوط، لوحة الإدارة معطّلة");
   const isAdmin = (u) => !!adminEmail && String(u.email).toLowerCase() === adminEmail;
   const seen = new Map(); // آخر نشاط لكل حساب
   let loading;

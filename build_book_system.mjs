@@ -55,6 +55,8 @@ export function createBook(cfg, geo, uid = () => Math.random().toString(36).slic
       }
     }
     if (![s.x, s.y, s.z, s.yaw].every(fin) || Math.abs(s.x) > 5000 || Math.abs(s.z) > 5000 || Math.abs(s.y) > 1000) return fail("bad_request", "طلب غير صحيح");
+    // الارتفاع يقرّره الخادم: نقبل قيمة العميل فقط إن كانت قريبة من الأرض (القطع المتصلة ترث ارتفاع الأم)
+    if (!parent && w.heightAt) { const g = w.heightAt(s.x, s.z); if (Math.abs(s.y - g) > 1.5) s.y = g; }
     s = { x: r3(s.x), y: r3(s.y), z: r3(s.z), yaw: r3(s.yaw) };
     const f = footprint(geo[it.id], s);
     if (!w.pos || distTo(f, w.pos.x, w.pos.z) > L.placeRange) return fail("far", "المكان بعيد عنك");

@@ -28,15 +28,18 @@ export async function treeOp(msg, p, room, d) {
     if (Math.hypot(p.x - l.x, p.z - l.z) > 3) return fail("اقترب من الجذع");
     const held = (p.extra.logs ??= []);
     if (held.length >= 2) return fail("يداك مشغولتان: لا تحمل أكثر من جذعين");
-    held.push(l.s ?? 1); S.logs.splice(i, 1); await save(d.repo, room);
+    held.push(l.s ?? 1); S.logs.splice(i, 1);
+    d.undo?.(() => { S.logs.push(l); save(d.repo, room); });
+    await save(d.repo, room);
     return { ok: true, message: "حملت جذعاً" };
   }
   if (msg.t === "store.dropLogs") {
     const held = p.extra.logs;
     if (!held?.length) return fail("لا تحمل جذوعاً");
-    held.splice(0).forEach((s, n) => S.logs.push({ id: "d:" + randomUUID(), x: +(p.x + 0.5 * n - 0.25).toFixed(2), z: +(p.z + 0.6).toFixed(2), yaw: p.yaw || 0, s }));
-    await save(d.repo, room);
-    return { ok: true, message: "أفلتّ الجذوع" };
+    const ids = new Set();
+    held.splice(0).forEach((s, n) => { const id = "d:" + randomUUID(); ids.add(id); S.logs.push({ id, x: +(p.x + 0.5 * n - 0.25).toFixed(2), z: +(p.z + 0.6).toFixed(2), yaw: p.yaw || 0, s }); });
+    d.undo?.(() => { S.logs = S.logs.filter((l) => !ids.has(l.id)); save(d.repo, room); });
+    return { ok: true, message: "أفلتّ الجذوع", after: () => save(d.repo, room) };   // اللاعب يُحفظ أولاً: لا تتضاعف الجذوع
   }
   const t = msg.tree, i = msg.index, a = d.trees[t];
   if (!Number.isInteger(t) || !Number.isInteger(i) || !a || i < 0 || i * 6 >= a.length) return fail("لا توجد شجرة");

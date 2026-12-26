@@ -2,6 +2,7 @@
 export const GUN = { range: 20, cooldownMs: 500, box: 24, hp: { cow: 4, bull: 5, goat_doe: 2, goat_buck: 2, ewe: 2, ram: 2, hen: 1, rooster: 1 } };
 const MEAT = { cow: ["beef", 8], bull: ["beef", 10], goat_doe: ["goat", 4], goat_buck: ["goat", 4], ewe: ["sheep", 5], ram: ["sheep", 6], hen: ["chicken", 1], rooster: ["chicken", 1] };
 const FACTOR = { early: 0.25, young: 0.5, puberty: 0.75, adult: 1 };
+const AIM_COS = Math.cos(40 * Math.PI / 180);
 const bad = (message) => ({ ok: false, code: "gun", message });
 export function shoot(msg, w, AN, L, now) {
   const f = w.farm, inv = w.inv;
@@ -24,18 +25,21 @@ export function shoot(msg, w, AN, L, now) {
   const rot = (x, z) => ({ x: x * c - z * s, z: x * s + z * c });
   const me = rot(w.pos.x - L.root.x, w.pos.z - L.root.z), dir = rot(msg.dx / len, msg.dz / len), P = L.animalPen;
   let hit = null, best = GUN.range;
+  const blocked = (at) => !!w.lineBlocked?.(w.pos, { x: L.root.x + at.x * c + at.z * s, z: L.root.z - at.x * s + at.z * c });
   // الهدف الذي اختاره اللاعب على شاشته (من حيواناته فقط)، لأنها تتحرك في العرض
   const aimedAt = f.animals.find((a) => a.id === msg.target && GUN.hp[a.type]);
   if (aimedAt) {
     const at = aimedAt.pos ?? { x: P.cols[aimedAt.slot % P.cols.length], z: P.z_first + Math.floor(aimedAt.slot / P.cols.length) * P.z_step };
-    if (Math.hypot(at.x - me.x, at.z - me.z) <= GUN.range * 2) hit = { a: aimedAt, at };
+    // لا نثق بهدف العميل: يجب أن يكون ضمن المدى وفي اتجاه التصويب (الكاميرا خلف اللاعب لذا نسمح بمخروط)
+    const x = at.x - me.x, z = at.z - me.z, dist = Math.hypot(x, z), along = x * dir.x + z * dir.z, side = Math.abs(x * dir.z - z * dir.x);
+    if (dist <= GUN.range && (dist < 1 || (along > 0 && (along / dist >= AIM_COS || side <= 1.5))) && !blocked(at)) hit = { a: aimedAt, at };
   }
   for (const a of hit ? [] : f.animals) {
     if (!GUN.hp[a.type]) continue;
     const at = a.pos ?? { x: P.cols[a.slot % P.cols.length], z: P.z_first + Math.floor(a.slot / P.cols.length) * P.z_step };
     const x = at.x - me.x, z = at.z - me.z, along = x * dir.x + z * dir.z, side = Math.abs(x * dir.z - z * dir.x);
     const radius = (a.type === "cow" || a.type === "bull" ? 0.9 : GUN.hp[a.type] === 2 ? 0.6 : 0.35) + (a.pos ? 0 : 0.8); // الحيوان يتجول حول موضعه
-    if (along > 0 && along < best && side <= radius) { best = along; hit = { a, at }; }
+    if (along > 0 && along < best && side <= radius && !blocked(at)) { best = along; hit = { a, at }; }
   }
   const left = `الذخيرة: ${(inv.ammo ?? 0) + GUN.box * (inv.ammo_box ?? 0)}`;
   if (!hit) return { ok: true, silent: true, dirty: true };

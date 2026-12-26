@@ -453,7 +453,7 @@ export function createBuildSystem(d) {
   function handle(msg, w, market, stock, now = clock()) {
     switch (msg.t) {
       case "build.sync": return { ok: true, silent: true };
-      case "build.checkout": return checkout(w, msg.lines, market, stock, msg.rid);
+      case "build.checkout": return typeof msg.rid === "string" && msg.rid && msg.rid.length <= 64 ? checkout(w, msg.lines, market, stock, msg.rid) : fail("bad_request", "طلب غير صالح، حدّث الصفحة");
       case "build.pickup": return typeof msg.id === "string" ? pickup(w, msg.id) : fail("bad_request", "طلب غير صحيح");
       case "build.drop": return drop(w, typeof msg.id === "string" ? msg.id : null, Number(msg.x), Number(msg.z), Number(msg.yaw), msg.box === true);
       case "build.stow": return typeof msg.id === "string" ? stow(w, msg.id) : fail("bad_request", "طلب غير صحيح");

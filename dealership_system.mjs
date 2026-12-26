@@ -204,7 +204,8 @@ export function sell(ctx, msg) {
   if (ctx.driverOf(rec.id)) return fail("in_use", "المركبة قيد الاستخدام");
   if (!inGarageZone(cfg, p)) return fail("not_in_showroom", "ادخل صالة العرض أولاً");
   if (rec.st === "out") { const lw = cfg.derived.garage; if (Math.hypot(rec.x - lw.x, rec.z - lw.z) > cfg.site.dealerRadius) return fail("too_far", "أعد المركبة إلى المعرض لبيعها"); }
-  if (rec.cargo?.length) return fail("has_cargo", "أفرغ حمولة المركبة أولاً");
+  // الحيوانات المحمّلة محفوظة في مزرعة اللاعب (farm.cargo) لا في سجل المركبة
+  if (rec.cargo?.length || p.extra.farm?.cargo?.[rec.id]?.length) return fail("has_cargo", "أنزل الحيوانات قبل بيع المركبة");
   const gain = Math.floor(spec.price * cfg.site.sellRatio);
   if (p.money + gain > ctx.maxMoney) return fail("max_money", "تجاوزت الحد الأقصى للرصيد");
   p.money += gain; delete v.owned[rec.type]; v.rids.push(rid); if (v.rids.length > MAX_RIDS) v.rids.splice(0, v.rids.length - MAX_RIDS);

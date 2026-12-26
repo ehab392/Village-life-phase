@@ -163,7 +163,7 @@ await test("المتجر القديم (shop.open/buy) ما زال يعمل كم�
   let shop; const n = c2.msgs.length; c2.send({ t: "shop.open", shop: "farm" }); await sleep(400);
   shop = c2.msgs.slice(n).find((m) => m.t === "shop"); assert.ok(shop, "no shop msg");
   assert.ok(shop.sells.some((s) => s.id === "axe")); assert.ok(!shop.sells.some((s) => s.id === "feed_bag"), "legacy listing must not expose new ids");
-  const r = await c2.op({ t: "buy", shop: "farm", item: "seed_wheat", qty: 5 }); assert.ok(r.ok, r.message);
+  const r = await c2.op({ t: "buy", shop: "farm", item: "seed_wheat", qty: 5, rid: "legacy-1" }); assert.ok(r.ok, r.message);
 });
 await test("بوابة الحظيرة مفتوحة: يدخلها اللاعب بلا تصحيح", async () => {
   await c2.walkPath([W(DOOR, 0.6), W(DOOR, 3.4), W(DOOR, 14), W(6, 14), W(6, 2.2)]); c2.corrections = 0;
