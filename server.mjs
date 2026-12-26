@@ -14,7 +14,7 @@ import { propertyOnPlot, describeProperty } from "./plot_property.mjs";
 import { isPublicPath } from "./static_guard.mjs";
 import { clientIp, RateLimiter } from "./net_guard.mjs";
 import { dbConfig } from "./db_ssl.mjs";
-import { inWall, solidSites, crossesWall } from "./book_collision.mjs";
+import { inWall, solidSites, crossesWall, inFootprint } from "./book_collision.mjs";
 import * as FUEL from "./fuel_system.mjs";
 import { createStoreSystem, STORE_SHOP_ID, loadAnimalConfig, loadLayout, worldOf, buildColliders, sellZoneRect, inRect } from "./store_system.mjs";
 var SESSION_MS = 30 * 24 * 3600 * 1e3;
@@ -881,7 +881,7 @@ var GameServer = class {
   constructor(repo2, auth) {
     this.repo = repo2;
     this.auth = auth;
-    this.timers.push(setInterval(() => { try { this.broadcastSnaps(); } catch (e) { console.error("snap failed", e); } }, SNAP_MS), setInterval(() => { for (const room of this.rooms.values()) { try { this.vehTick(room); } catch (e) { console.error("veh tick failed", e); } } }, DEAL_CFG.net.snapMs), setInterval(() => void this.saveAll(), SAVE_MS), setInterval(() => { for (const room of this.rooms.values()) { try { buildTickRoom(room); } catch (e) { console.error("build tick failed", e); } } }, Number(process.env.BUILD_TICK_MS) || 1000), setInterval(() => { for (const room of this.rooms.values()) { try { animalTick(room); if (regrow(this.repo, room, (x, z) => farmBlockedAt(room, null, x, z))) this.sendAll(room, JSON.parse(treeMsg(room))); } catch (e) { console.error("animal tick failed", e); } } }, Number(process.env.ANIMAL_TICK_MS) || 30000));
+    this.timers.push(setInterval(() => { try { this.broadcastSnaps(); } catch (e) { console.error("snap failed", e); } }, SNAP_MS), setInterval(() => { for (const room of this.rooms.values()) { try { this.vehTick(room); } catch (e) { console.error("veh tick failed", e); } } }, DEAL_CFG.net.snapMs), setInterval(() => void this.saveAll(), SAVE_MS), setInterval(() => { for (const room of this.rooms.values()) { try { buildTickRoom(room); } catch (e) { console.error("build tick failed", e); } } }, Number(process.env.BUILD_TICK_MS) || 1000), setInterval(() => { for (const room of this.rooms.values()) { try { animalTick(room); if (regrow(this.repo, room, (x, z) => farmBlockedAt(room, null, x, z) || inFootprint(room.players.values(), BOOK.geo, x, z))) this.sendAll(room, JSON.parse(treeMsg(room))); } catch (e) { console.error("animal tick failed", e); } } }, Number(process.env.ANIMAL_TICK_MS) || 30000));
     for (const t of this.timers) t.unref();
   }
   online(worldId) {
@@ -1051,8 +1051,9 @@ var GameServer = class {
     const now = Date.now();
     p.tokens = Math.min(60, p.tokens + (now - p.lastRefill) / 1e3 * 40);
     p.lastRefill = now;
-    if (p.tokens < 1) return;
-    p.tokens -= 1;
+    if (p.tokens >= 1) p.tokens -= 1;
+    else if ((msg.t === "session.leave" || msg.t === "veh.exit") && now - (p.lastUrgent ?? 0) > 1000) p.lastUrgent = now;   // الخروج لا يُسقط
+    else return;
     if (msg.t === "shop.open" || msg.t === "buy" || msg.t === "sell" || msg.t === "plot.buy" || msg.t === "plot.sell" || typeof msg.t === "string" && (msg.t.startsWith("store.") || msg.t.startsWith("build.") || msg.t.startsWith("book.") || msg.t.startsWith("veh."))) {
       p.chain = p.chain.then(() => this.economyOp(room, p, msg)).catch((e) => console.error("economy error", e));
       return;
@@ -1489,7 +1490,10 @@ var GameServer = class {
     return { x: p.x, y: p.y, z: p.z, yaw: p.yaw, data: { ...p.extra, money: p.money, inv: p.inv }, updatedAt: Date.now() };
   }
   async saveAll() {
-    for (const room of this.rooms.values()) for (const p of room.players.values()) if (p.dirty) await this.savePlayer(room, p).catch((e) => console.error("save failed", e));
+    const todo = [];
+    for (const room of this.rooms.values()) for (const p of room.players.values()) if (p.dirty) todo.push([room, p]);
+    for (let i = 0; i < todo.length; i += 6)          // دفعات متوازية (أقل من سعة مجمّع الاتصالات 8)
+      await Promise.all(todo.slice(i, i + 6).map(([room, p]) => this.savePlayer(room, p).catch((e) => console.error("save failed", e))));
   }
   leaving = /* @__PURE__ */ new Map();
   async leave(room, p) {
@@ -1805,7 +1809,9 @@ function createApp(repo2, game2, staticDir2, opts = {}) {
     const c = GZ_CACHE.get(file);
     if (c && c.sig === sig) return c.buf;
     const buf = gzipSync(data, { level: 6 });
-    GZ_CACHE.set(file, { sig, buf });
+    GZ_CACHE.delete(file); GZ_CACHE.set(file, { sig, buf });
+    let total = 0; for (const e of GZ_CACHE.values()) total += e.buf.length;
+    for (const [k, e] of GZ_CACHE) { if (total <= 64 * 1024 * 1024) break; GZ_CACHE.delete(k); total -= e.buf.length; }   // سقف 64MB
     return buf;
   }
   async function serveStatic(res, urlPath, req) {

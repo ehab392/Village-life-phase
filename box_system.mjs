@@ -74,10 +74,13 @@ export function boxOp(msg, w, L, now, uuid) {
     if (msg.act === "fill") {
       const st = FUEL.station.root;
       if (!b.carried || Math.hypot(w.pos.x - st.x, w.pos.z - st.z) > FUEL.rules.playerRange) return bad("احمل الجركل واذهب إلى المحطة");
-      const price = FUEL.prices[JERRY.fuelType], n = Math.min(k.cap - liters, Math.floor(w.money / price));
+      const type = msg.fuel === undefined ? JERRY.fuelType : msg.fuel;       // الجركل يأخذ نوع ما يُعبّأ فيه
+      if (!Object.hasOwn(FUEL.prices, type)) return bad("نوع وقود غير معروف");
+      if (liters > 0.05 && (b.fuel ?? JERRY.fuelType) !== type) return bad(`في الجركل ${FUEL.fuelNames[b.fuel ?? JERRY.fuelType]}: أفرغه أولاً`);
+      const price = FUEL.prices[type], n = Math.min(k.cap - liters, Math.floor(w.money / price));
       if (n <= 0) return bad(liters >= k.cap ? "الجركل ممتلئ" : "المال لا يكفي");
-      w.money -= Math.ceil(n * price); b.liters = +(liters + n).toFixed(1);
-      return ok(`عبأت ${n.toFixed(1)} لتر`);
+      w.money -= Math.ceil(n * price); b.liters = +(liters + n).toFixed(1); b.fuel = type;
+      return ok(`عبأت ${n.toFixed(1)} لتر ${FUEL.fuelNames[type]}`);
     }
     if (msg.act === "pour") {
       const rec = msg._veh;
@@ -85,7 +88,7 @@ export function boxOp(msg, w, L, now, uuid) {
       if (Math.hypot(w.pos.x - rec.x, w.pos.z - rec.z) > 6) return bad("اقترب من المركبة");
       if (msg._driven || rec.eng) return bad("أطفئ المحرك أولاً");
       const spec = FUEL.vehicles[rec.type];
-      if (spec?.fuelType !== JERRY.fuelType) return bad("نوع الوقود غير متوافق");
+      if (spec?.fuelType !== (b.fuel ?? JERRY.fuelType)) return bad("نوع الوقود غير متوافق");
       const n = Math.min(JERRY.pourStep, liters, spec.tank - (rec.fuel ?? 0));
       if (!(n > 0.05)) return bad(liters <= 0 ? "الجركل فارغ" : "الخزان ممتلئ");
       rec.fuel = +((rec.fuel ?? 0) + n).toFixed(2); b.liters = +(liters - n).toFixed(2);

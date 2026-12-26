@@ -219,7 +219,7 @@ body:has(#touch-ui:not([hidden])) #hud-debug { top: calc(clamp(44px, 8.5vmin, 54
 <script src="milk_client.js?v=20"></script><script src="shear_client.js?v=23"></script><script src="hand_client.js?v=56"></script><script src="tap_client.js?v=24"></script><script src="controls_client.js?v=22"></script>
 <script src="build_store_config.js?v=2"></script><script src="build_store_client.js?v=64"></script>
 <script src="plot_sign.js?v=1"></script>
-  <script src="build_book_client.js?v=2"></script>
+  <script src="build_book_client.js?v=3"></script>
 <script src="dealership_config.js?v=2"></script>
 <script src="dealership_client.js?v=39"></script>
 <script src="fuel_config.js?v=1"></script>
@@ -554,11 +554,11 @@ pos ${c.pos.x.toFixed(0)}, ${c.pos.y.toFixed(1)}, ${c.pos.z.toFixed(0)} (ground 
 state ${c.state}  ${c.thirdPerson?"3rd":"1st"}  online ${f?E.count+1:"offline"}`)}};requestAnimationFrame(Me),B.showStart(()=>{w=!0,M=performance.now(),x.lockPointer()}),gt.addEventListener("click",()=>{w&&!x.locked&&!l.modalOpen&&x.lockPointer()}),document.addEventListener("visibilitychange",()=>{M=performance.now()})}Qo().catch(s=>{console.error(s),B.showLoading(""),B.showError("\u062D\u062F\u062B \u062E\u0637\u0623 \u0623\u062B\u0646\u0627\u0621 \u0627\u0644\u062A\u0634\u063A\u064A\u0644: "+(s instanceof Error?s.message:String(s)))});})();
 </script>
 <script src="admin_client.js?v=15"></script>
-<script src="pistol_client.js?v=57"></script>
+<script src="pistol_client.js?v=58"></script>
 <script src="wheel_client.js?v=5"></script>
 <script src="cargo_client.js?v=3"></script>
 <script src="pickup_client.js?v=3"></script>
 <script src="place_client.js?v=61"></script>
-<script src="box_client.js?v=61"></script>
+<script src="box_client.js?v=62"></script>
 </body>
 </html>

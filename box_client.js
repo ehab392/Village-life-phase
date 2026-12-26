@@ -82,8 +82,8 @@
         info.textContent = `البيض: ${b.items.length} / 40 — المتبقي ${40 - b.items.length}` + (b.carried ? " | المس بيضة لإضافتها" : "");
         if (b.items.length) { add("أخرج بيضة", { act: "out", box: id }); add("تفريغ", { act: "empty", box: id }); }
       } else {
-        info.textContent = `الجركل: ${b.liters || 0} لتر`;
-        if (b.carried) { add("عبّئ من المحطة", { act: "fill", box: id }); if (car) add("صبّ 5 لتر في السيارة", { act: "pour", box: id, vid: car }); }
+        info.textContent = `الجركل: ${b.liters || 0} لتر` + (b.liters ? (b.fuel === "diesel" ? " ديزل" : " بنزين") : "");
+        if (b.carried) { add("عبّئ بنزين", { act: "fill", box: id, fuel: "gasoline" }); add("عبّئ ديزل", { act: "fill", box: id, fuel: "diesel" }); if (car) add("صبّ 5 لتر في السيارة", { act: "pour", box: id, vid: car }); }
       }
       return;
     }

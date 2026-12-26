@@ -19,6 +19,17 @@ export function solidSites(players, geo, a, b) {
   return out;
 }
 
+// هل النقطة داخل مساحة أي مبنى أو مخطط (لمنع نمو الأشجار فيه)
+export function inFootprint(players, geo, x, z, margin = 0.6) {
+  for (const p of players) for (const s of p.extra?.book?.sites ?? []) {
+    const g = geo[s.item];
+    if (!g) continue;
+    const dx = x - s.x, dz = z - s.z, c = Math.cos(s.yaw), sn = Math.sin(s.yaw), lx = dx * c - dz * sn, lz = dx * sn + dz * c;
+    if (lx >= g.min[0] - margin && lx <= g.max[0] + margin && lz >= g.min[2] - margin && lz <= g.max[2] + margin) return true;
+  }
+  return false;
+}
+
 // هل تدخل الحركة a→b في جدار من خارجه؟
 export function crossesWall(sites, a, b) {
   const len = Math.hypot(b.x - a.x, b.z - a.z), steps = Math.max(1, Math.ceil(len / 0.05));
