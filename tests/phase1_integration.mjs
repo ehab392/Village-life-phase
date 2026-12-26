@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import assert from "node:assert/strict";
 import * as DL from "../dealership_system.mjs";
+import { loadFuelConfig } from "../fuel_system.mjs";
 
 const root = new URL("..", import.meta.url).pathname, tmp = mkdtempSync(join(tmpdir(), "p1-"));
 const FAIL = join(tmp, "fail"), SEED = join(tmp, "seed.json"), copy = join(root, `_p1_server_${process.pid}.mjs`);
@@ -14,7 +15,11 @@ assert.equal(src.split(mark).length, 2);
 writeFileSync(copy, src.replace(mark, `{ repo = new MemoryRepo();
   const save = repo.savePlayer.bind(repo), load = repo.loadPlayer.bind(repo);
   repo.savePlayer = async (...a) => { if (existsSync(process.env.T_FAIL)) throw new Error("db down (test)"); return save(...a); };
-  repo.loadPlayer = async (...a) => existsSync(process.env.T_SEED) ? JSON.parse(readFileSync(process.env.T_SEED, "utf8")) : load(...a); }`));
+  repo.loadPlayer = async (...a) => {
+    if (!existsSync(process.env.T_SEED)) return load(...a);
+    const seed = JSON.parse(readFileSync(process.env.T_SEED, "utf8"));
+    for (const body of seed.vehPatch ? repo.vehStore?.values() ?? [] : []) for (const [id, patch] of Object.entries(seed.vehPatch)) if (body.v[id]) Object.assign(body.v[id], patch);
+    return seed; }; }`));
 const port = 19200 + Math.floor(Math.random() * 500), base = `http://127.0.0.1:${port}`;
 const env = { ...process.env, PORT: String(port), DATABASE_URL: "", T_FAIL: FAIL, T_SEED: SEED }; delete env.ADMIN_EMAIL; delete env.RENDER;
 const srv = spawn("node", [copy], { cwd: root, env });
@@ -29,15 +34,15 @@ const api = async (p, body, tok, method = "POST") => {
   return { s: r.status, j: await r.json().catch(() => null) };
 };
 const appearance = { shirt: "#aa3333", pants: "#223344", skin: "#e0b090" };
-const reg = await api("/api/register", { email: "asm915386@gmail.com", password: "Passw0rd!xyz", name: "Tester", appearance });
+const reg = await api("/api/register", { email: "old-default@example.com", password: "Passw0rd!xyz", name: "Tester", appearance });
 const tok = reg.j.token ?? reg.j.session?.token;
 const worldId = (await api("/api/worlds", { name: "world-one", privacy: "invite" }, tok)).j.world.id;
 
 let c = null;
 const fail = (on) => on ? writeFileSync(FAIL, "1") : existsSync(FAIL) && unlinkSync(FAIL);
-async function join_(x, z, data = {}) {          // اتصال جديد بحالة مزروعة
+async function join_(x, z, data = {}, vehPatch) {          // اتصال جديد بحالة مزروعة
   if (c) { c.ws.close(); await sleep(500); }
-  writeFileSync(SEED, JSON.stringify({ x, y: 0, z, yaw: 0, data: { worldVersion: 3, money: 10000, inv: {}, ...data } }));
+  writeFileSync(SEED, JSON.stringify({ vehPatch, x, y: 0, z, yaw: 0, data: { worldVersion: 3, money: 10000, inv: {}, ...data } }));
   c = { msgs: [], results: [] };
   c.ws = new WebSocket(`ws://127.0.0.1:${port}/ws`);
   c.ws.onmessage = (e) => { const m = JSON.parse(e.data); c.msgs.push(m);
@@ -56,7 +61,8 @@ let pass = 0, fails = 0;
 const test = async (name, fn) => { try { await fn(); pass++; console.log("  ✓", name); } catch (e) { fails++; console.log("  ✗", name, "\n    ", e.message); } finally { fail(false); } };
 const rid = (() => { let i = 0; return () => "test-rid-" + ++i; })();
 
-await test("البريد الذي كان مكتوباً في الكود لم يعد مديراً", async () => {
+await test("لا بريد مدير مكتوباً في الكود، وبدون ADMIN_EMAIL لا مدير", async () => {
+  assert.ok(!/@gmail\.com/.test(readFileSync(join(root, "admin_system.mjs"), "utf8")));
   const r = await api("/api/admin/list", null, tok, "GET");
   assert.ok(r.s >= 400 && !r.j?.users, "admin list " + r.s);
 });
@@ -150,6 +156,63 @@ await test("الأرض: لا تُباع وعليها ممتلكات، وتُبا
   r = await op({ t: "plot.sell", id: p1.id }); assert.equal(r.code, "occupied", JSON.stringify(r)); assert.equal(c.money, 100);
   await join_(p1.cx, p1.cz, { money: 100 });
   r = await op({ t: "plot.sell", id: p1.id }); assert.ok(r.ok, r.message); assert.equal(c.money, 100 + Math.floor(p1.price * 0.7));
+});
+await test("ADMIN_EMAIL: صاحب البريد وحده يصل إلى لوحة الإدارة", async () => {
+  const p2 = port + 600, url = `http://127.0.0.1:${p2}`;
+  const s2 = spawn("node", ["server.mjs"], { cwd: root, env: { ...env, PORT: String(p2), ADMIN_EMAIL: " Boss@Example.com " }, stdio: "ignore" });
+  try {
+    for (let i = 0; i < 100 && !(await fetch(url + "/health").catch(() => null)); i++) await sleep(100);
+    const make = async (email) => (await (await fetch(url + "/api/register", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ email, password: "Passw0rd!xyz", name: "N" + email.slice(0, 4), appearance }) })).json());
+    const list = async (u) => (await fetch(url + "/api/admin/list", { headers: { authorization: "Bearer " + (u.token ?? u.session?.token) } })).status;
+    assert.equal(await list(await make("boss@example.com")), 200);
+    assert.equal(await list(await make("other@example.com")), 403);
+  } finally { s2.kill(); }
+});
+await test("رفع الجذع: فشل الحفظ يعيده إلى الأرض", async () => {
+  await join_(210, -60, { logs: [1] }); assert.ok((await op({ t: "store.dropLogs" })).ok);
+  const log = c.trees.logs.at(-1), count = c.trees.logs.length;
+  fail(true); const r = await op({ t: "store.takeLog", log: log.id }); assert.equal(r.code, "save_failed", JSON.stringify(r));
+  assert.equal(c.logs.length, 0); assert.equal(c.trees.logs.length, count);
+  fail(false); assert.ok((await op({ t: "store.takeLog", log: log.id })).ok); assert.equal(c.logs.length, 1);
+});
+const fc = loadFuelConfig(join(root, "fuel_config.json"), join(root, "fuel_layout.json"), cfg), pump = fc.derived.pumps.find((x) => x.fuel === "gasoline");
+const parked = () => ({ [vid]: { st: "out", x: pump.x + 2.2, z: pump.z, y: 0, yaw: 0, fuel: 5, eng: 0, sp: 0 } });
+const fuelNow = () => c.veh?.mine?.find?.((v) => v.id === vid)?.fuel ?? c.net?.find((v) => v.id === vid)?.fuel;
+await test("وقود المحطة: فشل الحفظ لا يخصم ولا يعبئ", async () => {
+  await join_(pump.x + 2.2, pump.z + 2, owned(), parked());
+  let r = await op({ t: "veh.fuel.open", pump: pump.id, vid }); c.ws.send(JSON.stringify({ t: "veh.fuel.open", pump: pump.id, vid })); await sleep(300);
+  const req = { t: "veh.fuel.buy", pump: pump.id, liters: 5, rid: rid() };
+  fail(true); r = await op(req); assert.equal(r?.code, "save_failed", JSON.stringify(r)); assert.equal(c.money, 1000);
+  fail(false); c.ws.send(JSON.stringify({ t: "veh.fuel.open", pump: pump.id, vid })); await sleep(300);
+  r = await op(req); assert.ok(r.ok, r.message); assert.ok(c.money < 1000);
+});
+await test("الجركل: فشل الحفظ لا يضاعف الوقود", async () => {
+  const can = { boxes: [{ id: "j1", type: "jerrycan", carried: true, liters: 10, items: [], x: 0, z: 0 }] };
+  await join_(pump.x + 2.2, pump.z + 2, { ...owned(), farm: can }, parked());
+  const req = { t: "store.box", act: "pour", box: "j1", vid, rid: rid() };
+  fail(true); let r = await op(req); assert.equal(r.code, "save_failed", JSON.stringify(r));
+  fail(false); r = await op(req); assert.ok(r.ok, r.message);
+  assert.match(r.message, /الجركل 5 .*الخزان 10 /);    // 10→5 في الجركل و5→10 في الخزان: لم تُحتسب المحاولة الفاشلة
+});
+await test("الرصاصة لا تخترق جدار المتجر", async () => {
+  const L = JSON.parse(readFileSync(join(root, "store_layout.json"), "utf8")), at = (lx, lz) => [L.root.x + lz, L.root.z - lx];
+  const hen = { id: "h1", type: "hen", where: "farm", slot: 0, bornAt: 1, health: 100, hunger: 100, thirst: 100, pos: { x: 8.5, z: -2 } };
+  const farm = () => ({ hand: "pistol", animals: [hen], meat: [] }), inv = { pistol: 1, ammo_box: 1 };
+  const shot = () => ({ t: "store.shoot", target: "h1", dx: 0, dz: -1, rid: rid() });
+  await join_(...at(2, -2), { inv, farm: farm() });
+  assert.equal(await op(shot()), null, "من داخل المتجر يحجبها الجدار");
+  await join_(...at(5.5, -2), { inv, farm: farm() });
+  const r = await op(shot()); assert.ok(r?.ok, "من خارج الحظيرة عبر السياج يجب أن تصيب: " + JSON.stringify(r));
+});
+await test("ارتفاع المبنى يقرّره الخادم", async () => {
+  await join_(p1.cx, p1.cz);
+  assert.ok((await op({ t: "plot.buy", id: p1.id })).ok);
+  const items = JSON.parse(readFileSync(join(root, "build_book_config.json"), "utf8")).items;
+  let placed = null;
+  for (const it of items) { await op({ t: "book.place", item: it.id, x: p1.cx + 4, y: 900, z: p1.cz + 4, yaw: 0 });
+    placed = c.msgs.findLast((m) => m.t === "book")?.sites?.[0]; if (placed) break; }
+  assert.ok(placed, "لم يوضع أي مبنى: " + JSON.stringify(c.results.at(-1)));
+  assert.ok(placed.y < 200, "y=" + placed.y);
 });
 console.log(`\n${pass} passed, ${fails} failed`);
 if (fails) console.log(log.slice(-3000));

@@ -554,16 +554,18 @@ function pushOutOfCircle(p, cx, cz, rad) {
   p.x = cx + dx / d * min;
   p.z = cz + dz / d * min;
 }
+// الجدران العالية فقط: سياج الحظيرة والرفوف لا تحجب الرصاص
 // هل يقطع جدارٌ (متجر/منزل/مبنى مكتمل) خط الرصاصة؟ إحداثيات عالمية.
 function shotBlocked(room, a, b) {
   const len = Math.hypot(b.x - a.x, b.z - a.z), solid = [];
+  const walls = STORE_COLLIDERS.filter((c) => /^(wall_|front_|partition_)/.test(c.name));
   for (const q of room.players.values()) for (const s of q.extra?.book?.sites ?? []) {
     const g = BOOK.geo[s.item];
     if (s.done && g && !BOOK.cfg.items.find((i) => i.id === s.item)?.tags?.includes("fence")) solid.push({ s, g });
   }
   for (let d = 0.5; d < len - 0.5; d += 0.2) {
     const x = a.x + (b.x - a.x) * d / len, z = a.z + (b.z - a.z) * d / len;
-    for (const c of STORE_COLLIDERS) if (Math.abs(x - c.x) <= c.hw && Math.abs(z - c.z) <= c.hd) return true;
+    for (const c of walls) if (Math.abs(x - c.x) <= c.hw && Math.abs(z - c.z) <= c.hd) return true;
     for (const h of houses) { const q = { x, z }; pushOutOfHouse(q, h, 0); if (q.x !== x || q.z !== z) return true; }
     for (const { s, g } of solid) {
       const dx = x - s.x, dz = z - s.z, c = Math.cos(s.yaw), sn = Math.sin(s.yaw), lx = dx * c - dz * sn, lz = dx * sn + dz * c;
@@ -1400,7 +1402,7 @@ var GameServer = class {
     if (sellPhysical ? !inRect(STORE_SELL_RECT, p.x, p.z) : !FARM_OBJ_OPS.has(msg.t) && Math.hypot(p.x - shop.x, p.z - shop.z) > (msg.t === "store.claim" ? 30 : STORE_LAYOUT.range)) return this.result(p, false, sellPhysical ? "\u0627\u0630\u0647\u0628 \u0625\u0644\u0649 \u0645\u0646\u0637\u0642\u0629 \u0627\u0644\u0628\u064A\u0639" : "\u0627\u0628\u062A\u0639\u062F\u062A \u0639\u0646 \u0627\u0644\u0645\u062A\u062C\u0631", "far");
     const w = { money: p.money, inv: { ...p.inv }, farm: structuredClone(STORE.farmOf(p.extra)), pos: { x: p.x, z: p.z }, zoneOf: (x, z) => farmZoneOf(room, p, x, z), blockedAt: (x, z) => farmBlockedAt(room, p, x, z), lineBlocked: (a, b) => shotBlocked(room, a, b) };
     if (msg.t === "store.checkout") msg = { ...msg, toPickup: true }; // المشتريات تظهر في منطقة الاستلام
-    const pourInto = msg.act === "pour" ? msg._veh : null;
+    const pourInto = msg.t === "store.box" && msg.act === "pour" ? msg._veh : null;
     if (pourInto) { const prior = structuredClone(pourInto); this.onRollback(p, () => Object.assign(pourInto, prior)); }
     const r = STORE.handle(msg, w, shop, this.txMarket(room, p));
     if (r.ok && r.fx) p.conn.send(JSON.stringify({ t: "fx", ...r.fx }));
