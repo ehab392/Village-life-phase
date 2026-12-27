@@ -128,7 +128,7 @@
       const blob = new Blob([g.bin.slice(start, start + bv.byteLength)], { type: img.mimeType || "image/png" });
       const el = new Image();
       el.src = URL.createObjectURL(blob);
-      await el.decode();
+      try { await el.decode(); } finally { URL.revokeObjectURL(el.src); }      // لا يبقى الملف محجوزاً في الذاكرة
       const t = new THREE.Texture(el);
       t.flipY = false; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 4; t.needsUpdate = true;
       return t;

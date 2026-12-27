@@ -247,6 +247,16 @@ await test("الخادم يمنع اختراق جدار مبنى مكتمل وي
   assert.equal(await move(start.x, start.z), false);
   assert.equal(await move(start.x, z - hd - 0.3), true, "عبور الجدار يُصحَّح");
 });
+await test("الملف الذي لم يتغير لا يُعاد تنزيله (304)", async () => {
+  for (const p of ["/store_client.js", "/store_assets/animals/ewe.glb"]) {
+    const first = await fetch(base + p), tag = first.headers.get("etag"), size = (await first.arrayBuffer()).byteLength;
+    assert.ok(tag && size > 1000, p);
+    const again = await fetch(base + p, { headers: { "if-none-match": tag } });
+    assert.equal(again.status, 304, p); assert.equal((await again.arrayBuffer()).byteLength, 0);
+    assert.equal((await fetch(base + p, { headers: { "if-none-match": 'W/"old"' } })).status, 200);
+  }
+  assert.equal((await fetch(base + "/server.mjs", { headers: { "if-none-match": "*" } })).status, 403);
+});
 console.log(`\n${pass} passed, ${fails} failed`);
 if (fails) console.log(log.slice(-3000));
 c?.ws.close(); done(); process.exit(fails ? 1 : 0);

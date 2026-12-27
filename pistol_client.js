@@ -6,10 +6,11 @@
   const fire = make("right:130px;bottom:calc(20px + env(safe-area-inset-bottom,0px));padding:16px 20px;border-radius:50px;background:#a22;color:#fff;font:bold 16px Tahoma;direction:rtl;user-select:none;touch-action:none");
   let last = 0, audio;
   function bang() {
+    const sf = window.PG_SFX; if (sf && !sf.on) return;          // يحترم كتم الصوت ومستواه
     audio ??= new (window.AudioContext || window.webkitAudioContext)();
     const b = audio.createBuffer(1, audio.sampleRate * 0.15, audio.sampleRate), d = b.getChannelData(0);
     for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / d.length, 4);
-    const s = audio.createBufferSource(); s.buffer = b; s.connect(audio.destination); s.start();
+    const s = audio.createBufferSource(); s.buffer = b; const g = audio.createGain(); g.gain.value = sf ? sf.vol : 1; s.connect(g).connect(audio.destination); s.start();
   }
   const ammo = () => (PG.inv.ammo || 0) + 24 * (PG.inv.ammo_box || 0);
   // أقرب حيوان مرسوم إلى علامة التصويب
@@ -49,7 +50,7 @@
       if (body) body.rotation.z = Math.min(1, age / 0.6) ** 2 * (Math.PI / 2);
       if (age < (m.dead ? 2.5 : 0.8)) return requestAnimationFrame(step);
       over = true; for (const o of [...bits, flash, body]) if (o) world.remove(o);
-      geo.dispose(); mat.dispose();
+      geo.dispose(); mat.dispose(); flash.geometry.dispose(); flash.material.dispose();
     };
     step();
   }

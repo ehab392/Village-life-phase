@@ -173,7 +173,7 @@
   function updatePanel() {
     let best = null, bd = 4;
     if (S.pos && !B.ghost && UI.style.display === "none") for (const s of B.sites) {
-      const d = B.geo[s.item]; if (!d || (s.done && !d.doors.length)) continue;
+      const d = B.geo[s.item]; if (!d) continue;
       const dx = S.pos.x - s.x, dz = S.pos.z - s.z, c = Math.cos(s.yaw), q = Math.sin(s.yaw), lx = dx * c - dz * q, lz = dx * q + dz * c;
       const dist = Math.hypot(Math.max(d.min[0] - lx, 0, lx - d.max[0]), Math.max(d.min[2] - lz, 0, lz - d.max[2]));
       if (dist < bd) { bd = dist; best = s; }
@@ -185,6 +185,14 @@
       for (const [m, c] of Object.entries(it.cost)) { const g = best.got[m] || 0; kids.push($("div", "color:" + (g >= c ? "#8be28b" : "#fff"), `${B.cfg.materials[m].name}: ${g} / ${c}`), $("small", "display:block;color:#bbb", g >= c ? "مكتملة" : `الناقص ${c - g} • الموجود معك ${B.have[m] || 0}`)); }
       kids.push($("button", BTN + ";width:100%", "➕ إضافة المواد (H)", () => send({ t: "book.deposit", id: best.id })), $("button", BTN + ";width:100%;margin-top:6px;background:#855", "إزالة المخطط", () => send({ t: "book.remove", id: best.id })));
     } else for (const d of B.geo[best.item].doors) kids.push($("button", BTN + ";width:100%;margin-top:6px", (best.doors[d.node] ? "إغلاق " : "فتح ") + d.node.replace(/_/g, " "), () => send({ t: "book.door", id: best.id, node: d.node })));
+    if (best.done) {                                             // الهدم بلمستين حتى لا يحدث خطأً
+      let armed = 0;
+      const del = $("button", BTN + ";width:100%;margin-top:6px;background:#855", "هدم المبنى", () => {
+        if (Date.now() - armed < 3000) return send({ t: "book.remove", id: best.id, demolish: true });
+        armed = Date.now(); del.textContent = "المس مرة أخرى للتأكيد"; setTimeout(() => (del.textContent = "هدم المبنى"), 3000);
+      });
+      kids.push(del);
+    }
     panel.replaceChildren(...kids);
   }
   window.addEventListener("keydown", (e) => {

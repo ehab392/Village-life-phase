@@ -1472,12 +1472,15 @@ var GameServer = class {
     for (const room of this.rooms.values()) {
       if (room.players.size < 2) continue;
       const all = [...room.players.values()];
-      for (const p of all) {
-        const list2 = all.filter((o) => o !== p).map((o) => [o.userId, +o.x.toFixed(2), +o.y.toFixed(2), +o.z.toFixed(2), ...((o.state === "idle" || o.state === "bend") && o.milkUntil > Date.now() ? [+(o.milkYaw ?? o.yaw).toFixed(2), "milk"] : [+o.yaw.toFixed(2), o.extra?.logs?.length ? o.state + "+log" + o.extra.logs.length : buildCarrySuffix(o) ? o.state + buildCarrySuffix(o) : o.extra?.farm?.boxes?.some((b) => b.carried) ? o.state + "+" + o.extra.farm.boxes.find((b) => b.carried).type : o.extra?.farm?.hand === "pistol" ? o.state + "+pistol" : o.extra?.farm?.hand === "axe" ? (o.chopUntil > Date.now() ? "chop" : o.state) + "+axe" : o.state])]);
-        p.conn.send(JSON.stringify({ t: "snap", p: list2 }));
-        const drag = all.filter((o) => o !== p && o.extra?.farm?.held).map((o) => [o.extra.farm.held, +o.x.toFixed(2), +o.z.toFixed(2)]);
-        if (drag.length) p.conn.send(JSON.stringify({ t: "drag", list: drag }));
-      }
+      // يُبنى سجل كل لاعب ونصّه مرة واحدة للغرفة (بدل مرة لكل مستلم)
+      const entry = (o) => [o.userId, +o.x.toFixed(2), +o.y.toFixed(2), +o.z.toFixed(2), ...((o.state === "idle" || o.state === "bend") && o.milkUntil > Date.now() ? [+(o.milkYaw ?? o.yaw).toFixed(2), "milk"] : [+o.yaw.toFixed(2), o.extra?.logs?.length ? o.state + "+log" + o.extra.logs.length : buildCarrySuffix(o) ? o.state + buildCarrySuffix(o) : o.extra?.farm?.boxes?.some((b) => b.carried) ? o.state + "+" + o.extra.farm.boxes.find((b) => b.carried).type : o.extra?.farm?.hand === "pistol" ? o.state + "+pistol" : o.extra?.farm?.hand === "axe" ? (o.chopUntil > Date.now() ? "chop" : o.state) + "+axe" : o.state])];
+      const snaps = all.map((o) => JSON.stringify(entry(o)));
+      const drags = all.map((o) => o.extra?.farm?.held ? JSON.stringify([o.extra.farm.held, +o.x.toFixed(2), +o.z.toFixed(2)]) : "");
+      all.forEach((p, i) => {
+        p.conn.send('{"t":"snap","p":[' + snaps.filter((_, j) => j !== i).join(",") + "]}");
+        const drag = drags.filter((d, j) => d && j !== i);
+        if (drag.length) p.conn.send('{"t":"drag","list":[' + drag.join(",") + "]}");
+      });
     }
   }
   async savePlayer(room, p) {
@@ -1814,6 +1817,8 @@ function createApp(repo2, game2, staticDir2, opts = {}) {
     for (const [k, e] of GZ_CACHE) { if (total <= 64 * 1024 * 1024) break; GZ_CACHE.delete(k); total -= e.buf.length; }   // سقف 64MB
     return buf;
   }
+  // بصمة من المحتوى: لا تتغير بإعادة النشر ما دام الملف لم يتغير
+  const etagFor = (data) => `W/"${data.length.toString(36)}-${createHash("sha1").update(data).digest("base64url")}"`;
   async function serveStatic(res, urlPath, req) {
     if (!staticDir2) {
       res.writeHead(404);
@@ -1832,7 +1837,13 @@ function createApp(repo2, game2, staticDir2, opts = {}) {
     try {
       const data = await readFile(file);
       const ext = extname(file);
-      const headers = { "Content-Type": MIME[ext] ?? "application/octet-stream", "Cache-Control": ext === ".html" ? "no-cache" : "public, max-age=3600" };
+      const headers = { "Content-Type": MIME[ext] ?? "application/octet-stream", "Cache-Control": ext === ".html" ? "no-cache" : "public, max-age=3600", "ETag": etagFor(data) };
+      // الملف لم يتغير عند المتصفح: نرد 304 دون إعادة إرساله (توفير بيانات الهاتف)
+      if (String(req?.headers["if-none-match"] ?? "").split(",").some((t) => t.trim() === headers.ETag)) {
+        res.writeHead(304, { "Cache-Control": headers["Cache-Control"], "ETag": headers.ETag, ...(GZ_TYPES.has(ext) ? { "Vary": "Accept-Encoding" } : {}) });
+        res.end();
+        return;
+      }
       if (req && GZ_TYPES.has(ext) && data.length > 1024 && /\bgzip\b/.test(String(req.headers["accept-encoding"] || ""))) {
         const z = gzFor(file, data);
         res.writeHead(200, { ...headers, "Content-Encoding": "gzip", "Vary": "Accept-Encoding", "Content-Length": z.length });

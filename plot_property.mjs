@@ -31,6 +31,6 @@ export function propertyOnPlot({ inside, extra, geo, layout }) {
 
 export function describeProperty(list) {
   const items = list.map((x) => `${x.label} (${x.n})`).join("، ");
-  const note = list.some((x) => x.label === "مبانٍ مكتملة") ? " ملاحظة: المباني المكتملة لا يمكن إزالتها حالياً." : "";
+  const note = list.some((x) => x.label === "مبانٍ مكتملة") ? " اهدم المباني المكتملة أولاً (زر «هدم المبنى» بجانبها)." : "";
   return `لا يمكن بيع الأرض وعليها ممتلكاتك: ${items}. انقلها أو أزلها أولاً.${note}`;
 }

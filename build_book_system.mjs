@@ -110,13 +110,13 @@ export function createBook(cfg, geo, uid = () => Math.random().toString(36).slic
     s.done = Object.entries(it.cost).every(([m, n]) => s.got[m] === n);
     return { ok: true, message: s.done ? `اكتمل بناء ${it.name}!` : "أضفت " + added.join("، ") };
   }
-  function remove(w, id) {
+  function remove(w, id, demolish) {
     const [s, err] = near(w, id); if (err) return err;
-    if (s.done) return fail("done", "لا يمكن إزالة مبنى مكتمل");
+    if (s.done && demolish !== true) return fail("done", "المبنى مكتمل: استخدم زر الهدم");   // تأكيد صريح للهدم
     if (w.book.sites.some((o) => o.parent === id)) return fail("children", "أزل القطع المتصلة به أولاً");
     for (const [m, n] of Object.entries(s.got)) if (n > 0) w.book.credit[m] = (w.book.credit[m] || 0) + n;
     w.book.sites.splice(w.book.sites.indexOf(s), 1);
-    return { ok: true, message: "أزيل المخطط وأعيدت مواده إلى رصيدك" };
+    return { ok: true, message: s.done ? "هُدم المبنى وأعيدت مواده إلى رصيدك" : "أزيل المخطط وأعيدت مواده إلى رصيدك" };
   }
   function door(w, id, node) {
     const [s, err] = near(w, id); if (err) return err;
@@ -129,7 +129,7 @@ export function createBook(cfg, geo, uid = () => Math.random().toString(36).slic
       case "book.sync": return { ok: true, silent: true };
       case "book.place": return place(w, msg);
       case "book.deposit": return deposit(w, msg.id);
-      case "book.remove": return remove(w, msg.id);
+      case "book.remove": return remove(w, msg.id, msg.demolish);
       case "book.door": return door(w, msg.id, msg.node);
       default: return fail("bad_request", "طلب غير معروف");
     }

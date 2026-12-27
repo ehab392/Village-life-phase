@@ -457,6 +457,7 @@ export function createStoreSystem(d) {
         const item = msg.item ?? w.farm.hand, list = (w.farm.dropped ??= []);
         if (!item || !(w.inv[item] > 0)) return fail("hands", "يدك فارغة");
         if (list.length >= 32) return fail("full", "على الأرض أدوات كثيرة");
+        if (item === "milk_bucket_small" && w.inv[item] === 1 && (w.farm.bucketWater > 0.05 || w.farm.bucketMilk > 0.05)) return fail("bucket_full", "أفرغ الدلو قبل إفلاته");
         if (--w.inv[item] === 0) delete w.inv[item];
         list.push({ id: randomUUID(), item, ...spot(d.layout, w.pos, msg, { x: 0.8, z: 0 }) });
         if (w.farm.hand === item) w.farm.hand = null;
