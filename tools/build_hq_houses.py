@@ -56,7 +56,7 @@ def box(out,lo,hi):
     c=[np.array([(hi if i>>k&1 else lo)[k] for k in range(3)]) for i in range(8)]
     for a,b,d,e in((0,4,6,2),(1,3,7,5),(0,1,5,4),(2,6,7,3),(0,2,3,1),(4,5,7,6)):out+=[[c[a],c[b],c[d]],[c[a],c[d],c[e]]]
 def bar(out,a,b,r):
-    d=b-a;d/=np.linalg.norm(d)+1e-9;s=np.cross(d,[0,1,0]);s/=np.linalg.norm(s)+1e-9;t=np.cross(s,d)
+    d=b-a;d/=np.linalg.norm(d)+1e-9;s=np.cross(d,[0,1,0] if abs(d[1])<.99 else [1,0,0]);s/=np.linalg.norm(s)+1e-9;t=np.cross(s,d)
     q=[s*r+t*r,-s*r+t*r,-s*r-t*r,s*r-t*r]
     for i in range(4):
         x,y=q[i],q[(i+1)%4];out+=[[a+x,b+x,b+y],[a+x,b+y,a+y]]

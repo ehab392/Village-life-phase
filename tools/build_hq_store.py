@@ -50,4 +50,5 @@ for x in(-1.7,0,1.7):
     bar(D,np.array([x,4.62,7.12]),np.array([x,4.55,7.45]),.03);box(Lm,[x-.14,4.45,7.38],[x+.14,4.55,7.52])
 g.node('HQ_Details',[g.prim(t,m) for t,m in((S,stone),(Ti,new['roof']),(D,dark),(Lm,lamp))])
 g.j['nodes'][-1]['translation']=nd.get('translation',[0,0,0])
+exec(open('tools/hq_store_yard.py').read())
 g.save('store_assets/GeneralStore_VillageLife_HQ.glb');print('ok',len(Ti))
