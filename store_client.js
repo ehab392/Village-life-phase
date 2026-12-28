@@ -342,32 +342,9 @@ if (g) { o.goal = g; o.tx = g.tx; o.tz = g.tz; o.mode = "goto"; o.until = now + 
     o.x += Math.sin(o.yaw) * sp * dt; o.z += Math.cos(o.yaw) * sp * dt;
     o.wrap.position.set(o.x, 0.06, o.z); o.wrap.rotation.y = o.yaw;
   }
-  // ---- مجسمات حسب الجودة: low/ و high/ إن وُجد الملف في quality.json، وإلا المجسم الحالي ----
-  let variants = null;
-  const variantsReady = () => variants || (variants = fetch(A + "animals/quality.json").then((r) => (r.ok ? r.json() : {})).catch(() => ({})));
-  async function modelUrl(file) {
-    const v = await variantsReady(), dir = ["low", null, "high"][window.PG_TIER ?? 1];
-    return A + "animals/" + (dir && (v[dir] || []).includes(file) ? dir + "/" : "") + file + ".glb";
-  }
-  async function swapModels() {
-    for (const o of [...animals.values()]) {
-      if (!o.wrap || o.swapping) continue;
-      o.swapping = true;
-      try {
-        const url = await modelUrl(o.file);
-        if (url !== o.url && animals.get(o.meta.id) === o) { const old = o.wrap; await spawnAnimal(o, o.meta, visualOf(o.meta, liveAge(o, performance.now()))); if (o.wrap !== old) storeRoot.remove(old); }
-      } catch (e) { console.warn("[store] quality swap failed", o.file, e); }
-      o.swapping = false;
-    }
-  }
-  if (window.addEventListener) window.addEventListener("pg-tier", () => { swapModels(); });
   async function spawnAnimal(o, m, vis) {
-    const url = await modelUrl(vis.file);
-    let model, used = url;
-    try { model = await instantiate(url, TH); }
-    catch (e) { used = A + "animals/" + vis.file + ".glb"; if (used === url) throw e; console.warn("[store] variant failed", url, e); model = await instantiate(used, TH); }
-    if (animals.get(m.id) !== o) return;
-    o.url = url;                       // أُزيل أو استُبدل أثناء التحميل
+    const model = await instantiate(A + "animals/" + vis.file + ".glb", TH);
+    if (animals.get(m.id) !== o) return;                       // أُزيل أو استُبدل أثناء التحميل
     const wrap = new TH.Group(), sp = slotPos(m.slot);
     if (m.pos) { o.x = m.pos.x; o.z = m.pos.z; }
     wrap.position.set(o.x ?? sp.x, PG.groundY(o.x ?? sp.x, o.z ?? sp.z), o.z ?? sp.z); wrap.rotation.y = o.yaw ?? (Math.random() - 0.5) * 2; wrap.scale.setScalar(vis.scale); wrap.add(model.scene);
@@ -579,13 +556,28 @@ downAct: act(/^lie_?down$/i), lieAct: act(/^(lie_idle|lying_idle|sleep|sit_idle)
   PG.attach = function (group, T, heightFn) {
     TH = T; PG.T = T; PG.worldGroup = group; PG.heightFn = heightFn;
     storeRoot = new T.Group();
-    window.PG_Grass && heightFn && window.PG_Grass.init(group, T, heightFn);
     storeRoot.position.set(L.root.x, L.rootY, L.root.z); storeRoot.rotation.y = yaw;
     group.add(storeRoot);
     PG.root = storeRoot;
     (async () => {
       try {
         const st = await instantiate(A + "GeneralStore_VillageLife_v3.glb", T); storeRoot.add(st.scene);
+        let hq = null, loading = null;
+        PG.setHQ = async (on) => {
+          PG.hqWanted = !!on;
+          if (on && !hq) {
+            loading = loading || instantiate(A + "GeneralStore_VillageLife_HQ.glb", T);
+            try { hq = (await loading).scene; } catch (e) { loading = null; console.warn("[store] HQ building failed", e); return; }
+            hq.visible = false; storeRoot.add(hq);
+          }
+          if (hq) { hq.visible = PG.hqWanted; st.scene.visible = !PG.hqWanted; }
+        };
+        PG.setHQ(window.PG_HQ);
+        setInterval(() => {
+          if (!hq || !PG.pos) return;
+          const near = PG.hqWanted && Math.hypot(PG.pos.x - L.root.x, PG.pos.z - L.root.z) < (hq.visible ? 80 : 70);
+          hq.visible = near; st.scene.visible = !near;
+        }, 500);
       } catch (e) { console.warn("[store] building failed", e); }
       try {
         const k = await instantiate(A + "Village_Store_Kiosk.glb", T);

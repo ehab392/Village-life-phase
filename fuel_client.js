@@ -47,9 +47,32 @@
       for (const p of PUMPS) {                                    // مؤشر حالة صغير فوق كل مضخة: أخضر متاحة / أحمر قيد الاستخدام
         const m = new TH.Mesh(new TH.BoxGeometry(0.28, 0.28, 0.28), new TH.MeshBasicMaterial({ color: 0x33dd55 })); m.position.set(p.x, ST.groundY + 2.35, p.z); group.add(m); beacons.push({ id: p.id, m, busy: false });
       }
+      std = st; setHQ(window.PG_HQ);
       state = "ready"; paintBeacons();
     } catch (e) { console.warn("[fuel] station load failed", e); state = "failed"; }
   }
+  /* نسخة الجودة العالية: نفس أسماء العقد والمواقع؛ المضخات تبقى من Gas_Pumps.glb */
+  let hq = null, hqLoading = null, hqWanted = false, std = null;
+  async function setHQ(on) {
+    hqWanted = !!on;
+    if (!std) return;
+    if (on && !hq) {
+      if (!hqLoading) hqLoading = S._instantiate(F.stationModel.replace("Gas_Station.glb", "Gas_Station_HQ.glb"), V.getScene().TH);
+      else return;
+      let st;
+      try { st = (await hqLoading).scene; } catch (e) { hqLoading = null; console.warn("[fuel] HQ station failed", e); return; }
+      st.traverse((o) => {
+        if (o.name === "Pumps") o.visible = false;
+        if (o.name === "Door_Front_L") doors.push({ o, a: -1.6, t: 0 });
+        if (o.name === "Door_Front_R") doors.push({ o, a: 1.6, t: 0 });
+        if (o.isMesh && o.parent && o.parent.name === "Ground" && o.material) { o.material = o.material.clone(); o.material.polygonOffset = true; o.material.polygonOffsetFactor = -2; o.material.polygonOffsetUnits = -2; }
+      });
+      st.visible = false; hq = st; root.add(hq);
+    }
+    if (hq) { hq.visible = hqWanted; std.visible = !hqWanted; }
+  }
+  window.PG_FuelHQ = setHQ;
+
   function paintBeacons() {
     for (const b of beacons) { const busy = (V.pumps.find((p) => p.id === b.id) || {}).busy; if (busy !== b.busy || b.first === undefined) { b.busy = !!busy; b.first = 1; b.m.material.color.setHex ? b.m.material.color.setHex(busy ? 0xee3322 : 0x33dd55) : (b.m.material.color = busy ? 0xee3322 : 0x33dd55); } }
   }
@@ -58,6 +81,7 @@
     const d = dist2(S.pos.x, S.pos.z, F.derived.center.x, F.derived.center.z);
     if (state === "idle" && d < 230) load();
     if (state !== "ready") return;
+    if (hq) { const near = hqWanted && d < (hq.visible ? 80 : 70); hq.visible = near; std.visible = !near; }
     root.visible = d < 300; for (const b of beacons) b.m.visible = d < 120;
     if (d < 40) { const nearDoor = dist2(S.pos.x, S.pos.z, worldOf(0, -8.1).x, worldOf(0, -8.1).z) < 4.2; for (const dr of doors) { dr.t += ((nearDoor ? 1 : 0) - dr.t) * Math.min(1, 5 * dt); dr.o.rotation.y = dr.a * dr.t; } }
   });

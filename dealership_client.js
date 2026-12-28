@@ -93,6 +93,22 @@
       siteRoot = new TH.Group(); siteRoot.add(sc);
       siteRoot.position.set(SITE.root.x, SITE.groundY + 0.07, SITE.root.z); siteRoot.rotation.y = YAW;
       group.add(siteRoot); siteState = "ready";
+      /* تفاصيل الجودة العالية طبقة إضافية فوق المبنى الأصلي (بلا تصادم) */
+      let hq = null, loading = false;
+      window.PG_DealerHQ = async (on) => {
+        window.PG_HQ = !!on;
+        if (on && !hq && !loading) {
+          loading = true;
+          try { hq = (await S._instantiate(C.siteModel.replace("Car_Dealership_Integrated.glb", "Dealership_HQ_Overlay.glb"), TH)).scene; siteRoot.add(hq); }
+          catch (e) { console.warn("[veh] HQ overlay failed", e); }
+          loading = false;
+        }
+        if (hq) hq.visible = !!window.PG_HQ;
+      };
+      window.PG_DealerHQ(window.PG_HQ);
+      setInterval(() => {
+        if (hq && S.pos) hq.visible = !!window.PG_HQ && Math.hypot(S.pos.x - SITE.root.x, S.pos.z - SITE.root.z) < (hq.visible ? 100 : 90);
+      }, 500);
     } catch (e) { console.warn("[veh] showroom load failed", e); siteState = "failed"; }
   }
   function siteFrame(dt) {
