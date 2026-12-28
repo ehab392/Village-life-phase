@@ -208,7 +208,7 @@
 
   function buildHouses(THREE, hf) {
     T3 = THREE;
-    const grp = new THREE.Group(); grp.name = "village-houses"; houseGroup = grp;
+    const grp = houseGroup || new THREE.Group(); grp.name = "village-houses"; houseGroup = grp;
     const per = [0, 0, 0]; for (const h of HOUSES) per[h.t]++;
     inst = [];
     for (let t = 0; t < 3; t++) {
@@ -227,6 +227,29 @@
     }
     for (const h of HOUSES) h._lod = -2;
     return grp;
+  }
+
+  /* HQ houses: loaded on first use, swapped in one frame; same ids, positions, colliders and doors */
+  let stdLods = null, hqLods = null, hqLoading = null, hqWanted = false;
+  function useLods(next) {
+    if (!next || next === lods || !inst) return;
+    for (const h of HOUSES) if (doorSets.has(h.id)) dropDoors(h);
+    houseGroup.clear();
+    lods = next;
+    buildHouses(T3); lastX = 1e9;
+    relod(playerX, playerZ);
+  }
+  async function setHouseHQ(on) {
+    hqWanted = !!on;
+    if (!lods) return;
+    stdLods = stdLods || lods;
+    if (!on) return useLods(stdLods);
+    hqLoading = hqLoading || Promise.all(FILES.map((f) => Promise.all(["", "_LOD1", "_LOD2"].map((l) => loadModel(T3 || window.THREE, "/houses/" + f + "_HQ" + l + ".glb")))));
+    try {
+      hqLods = await hqLoading;
+      for (const t of hqLods) for (const m of t) for (const p of [...m.statics, ...m.doors.flatMap((d) => d.parts || [])]) if (p.mat && p.mat.map) { p.mat.map.wrapS = p.mat.map.wrapT = 1000; p.mat.map.needsUpdate = true; }
+    } catch (e) { console.warn("[world_extras] HQ houses unavailable:", e); hqLoading = null; return; }
+    if (hqWanted) useLods(hqLods);
   }
 
   const _q = { q: null, m: null, up: null, one: null, p: null };
@@ -557,6 +580,7 @@
     /** ارتفاع شريط الأسفلت فوق الأرض عند (x,z) بالمتر (0 خارج الطريق، تدرّج 1م عند الحافة). تستعمله المركبات (عرضاً فقط) لتلامس العجلات سطح الطريق لا الأرض تحته. */
     roadLift(x, z, feet) { return roadLiftAt(x, z, feet); },
     setLodScale(k) { lodScale = k; lastX = 1e9; },
+    setHouseHQ(on) { return setHouseHQ(on); },
     get roads() { return roadData ? roadData.roads : null; },
     get roadStats() { return roadsCtl ? roadsCtl.stat : null; },
     get village() { return villageData; },
