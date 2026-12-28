@@ -20,7 +20,7 @@
     get manual() { return state.choice !== "auto"; },
     get choice() { return state.choice; },
     initial(def) { return state.choice === "auto" ? guess(def) : +state.choice; },
-    applied(v) { state.tier = v; refresh(); },
+    applied(v) { const changed = window.PG_TIER !== v; state.tier = v; window.PG_TIER = v; if (changed) window.dispatchEvent(new CustomEvent("pg-tier", { detail: v })); refresh(); },
     bind(ctl) {
       // NOTE: bind() runs while the renderer is still initialising (some of its `let` variables are not created yet),
       // so it must not write to them. The start tier comes from initial() and the governor already starts with the
