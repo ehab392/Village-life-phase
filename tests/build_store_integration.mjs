@@ -31,7 +31,7 @@ class Cl {
     for (let i = 0; i < 40 && !this.build; i++) await sleep(100);
   }
   send(o) { this.ws.send(JSON.stringify(o)); }
-  async walk(tx, tz) { this.corr = 0; let { x, y, z } = this.you; for (let i = 0; i < 400; i++) { const dx = tx - x, dz = tz - z, d = Math.hypot(dx, dz); if (d < 0.5) break; const st = Math.min(d, 1.1); x += dx / d * st; z += dz / d * st; this.send({ t: "move", x, y, z, yaw: 0, s: "walk" }); await sleep(110); if (this.corr > 6) throw new Error(`blocked at ${x.toFixed(1)},${z.toFixed(1)} target ${tx.toFixed(1)},${tz.toFixed(1)}`); } this.you.x = x; this.you.z = z; await sleep(250); }
+  async walk(tx, tz) { this.corr = 0; let { x, y, z } = this.you; for (let i = 0; i < 400; i++) { const dx = tx - x, dz = tz - z, d = Math.hypot(dx, dz); if (d < 0.5) break; const st = Math.min(d, 1.1); x += dx / d * st; z += dz / d * st; this.send({ t: "move", x, y, z, yaw: 0, s: "walk" }); await sleep(150); if (this.corr > 6) throw new Error(`blocked at ${x.toFixed(1)},${z.toFixed(1)} target ${tx.toFixed(1)},${tz.toFixed(1)}`); } this.you.x = x; this.you.z = z; await sleep(250); }
   async op(o) { const n = this.results.length; this.send(o); for (let i = 0; i < 60 && this.results.length === n; i++) await sleep(50); await sleep(150); return this.results[this.results.length - 1]; }
   async syncB() { this.build = null; this.send({ t: "build.sync" }); for (let i = 0; i < 40 && !this.build; i++) await sleep(50); return this.build; }
 }
@@ -44,7 +44,7 @@ assert.equal(cat("cement_25").price, 45); assert.equal(cat("iron_sack_100").weig
 
 // المشي إلى الباب ثم إلى جهاز المتجر (تصادم الخادم الحقيقي يشمل جدران المبنى)
 for (const wp of [[118, -45], [118, -8.2], [110, -8.2], [102, -8], [96, -3.8], [88, -2]]) await A.walk(wp[0], wp[1]); await A.walk(...W(0, 24)); await A.walk(...W(0, 11)); await A.walk(...W(0, 3.5)); ok("المشي من الساحة عبر باب المتجر إلى الداخل بلا اصطدام بالجدران");
-const m0 = A.state?.money ?? 5000;
+const m0 = A.state?.money ?? A.you.money;   // رصيد البداية من الخادم (كان مكتوباً 5000 بينما START_MONEY = 10000)
 // الشراء من خارج المدى مرفوض
 let far = await (async () => { const c = new Cl(tokB); return c; })();
 // الشراء
@@ -57,7 +57,7 @@ assert.equal(A.state.inv.cement_25, undefined);
 // تكرار نفس الطلب (انقطاع اتصال/إعادة إرسال)
 const money1 = A.state.money; r = await A.op({ t: "build.checkout", rid: "i1", lines: [{ id: "cement_25", qty: 2 }, { id: "saw_pro", qty: 1 }, { id: "saw_basic", qty: 1 }, { id: "plank_bundle8", qty: 1 }, { id: "axe", qty: 1 }, { id: "iron_sack_100", qty: 1 }] });
 assert.equal(r.ok, false); assert.equal(r.code, "dup"); assert.equal(A.state.money, money1); ok("إعادة إرسال نفس الطلب لا تخصم ولا تكرر البضائع");
-r = await A.op({ t: "build.checkout", rid: "i2", lines: [{ id: "saw_pro", qty: 3 }] }); assert.equal(r.ok, false); assert.equal(r.code, "money"); ok("رفض الشراء عند عدم كفاية الرصيد، دون خصم");
+r = await A.op({ t: "build.checkout", rid: "i2", lines: [{ id: "saw_pro", qty: 4 }] }); assert.equal(r.ok, false); assert.equal(r.code, "money"); ok("رفض الشراء عند عدم كفاية الرصيد، دون خصم");
 r = await A.op({ t: "build.checkout", rid: "i3", lines: [{ id: "cement_25", qty: -4 }] }); assert.equal(r.ok, false); ok("رفض الكميات غير الصالحة");
 
 // لاعب ثانٍ: يرى البضائع ولا يسرقها

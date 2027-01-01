@@ -637,7 +637,7 @@ function legacyPlotPrice(id) {
 var fail = (code, message) => ({ ok: false, code, message });
 var MAX_QTY = 999;
 function parse(itemId, qty) {
-  if (typeof itemId !== "string" || !ITEMS[itemId] || typeof qty !== "number" || !Number.isInteger(qty) || qty < 1 || qty > MAX_QTY) return null;
+  if (typeof itemId !== "string" || !Object.hasOwn(ITEMS, itemId) || typeof qty !== "number" || !Number.isInteger(qty) || qty < 1 || qty > MAX_QTY) return null;
   return { id: itemId, qty };
 }
 function buy(w, shop, itemId, qty, market) {
@@ -801,6 +801,7 @@ var STORE_SHOP = STORE.applyToShops(SHOPS);
 
 // server/src/game/validate.ts
 var MAX_SPEED = 8.5;
+var MOVE_BURST_SEC = 2.5;              // أقصى ما يتراكم بعد انقطاع الشبكة (تجنّباً لارتداد اللاعب الشريف)
 // مسار الحركة لا يخترق جدران المتجر الرفيعة (الفحص النقطي وحده يسمح بالقفز عبر جدار 0.3 م بخطوة 0.9 م)
 function segHitsBox(x0, z0, x1, z1, cx, cz, hw, hd) {
   const eps = 0.02; hw -= eps; hd -= eps;
@@ -822,12 +823,13 @@ function storeSweepBlocked(prev, next) {
   }
   return false;
 }
-function validateMove(prev, next, dtSec, maxSpeed = MAX_SPEED, slack = 0.35) {
+function validateMove(prev, next, dtSec, maxSpeed = MAX_SPEED, slack = 0.35, budget = Infinity) {
   if (![next.x, next.y, next.z].every(Number.isFinite)) return { ok: false, reason: "invalid" };
   const lim = WORLD_HALF - 20;
   if (Math.abs(next.x) > lim || Math.abs(next.z) > lim) return { ok: false, reason: "bounds" };
   const dt = clamp(dtSec, 0.02, 1);
-  if (Math.hypot(next.x - prev.x, next.z - prev.z) > maxSpeed * dt + 0.6) return { ok: false, reason: "speed" };
+  const dist = Math.hypot(next.x - prev.x, next.z - prev.z);
+  if (dist > maxSpeed * dt + 0.6 || dist > budget + 0.6) return { ok: false, reason: "speed" };   // حدّ الرسالة الواحدة + حدّ المعدّل المتراكم
   if (storeSweepBlocked(prev, next)) return { ok: false, reason: "collision" };
   const g = heightAt(next.x, next.z);
   if (next.y > Math.max(g, WATER_LEVEL) + 2.6 || next.y < Math.min(g, WATER_LEVEL) - 1.5) return { ok: false, reason: "height" };
@@ -889,12 +891,12 @@ var GameServer = class {
   }
   /** يُستدعى لكل اتصال جديد: أول رسالة يجب أن تكون hello. */
   handleConnection(conn) {
-    let player = null, room = null, joining = false;
+    let player = null, room = null, joining = false, added = null;
     const helloTimer = setTimeout(() => {
-      if (!player) conn.close(4e3, "hello timeout");
+      if (!player && !added) conn.close(4e3, "hello timeout");
     }, 8e3);
     helloTimer.unref();
-    conn.onMessage = (text) => {
+    const onText = (text) => {
       let msg;
       try {
         msg = JSON.parse(text);
@@ -905,27 +907,45 @@ var GameServer = class {
       if (!player) {
         if (msg.t === "hello" && !joining) {
           joining = true;
-          void this.join(conn, msg).then((r) => {
+          void this.join(conn, msg, (r, p) => (added = { room: r, player: p })).then((r) => {
             if (r) {
               player = r.player;
               room = r.room;
             } else joining = false;
+          }).catch((e) => {                                   // تعثّر قاعدة البيانات أثناء الدخول لا يُسقط الخادم
+            console.error("join failed", e);
+            this.err(conn, "server", "تعذّر الدخول إلى العالم، حاول مرة أخرى");
           });
         }
         return;
       }
       this.onClientMessage(room, player, msg);
     };
+    conn.onMessage = (text) => {                              // رسالة مشوّهة من لاعب واحد لا تُسقط الخادم
+      try { onText(text); } catch (e) { console.error("bad client message", e); }
+    };
     conn.onClose = () => {
       clearTimeout(helloTimer);
-      if (player && room) void this.leave(room, player);
+      // اللاعب يدخل الغرفة قبل اكتمال الدخول: يجب إخراجه حتى لو انقطع أثناءه
+      if (added) void this.leave(added.room, added.player).catch((e) => console.error("leave failed", e));
     };
   }
   err(conn, code, message) {
     conn.send(JSON.stringify({ t: "error", code, message }));
     conn.close(4001, code);
   }
-  async join(conn, msg) {
+  joinQueue = /* @__PURE__ */ new Map();
+  // قفل لكل (عالم، حساب): دخولان متزامنان لا يُنشئان نسختين حيّتين من اللاعب
+  async lockJoin(key) {
+    let release;
+    const mine = new Promise((r) => (release = r));
+    const prev = this.joinQueue.get(key) ?? Promise.resolve();
+    const tail = prev.then(() => mine);
+    this.joinQueue.set(key, tail);
+    await prev;
+    return () => { release(); if (this.joinQueue.get(key) === tail) this.joinQueue.delete(key); };
+  }
+  async join(conn, msg, onAdded) {
     const user = await this.auth.userFromToken(typeof msg.token === "string" ? msg.token : null);
     if (!user) {
       this.err(conn, "auth", "\u0627\u0646\u062A\u0647\u062A \u0627\u0644\u062C\u0644\u0633\u0629\u060C \u0633\u062C\u0651\u0644 \u0627\u0644\u062F\u062E\u0648\u0644 \u0645\u0646 \u062C\u062F\u064A\u062F");
@@ -958,6 +978,17 @@ var GameServer = class {
       this.rooms.set(world.id, room);
     }
     room.world = world;
+    room.pending = (room.pending ?? 0) + 1;                  // لا تُحذف الغرفة أثناء دخول جارٍ
+    const unlock = await this.lockJoin(world.id + ":" + user.id);
+    try {
+      return await this.enterRoom(conn, room, world, user, member, onAdded);
+    } finally {
+      room.pending--;
+      unlock();
+      this.dropIfEmpty(room);
+    }
+  }
+  async enterRoom(conn, room, world, user, member, onAdded) {
     const old = room.players.get(user.id);
     if (old) {
       old.conn.send(JSON.stringify({ t: "kicked", reason: "replaced" }));
@@ -1006,6 +1037,7 @@ var GameServer = class {
     };
     if (conn.closed) return null;
     room.players.set(user.id, p);
+    onAdded?.(room, p);
     const others = [...room.players.values()].filter((o) => o !== p).map((o) => this.describe(o));
     conn.send(JSON.stringify({
       t: "welcome",
@@ -1048,6 +1080,7 @@ var GameServer = class {
     return { id: p.userId, name: p.name, app: stripPrefs(p.appearance), x: p.x, y: p.y, z: p.z, yaw: p.yaw, s: p.state };
   }
   onClientMessage(room, p, msg) {
+    if (room.players.get(p.userId) !== p) return;            // جلسة مُستبدلة أو خرجت: تُهمل رسائلها
     const now = Date.now();
     p.tokens = Math.min(60, p.tokens + (now - p.lastRefill) / 1e3 * 40);
     p.lastRefill = now;
@@ -1067,7 +1100,8 @@ var GameServer = class {
       return;
     }
     if (msg.t !== "move") return;
-    const x = Number(msg.x), y = Number(msg.y), z = Number(msg.z), yaw = Number(msg.yaw);
+    const num = (v) => (typeof v === "number" ? v : NaN);
+    const x = num(msg.x), y = num(msg.y), z = num(msg.z), yaw = num(msg.yaw);
     if (p.riding) {
       // الراكب يتبع المركبة؛ لا يحدد موضعه بنفسه
       const car = room.veh?.v[p.riding];
@@ -1078,7 +1112,11 @@ var GameServer = class {
     let vmax = MAX_SPEED;
     if (drv) { vmax = DL.maxSpeedOf(DEAL_CFG, drv.type); const sc = FUEL.speedCap(FUEL_CFG, drv, now); if (sc !== null) vmax = Math.min(vmax, sc); }      // بلا محرك/وقود: تنزلق المركبة ثم تتوقف
     const prevX = p.x, prevZ = p.z, prevMove = p.lastMove;
-    const res = validateMove({ x: p.x, z: p.z }, { x, y, z }, (now - p.lastMove) / 1e3, vmax, drv ? 1.6 : 0.35);      // جسم المركبة أعرض من اللاعب: مقعد السائق قد يقترب من الجدار أكثر
+    // ميزانية مسافة تتراكم بالزمن الحقيقي: سماحية كل رسالة وحدها كانت تسمح بالسير بأضعاف السرعة بكثرة الرسائل
+    p.moveBudget = Math.min(vmax * MOVE_BURST_SEC, (p.moveBudget ?? vmax) + vmax * Math.max(0, now - (p.budgetAt ?? now)) / 1e3);
+    p.budgetAt = now;
+    const stepLen = Math.hypot(x - p.x, z - p.z);
+    const res = validateMove({ x: p.x, z: p.z }, { x, y, z }, (now - p.lastMove) / 1e3, vmax, drv ? 1.6 : 0.35, p.moveBudget);      // جسم المركبة أعرض من اللاعب: مقعد السائق قد يقترب من الجدار أكثر
     // جدران مباني اللاعبين: تصحيح دون احتساب مخالفة (قد يتأخر وصول المبنى أو حالة الباب للعميل)
     if (res.ok && crossesWall(solidSites(room.players.values(), BOOK.geo, p, { x, z }), p, { x, z })) {
       p.conn.send(JSON.stringify({ t: "correct", x: p.x, y: p.y, z: p.z, reason: "collision" }));
@@ -1094,6 +1132,7 @@ var GameServer = class {
       }
       return;
     }
+    p.moveBudget -= stepLen;
     p.x = x;
     p.y = y;
     p.z = z;
@@ -1395,7 +1434,7 @@ var GameServer = class {
     if (STORE.tick(p.extra, Date.now()).some((e) => !e.t.endsWith("_blocked"))) p.dirty = true;                 // محاكاة الزمن (نمو وتكاثر وبيض) قبل أي عملية
     if (msg.t === "store.debugGrant") { // للاختبارات فقط: لا يعمل إلا مع STORE_DEBUG=1
       if (process.env.STORE_DEBUG !== "1") return this.result(p, false, "\u063A\u064A\u0631 \u0645\u062A\u0627\u062D", "bad_request");
-      if (typeof msg.item === "string" && ITEMS[msg.item] && Number.isInteger(msg.qty) && msg.qty > 0 && msg.qty <= 999 && addItem(p.inv, msg.item, msg.qty)) { await this.commit(room, p); this.state(p); }
+      if (typeof msg.item === "string" && Object.hasOwn(ITEMS, msg.item) && Number.isInteger(msg.qty) && msg.qty > 0 && msg.qty <= 999 && addItem(p.inv, msg.item, msg.qty)) { await this.commit(room, p); this.state(p); }
       return;
     }
     const sellPhysical = msg.t === "store.sellPut" || msg.t === "store.sellRemove";
@@ -1434,15 +1473,18 @@ var GameServer = class {
       const mine = [...room.plots.values()].filter((o) => o.ownerId === p.userId).length;
       if (mine >= MAX_PLOTS_PER_PLAYER) return this.result(p, false, `\u0627\u0644\u062D\u062F \u0627\u0644\u0623\u0642\u0635\u0649 ${MAX_PLOTS_PER_PLAYER} \u0642\u0637\u0639 \u0644\u0643\u0644 \u0644\u0627\u0639\u0628`, "limit");
       if (p.money < plot.price) return this.result(p, false, "\u0631\u0635\u064A\u062F\u0643 \u063A\u064A\u0631 \u0643\u0627\u0641\u064D", "money");
-      const save = this.snapshot(p);
-      save.data.money = p.money - plot.price;
-      if (!await this.repo.claimPlot(room.world.id, id, p.userId, save)) {
+      const claimed = await this.orderedSave(p, async () => {
+        const save = this.snapshot(p);
+        save.data.money = p.money - plot.price;
+        const done = await this.repo.claimPlot(room.world.id, id, p.userId, save);
+        if (done) p.money -= plot.price;
+        return done;
+      });
+      if (!claimed) {
         const o = (await this.repo.loadPlots(room.world.id)).find((r) => r.id === id);
         if (o) room.plots.set(id, { ownerId: o.ownerId, ownerName: o.ownerName });
         return this.result(p, false, "\u0633\u0628\u0642\u0643 \u0644\u0627\u0639\u0628 \u0622\u062E\u0631 \u0625\u0644\u0649 \u0647\u0630\u0647 \u0627\u0644\u0642\u0637\u0639\u0629", "taken");
       }
-      p.money -= plot.price;
-      p.dirty = false;
       room.plots.set(id, { ownerId: p.userId, ownerName: p.name });
       this.sendAll(room, { t: "plot", id, ownerId: p.userId, ownerName: p.name });
       this.result(p, true, `\u0627\u0634\u062A\u0631\u064A\u062A \u0627\u0644\u0623\u0631\u0636 \u0628\u0640 ${plot.price} \u062F\u064A\u0646\u0627\u0631`);
@@ -1453,11 +1495,14 @@ var GameServer = class {
       const left = propertyOnPlot({ inside: (x, z) => PG_dist(zone, x, z) === 0, extra: p.extra, geo: BOOK.geo, layout: STORE_LAYOUT });
       if (left.length) return this.result(p, false, describeProperty(left), "occupied");
       const refund = Math.floor(plot.price * PLOT_SELL_REFUND);
-      const save = this.snapshot(p);
-      save.data.money = p.money + refund;
-      if (!await this.repo.releasePlot(room.world.id, id, p.userId, save)) return this.result(p, false, "\u062A\u0639\u0630\u0651\u0631 \u0628\u064A\u0639 \u0627\u0644\u0642\u0637\u0639\u0629", "failed");
-      p.money += refund;
-      p.dirty = false;
+      const released = await this.orderedSave(p, async () => {
+        const save = this.snapshot(p);
+        save.data.money = p.money + refund;
+        const done = await this.repo.releasePlot(room.world.id, id, p.userId, save);
+        if (done) p.money += refund;
+        return done;
+      });
+      if (!released) return this.result(p, false, "\u062A\u0639\u0630\u0651\u0631 \u0628\u064A\u0639 \u0627\u0644\u0642\u0637\u0639\u0629", "failed");
       room.plots.delete(id);
       this.sendAll(room, { t: "plot", id, ownerId: null, ownerName: null });
       this.result(p, true, `\u0628\u0639\u062A \u0627\u0644\u0623\u0631\u0636 \u0648\u0627\u0633\u062A\u0644\u0645\u062A ${refund} \u062F\u064A\u0646\u0627\u0631`);
@@ -1483,6 +1528,15 @@ var GameServer = class {
       });
     }
   }
+  // شراء/بيع الأرض يكتب سجل اللاعب: يدخل في ترتيب حفظه نفسه، ويتوقف الحفظ الدوري أثناءه كي لا يكتب رصيداً قديماً فوق الجديد
+  async orderedSave(p, write) {
+    p.holdSave = true;
+    try {
+      const job = (p.saving ?? Promise.resolve()).catch(() => {}).then(write);
+      p.saving = job.catch(() => {});
+      return await job;
+    } finally { p.holdSave = false; }
+  }
   async savePlayer(room, p) {
     p.dirty = false;
     const snap = structuredClone(this.snapshot(p));
@@ -1494,7 +1548,7 @@ var GameServer = class {
   }
   async saveAll() {
     const todo = [];
-    for (const room of this.rooms.values()) for (const p of room.players.values()) if (p.dirty) todo.push([room, p]);
+    for (const room of this.rooms.values()) for (const p of room.players.values()) if (p.dirty && !p.holdSave) todo.push([room, p]);
     for (let i = 0; i < todo.length; i += 6)          // دفعات متوازية (أقل من سعة مجمّع الاتصالات 8)
       await Promise.all(todo.slice(i, i + 6).map(([room, p]) => this.savePlayer(room, p).catch((e) => console.error("save failed", e))));
   }
@@ -1535,7 +1589,7 @@ var GameServer = class {
     this.dropIfEmpty(room);
   }
   dropIfEmpty(room) {
-    if (room.players.size === 0 && this.rooms.get(room.world.id) === room) this.rooms.delete(room.world.id);
+    if (room.players.size === 0 && !room.pending && this.rooms.get(room.world.id) === room) this.rooms.delete(room.world.id);
   }
   /** طرد لاعب متصل (من واجهة الإدارة). */
   kick(worldId, userId, reason) {
@@ -2056,12 +2110,15 @@ var PgRepo = class _PgRepo {
     }
     const Pool = (mod.default ?? mod).Pool;
     this.pool = new Pool({ ...dbConfig(this.url), max: 8 });
+    // انقطاع اتصال خامل يطلق حدث error من المجمّع، وبلا معالج تتوقف عملية Node كلها
+    this.pool.on("error", (e) => console.error("pg idle client error:", e.message));
     await this.pool.query(SCHEMA);
     // world layout v2 (8192x8192): plot ids/positions were regenerated, so old ownership rows are
     // released exactly once (guarded by layout_meta) instead of pointing at different land.
     await this.pool.query("CREATE TABLE IF NOT EXISTS layout_meta (k text PRIMARY KEY, v text NOT NULL)");
     const lm = await this.pool.query("SELECT v FROM layout_meta WHERE k='plots_layout'");
     if (!lm.rows[0] || lm.rows[0].v !== "v2-8192") {
+      await this.pool.query("CREATE TABLE IF NOT EXISTS plots_backup_pre_v2 AS SELECT * FROM plots");   // نسخة للتراجع قبل الحذف
       const del = await this.pool.query("DELETE FROM plots");
       await this.pool.query("INSERT INTO layout_meta(k,v) VALUES('plots_layout','v2-8192') ON CONFLICT (k) DO UPDATE SET v=EXCLUDED.v");
       console.log("plots layout v2-8192: released " + del.rowCount + " old plot ownership rows");
@@ -2405,6 +2462,7 @@ var game = new GameServer(repo, new AuthService(repo));
 var app = createApp(repo, game, staticDir);
 attachWebSocket(app.server, "/ws", (c) => game.handleConnection(c));
 app.server.listen(port, () => console.log(`\u0627\u0644\u062E\u0627\u062F\u0645 \u064A\u0639\u0645\u0644 \u0639\u0644\u0649 \u0627\u0644\u0645\u0646\u0641\u0630 ${port} (static: ${staticDir ?? "\u0644\u0627 \u0634\u064A\u0621"})`));
+process.on("unhandledRejection", (e) => console.error("unhandled rejection:", e));   // خطأ في عملية واحدة لا يُخرج كل اللاعبين
 for (const sig of ["SIGTERM", "SIGINT"]) {
   process.on(sig, async () => {
     console.log("\u0625\u064A\u0642\u0627\u0641 \u0648\u062D\u0641\u0638 \u0627\u0644\u0644\u0627\u0639\u0628\u064A\u0646...");

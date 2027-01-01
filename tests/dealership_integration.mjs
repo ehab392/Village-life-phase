@@ -28,7 +28,7 @@ class C {
   }
   send(o) { this.ws.send(JSON.stringify(o)); }
   async walk(tx, tz) { let { x, y, z } = this.you; const c0 = this.corr;
-    for (let i = 0; i < 600; i++) { const dx = tx - x, dz = tz - z, d = Math.hypot(dx, dz); if (d < 0.5) break; const st = Math.min(d, 1.1); x += dx / d * st; z += dz / d * st; this.send({ t: "move", x, y, z, yaw: Math.atan2(dx, dz), s: "walk" }); await sleep(110); if (this.corr > c0 + 4) throw new Error("blocked at " + x.toFixed(1) + "," + z.toFixed(1) + " y=" + y + " " + JSON.stringify(this.msgs.filter((m) => m.t === "correct").slice(0, 2))); }
+    for (let i = 0; i < 600; i++) { const dx = tx - x, dz = tz - z, d = Math.hypot(dx, dz); if (d < 0.5) break; const st = Math.min(d, 1.1); x += dx / d * st; z += dz / d * st; this.send({ t: "move", x, y, z, yaw: Math.atan2(dx, dz), s: "walk" }); await sleep(150); if (this.corr > c0 + 4) throw new Error("blocked at " + x.toFixed(1) + "," + z.toFixed(1) + " y=" + y + " " + JSON.stringify(this.msgs.filter((m) => m.t === "correct").slice(0, 2))); }
     this.you.x = x; this.you.z = z; await sleep(150); }
   async op(o) { const n = this.res.length; this.send(o); for (let i = 0; i < 40 && this.res.length === n; i++) await sleep(50); await sleep(120); return this.res.at(-1); }
 }

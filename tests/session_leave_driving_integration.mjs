@@ -29,7 +29,7 @@ class C {
   send(o) { this.ws.send(JSON.stringify(o)); }
   mine() { return this.net.find((v) => v.owner === this.me); }
   async step(x, y, z, yaw, s) { this.send({ t: "move", x, y, z, yaw, s }); await sleep(100); }
-  async walk(tx, tz) { let { x, y, z } = this.you; const c0 = this.corr; for (let i = 0; i < 700; i++) { const dx = tx - x, dz = tz - z, d = Math.hypot(dx, dz); if (d < 0.5) break; const st = Math.min(d, 1.1); x += dx / d * st; z += dz / d * st; await this.step(x, y, z, Math.atan2(dx, dz), "walk"); if (this.corr > c0 + 4) throw new Error("blocked walking at " + x.toFixed(1) + "," + z.toFixed(1)); } this.you.x = x; this.you.z = z; await sleep(150); }
+  async walk(tx, tz) { let { x, y, z } = this.you; const c0 = this.corr; for (let i = 0; i < 1000; i++) { const dx = tx - x, dz = tz - z, d = Math.hypot(dx, dz); if (d < 0.5) break; const st = Math.min(d, 0.8); x += dx / d * st; z += dz / d * st; await this.step(x, y, z, Math.atan2(dx, dz), "walk"); if (this.corr > c0 + 4) throw new Error("blocked walking at " + x.toFixed(1) + "," + z.toFixed(1)); } this.you.x = x; this.you.z = z; await sleep(150); }
   async drive(pts, spd = 1.6) { let { x, y, z } = this.you; const c0 = this.corr; this.dist = 0;
     for (const [tx, tz] of pts) { for (let i = 0; i < 900; i++) { const dx = tx - x, dz = tz - z, d = Math.hypot(dx, dz); if (d < 0.4) break; const st = Math.min(d, spd); x += dx / d * st; z += dz / d * st; this.dist += st; this.yaw = Math.atan2(dx, dz); await this.step(x, y, z, this.yaw, "sit"); if (this.corr > c0) throw new Error("drive corrected at " + x.toFixed(1) + "," + z.toFixed(1) + " " + JSON.stringify(this.msgs.filter((m) => m.t === "correct").slice(-1))); } }
     this.you.x = x; this.you.z = z; await sleep(300); }

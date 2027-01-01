@@ -41,7 +41,8 @@ class Client {
     for (let i = 0; i < 200; i++) {
       const dx = tx - x, dz = tz - z, d = Math.hypot(dx, dz); if (d < stop) break;
       const step = Math.min(d, 1.2); x += (dx / d) * step; z += (dz / d) * step;
-      this.send({ t: "move", x, y, z, yaw: 0, s: "walk" }); await sleep(110);
+      this.send({ t: "move", x, y, z, yaw: 0, s: "walk" }); await sleep(150);   // 8 م/ث على الأكثر: كانت الاختبارات تمشي أسرع من حد الخادم (8.5) وأسرع من جري اللاعب (6.8)
+
       if (this.corrections > 3) throw new Error("blocked while walking at " + x.toFixed(1) + "," + z.toFixed(1));
     }
     this.you.x = x; this.you.z = z; await sleep(200);

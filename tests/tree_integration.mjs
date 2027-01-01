@@ -44,7 +44,8 @@ class Client {
       let hx = dx / d, hz = dz / d, len = Math.min(d, 1.2);
       if (this.detour > 0) { const a = this.detourAng; const c = Math.cos(a), s = Math.sin(a); [hx, hz] = [hx * c - hz * s, hx * s + hz * c]; this.detour--; }
       x += hx * len; z += hz * len;
-      this.send({ t: "move", x, y, z, yaw: 0, s: "walk" }); await sleep(110);
+      this.send({ t: "move", x, y, z, yaw: 0, s: "walk" }); await sleep(150);   // 8 م/ث على الأكثر: كانت الاختبارات تمشي أسرع من حد الخادم (8.5) وأسرع من جري اللاعب (6.8)
+
       if (this.corrections > 3) {
         if (++detours > 40) throw new Error("blocked while walking at " + x.toFixed(1) + "," + z.toFixed(1));
         this.corrections = 0; x = this.you.x; z = this.you.z;

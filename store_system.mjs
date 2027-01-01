@@ -111,6 +111,8 @@ const fail = (code, message) => ({ ok: false, code, message });
 export const HOLDABLE = { axe: "الفأس", milk_bucket_small: "الدلو الصغير", butcher_knife: "سكين التجهيز", shears: "مقص الصوف", pistol: "المسدس" };
 export const needHand = (w, item) => (w.farm.hand === item && (w.inv[item] ?? 0) > 0 ? null : fail("no_hand", `أمسك ${HOLDABLE[item]} في يدك أولاً (من الحقيبة: إمساك)`));
 const isInt = (n) => Number.isInteger(n) && n > 0;
+// مفتاح يأتي من العميل: نقبل الخصائص الفعلية فقط (منع __proto__ و constructor وأمثالها)
+const own = (o, k) => typeof k === "string" && !!o && Object.hasOwn(o, k);
 
 export function createStoreSystem(d) {
   const { ITEMS, def, canAdd, addItem, removeItem, MAX_MONEY, randomUUID, clock = Date.now } = d;
@@ -153,7 +155,8 @@ export function createStoreSystem(d) {
     if (Number.isFinite(raw.bucketWater)) out.bucketWater = Math.min(d.animalCfg.objects.water_bucket.capacity, Math.max(0, raw.bucketWater));   // ماء الدلو الذي يحمله اللاعب
     if (Number.isFinite(raw.bucketMilk) && raw.bucketMilk > 0.01 && out.bucketWater < 0.05 && (raw.bucketMilkType === "cow" || raw.bucketMilkType === "goat")) { out.bucketMilk = Math.min(d.animalCfg.milk.bucketCapacity, raw.bucketMilk); out.bucketMilkType = raw.bucketMilkType; }   // حليب الدلو الصغير (لا يجتمع مع الماء)
     if (Number.isFinite(raw.lastMilkAt)) out.lastMilkAt = raw.lastMilkAt;
-    if (typeof raw.hand === "string" && HOLDABLE[raw.hand]) out.hand = raw.hand;
+    if (own(HOLDABLE, raw.hand)) out.hand = raw.hand;
+    if (Number.isFinite(raw.lastShearAt)) out.lastShearAt = raw.lastShearAt;   // مهلة القص كانت تُمحى عند كل قراءة
     if (raw.items && typeof raw.items === "object") {
       for (const [id, v] of Object.entries(raw.items)) {
         if (!ITEMS[id] || !v || !isInt(v.bought) || !Number.isInteger(v.claimed)) continue;
@@ -203,7 +206,7 @@ export function createStoreSystem(d) {
   // ---------- الشراء ----------
   // w = { money, inv, farm }  (نسخة عمل؛ الخادم يطبّقها فقط عند النجاح)
   function buyItem(w, shop, itemId, qty, market, rid, toPickup) {
-    if (typeof itemId !== "string" || !ITEMS[itemId] || !isInt(qty) || qty > 999) return fail("bad_request", "طلب غير صحيح");
+    if (!own(ITEMS, itemId) || !isInt(qty) || qty > 999) return fail("bad_request", "طلب غير صحيح");
     if (!shop.sells.includes(itemId)) return fail("not_sold", "هذا المتجر لا يبيع هذا العنصر");
     if (seenRid(w.farm, rid)) return fail("dup", "تمت معالجة هذا الطلب مسبقاً");
     const total = market.quote(itemId, qty, "buy");
@@ -225,7 +228,7 @@ export function createStoreSystem(d) {
   }
 
   function buyAnimal(w, type, rid) {
-    const a = ANIMALS[type];
+    const a = own(ANIMALS, type) ? ANIMALS[type] : null;
     if (!a) return fail("bad_request", "نوع الحيوان غير معروف");
     if (seenRid(w.farm, rid)) return fail("dup", "تمت معالجة هذا الطلب مسبقاً");
     if (w.money < a.price) return fail("money", "رصيدك غير كافٍ");
@@ -246,8 +249,8 @@ export function createStoreSystem(d) {
     const items = {}, animals = {};
     for (const l of lines) {
       if (!l || !isInt(l.qty)) return fail("bad_request", "طلب غير صحيح");
-      if (l.kind === "animal") { if (!ANIMALS[l.type]) return fail("bad_request", "نوع الحيوان غير معروف"); animals[l.type] = (animals[l.type] ?? 0) + l.qty; }
-      else if (l.kind === "item") { if (typeof l.id !== "string" || !ITEMS[l.id]) return fail("bad_request", "عنصر غير معروف"); items[l.id] = (items[l.id] ?? 0) + l.qty; }
+      if (l.kind === "animal") { if (!own(ANIMALS, l.type)) return fail("bad_request", "نوع الحيوان غير معروف"); animals[l.type] = (animals[l.type] ?? 0) + l.qty; }
+      else if (l.kind === "item") { if (!own(ITEMS, l.id)) return fail("bad_request", "عنصر غير معروف"); items[l.id] = (items[l.id] ?? 0) + l.qty; }
       else return fail("bad_request", "طلب غير صحيح");
     }
     if (Object.values(animals).reduce((a, n) => a + n, 0) > LIMITS.pickupAnimalSlots) return fail("pickup_full", "عدد الحيوانات أكبر من سعة منطقة الاستلام");
@@ -270,7 +273,7 @@ export function createStoreSystem(d) {
 
   // ---------- استلام المنتجات المشتراة ----------
   function claimItem(w, itemId, qty) {
-    const e = w.farm.items[itemId];
+    const e = own(w.farm.items, itemId) ? w.farm.items[itemId] : null;
     if (!e || !isInt(qty)) return fail("bad_request", "طلب غير صحيح");
     const n = Math.min(qty, remaining(e), maxFit(w.inv, itemId, Math.min(qty, remaining(e))));
     if (n < 1) return fail("full", "الحقيبة ممتلئة");
@@ -282,7 +285,7 @@ export function createStoreSystem(d) {
 
   // ---------- SELL AREA ----------
   function sellPut(w, itemId, qty) {
-    if (typeof itemId !== "string" || !ITEMS[itemId] || !isInt(qty)) return fail("bad_request", "طلب غير صحيح");
+    if (!own(ITEMS, itemId) || !isInt(qty)) return fail("bad_request", "طلب غير صحيح");
     if (!SELLABLE_KINDS.has(ITEMS[itemId].kind)) return fail("not_sellable", "لا يمكن وضع هذا العنصر في منطقة البيع");
     if ((w.inv[itemId] ?? 0) < qty) return fail("missing", "لا تملك هذه الكمية");
     if (sellAreaUnits(w.farm) + qty > LIMITS.maxSellAreaUnits) return fail("area_full", "منطقة البيع ممتلئة");
@@ -291,7 +294,7 @@ export function createStoreSystem(d) {
     return { ok: true, message: `وضعت ${qty} × ${ITEMS[itemId].name} في منطقة البيع` };
   }
   function sellRemove(w, itemId, qty) {
-    const have = w.farm.sellArea[itemId] ?? 0;
+    const have = own(w.farm.sellArea, itemId) ? w.farm.sellArea[itemId] : 0;
     if (!isInt(qty) || have < 1) return fail("bad_request", "طلب غير صحيح");
     const n = Math.min(qty, have, maxFit(w.inv, itemId, Math.min(qty, have)));
     if (n < 1) return fail("full", "الحقيبة ممتلئة");
@@ -305,11 +308,11 @@ export function createStoreSystem(d) {
     if (!Array.isArray(selection) || selection.length < 1 || selection.length > 50) return fail("bad_request", "لم تحدد منتجات للبيع");
     const want = {};
     for (const s of selection) {
-      if (!s || typeof s.id !== "string" || !isInt(s.qty)) return fail("bad_request", "طلب غير صحيح");
+      if (!s || !own(ITEMS, s.id) || !isInt(s.qty)) return fail("bad_request", "طلب غير صحيح");
       want[s.id] = (want[s.id] ?? 0) + s.qty;
     }
     for (const [id, n] of Object.entries(want)) {
-      if (!ITEMS[id] || (w.farm.sellArea[id] ?? 0) < n) return fail("missing", "كمية غير موجودة في منطقة البيع");
+      if (!own(w.farm.sellArea, id) || w.farm.sellArea[id] < n) return fail("missing", "كمية غير موجودة في منطقة البيع");
     }
     if (seenRid(w.farm, rid)) return fail("dup", "تمت معالجة هذا الطلب مسبقاً");
     let total = 0;
@@ -364,7 +367,7 @@ export function createStoreSystem(d) {
   // w.zoneOf(x,z) => "pickup" | "farm" | null (يقرّره الخادم: داخل حظيرة الاستلام أو داخل أرض يملكها اللاعب)، w.blockedAt(x,z) => هل المكان داخل مبنى/جدار
   const OB = d.animalCfg.objects, dist2 = (ax, az, bx, bz) => Math.hypot(ax - bx, az - bz);
   function placeObject(w, itemId, x, z, yaw, rid) {
-    const type = ITEM_TO_OBJECT[itemId];
+    const type = own(ITEM_TO_OBJECT, itemId) ? ITEM_TO_OBJECT[itemId] : null;
     if (!type || !Number.isFinite(x) || !Number.isFinite(z) || Math.abs(x) > 5000 || Math.abs(z) > 5000) return fail("bad_request", "طلب غير صحيح");
     if (!w.pos || dist2(w.pos.x, w.pos.z, x, z) > OB.placeRange) return fail("far", "المكان بعيد عنك، اقترب أكثر");
     if ((w.inv[itemId] ?? 0) < 1) return fail("missing", "لا تملك هذا العنصر في حقيبتك");
@@ -442,7 +445,7 @@ export function createStoreSystem(d) {
     switch (msg.t) {
       case "store.hold": {                                                              // إمساك أداة من الحقيبة أو إفلاتها (item: null)
         if (msg.item == null) { const had = w.farm.hand; w.farm.hand = null; return { ok: true, silent: !had, message: had ? `أفلتَّ ${HOLDABLE[had]}` : "" }; }
-        if (typeof msg.item !== "string" || !HOLDABLE[msg.item]) return fail("bad_request", "لا يمكن إمساك هذا العنصر");
+        if (!own(HOLDABLE, msg.item)) return fail("bad_request", "لا يمكن إمساك هذا العنصر");
         if ((w.inv[msg.item] ?? 0) < 1) return fail("missing", "هذه الأداة ليست في حقيبتك");
         w.farm.hand = msg.item; return { ok: true, message: `أمسكتَ ${HOLDABLE[msg.item]}` };
       }
@@ -455,7 +458,7 @@ export function createStoreSystem(d) {
       case "store.shear": return shearAnimal(msg, w, AN, d.layout, clock());
       case "store.dropTool": {
         const item = msg.item ?? w.farm.hand, list = (w.farm.dropped ??= []);
-        if (!item || !(w.inv[item] > 0)) return fail("hands", "يدك فارغة");
+        if (!own(w.inv, item) || !(w.inv[item] > 0)) return fail("hands", "يدك فارغة");
         if (list.length >= 32) return fail("full", "على الأرض أدوات كثيرة");
         if (item === "milk_bucket_small" && w.inv[item] === 1 && (w.farm.bucketWater > 0.05 || w.farm.bucketMilk > 0.05)) return fail("bucket_full", "أفرغ الدلو قبل إفلاته");
         if (--w.inv[item] === 0) delete w.inv[item];

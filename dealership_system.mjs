@@ -9,6 +9,7 @@ const fail = (code, message) => ({ ok: false, code, message });
 const fin = (n) => typeof n === "number" && Number.isFinite(n);
 const r2 = (n) => Math.round(n * 100) / 100;
 const MAX_RIDS = 24;
+const MAX_SOLD = 32;
 
 // ---------- الإعدادات ----------
 export function loadDealerConfig(cfgPath, layoutPath) {
@@ -108,6 +109,9 @@ const bayFree = (cfg, reg, k, exceptId) => {
 // self-heal: ملكية موجودة بلا سجل مركبة -> تُنشأ في موقف المعرض؛ ومركبة مسجّلة بلا ملكية لدى مالكها (فشل حفظ قديم) -> تُعاد إليه
 export function reconcile(cfg, reg, p) {
   const o = vehOf(p.extra).owned, changed = [];
+  // مركبة بيعت وحُفظ المال ولم يُحفظ سجل العالم: تُحذف من السجل ولا تُعاد (وإلا بقي المال والسيارة معاً)
+  const sold = new Set(vehOf(p.extra).sold);
+  for (const [id, rec] of Object.entries(reg.v)) if (rec.owner === p.userId && sold.has(id)) { delete reg.v[id]; changed.push(id); }
   for (const [type, vid] of Object.entries(o)) {
     if (!cfg._byId.has(type)) { delete o[type]; continue; }
     const rec = reg.v[vid];
@@ -208,6 +212,7 @@ export function sell(ctx, msg) {
   if (rec.cargo?.length || p.extra.farm?.cargo?.[rec.id]?.length) return fail("has_cargo", "أنزل الحيوانات قبل بيع المركبة");
   const gain = Math.floor(spec.price * cfg.site.sellRatio);
   if (p.money + gain > ctx.maxMoney) return fail("max_money", "تجاوزت الحد الأقصى للرصيد");
+  (v.sold ??= []).push(rec.id); if (v.sold.length > MAX_SOLD) v.sold.shift();   // يُحفظ مع المال في السجل نفسه
   p.money += gain; delete v.owned[rec.type]; v.rids.push(rid); if (v.rids.length > MAX_RIDS) v.rids.splice(0, v.rids.length - MAX_RIDS);
   delete reg.v[rec.id];
   return { ok: true, gone: rec.id, message: `بعت ${spec.name} بـ ${gain} ${cfg.currency}` };
